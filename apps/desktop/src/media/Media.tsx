@@ -33,7 +33,6 @@ import {
   Unplayable,
   closeOver,
   openFiles,
-  player,
   useFile,
   useNear,
   useScene,
@@ -67,7 +66,6 @@ export function MediaScene({
 }) {
   const files = openFiles.of(account, history);
   const [opened, open] = useState<Message | null>(null);
-  useEffect(() => (shown ? () => player.stop() : undefined), [files, shown]);
   const scene = useMemo(
     () => ({
       account,

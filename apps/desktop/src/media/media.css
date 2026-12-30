@@ -254,17 +254,6 @@
     background: var(--incoming);
   }
 
-  .loading {
-    position: relative;
-    width: calc(var(--icon) * 2);
-    height: calc(var(--icon) * 2);
-    border: calc(2 * var(--separator)) solid var(--message-soft);
-    border-top-color: transparent;
-    border-radius: var(--radius-turning);
-    corner-shape: var(--corner-turning);
-    animation: media-loading 1s linear infinite;
-  }
-
   .viewer {
     width: 100%;
     max-width: none;

@@ -1,0 +1,110 @@
+/* The audio that plays out of its chat: at the foot of the list, under the header of a chat that has
+   no list beside it, or at the foot of what covers both. The rest is that of any audio. */
+.now-playing {
+  grid-area: 2 / 1;
+  min-width: 0;
+  border-top: var(--separator) solid var(--line);
+  background: var(--background);
+
+  .audio {
+    height: calc(var(--space) * 7);
+    margin: 0;
+    padding: 0 var(--inside-row) 0 calc(var(--column-edge) + var(--inside-row));
+  }
+
+  /* Over the play button. */
+  .audio .loading {
+    left: calc(
+      var(--column-edge) + var(--inside-row) +
+        (var(--start) - var(--icon-menu)) / 2
+    );
+  }
+
+  .who {
+    position: relative;
+    flex: none;
+  }
+
+  .who > .avatar {
+    width: var(--start);
+    height: var(--start);
+    font-size: var(--font-size-small);
+  }
+
+  .who > .tile {
+    position: absolute;
+    right: calc(var(--space) / -2);
+    bottom: calc(var(--space) / -2);
+    width: var(--count);
+    height: var(--count);
+    padding: 0;
+    outline: var(--ring) solid var(--background);
+    border-radius: var(--radius-mark);
+    font-size: var(--font-size-sign);
+    line-height: 1;
+  }
+
+  .what {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .audio .track {
+    height: calc(var(--space) * 2.5);
+  }
+
+  .teller {
+    display: flex;
+    gap: calc(var(--space) / 2);
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-small);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--font-size-small);
+    line-height: calc(var(--space) * 2.25);
+    white-space: nowrap;
+  }
+
+  .teller > * {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .teller > bdi {
+    font-weight: var(--font-weight-strong);
+  }
+
+  /* The group gives its place to the name of who speaks. */
+  .teller > span {
+    flex-shrink: 99;
+    color: var(--text-soft);
+  }
+
+  .teller:hover > bdi {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .audio > .close {
+    width: calc(var(--space) * 3);
+  }
+}
+
+.now-playing.at-page {
+  grid-area: 2 / 2;
+
+  /* As wide as below the list. */
+  .audio {
+    max-width: var(--list-width);
+  }
+}
+
+.now-playing.at-chat {
+  grid-area: auto;
+  border-top: 0;
+  border-bottom: var(--separator) solid var(--line);
+}

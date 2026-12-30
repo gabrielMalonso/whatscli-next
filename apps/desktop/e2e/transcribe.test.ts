@@ -141,6 +141,10 @@ scenario(
       await page.find('button', 'Ver tudo');
     });
     const words = await page.run(() => document.querySelector('.words-in')!);
+    // They come from a little below, and would be measured on their way.
+    await until('the words to rest', () =>
+      page.run(() => document.querySelector('[data-unfolds]') === null),
+    );
     await keeps(page, words, () => page.click('button', 'Ver tudo'));
     const less = await page.find('button', 'Ver menos');
     // The words took it below the text box.
@@ -224,6 +228,11 @@ scenario(
         return real(next);
       };
     });
+    /** The drawing in the message. Out of sight, the one of its line moves instead. */
+    const shape = () =>
+      page.run(() =>
+        document.querySelector('.history .ribbon path')!.getAttribute('d'),
+      );
     /** In how many of ten frames, which take as long as they take, something asks for the next. */
     const frames = () =>
       page.run(
@@ -245,13 +254,20 @@ scenario(
       );
     await until('it to move', async () => (await frames()) >= 9);
     await scrollTo(page, words, -2000);
-    await until('it to rest out of sight', async () => (await frames()) === 0);
+    await page.find('group', 'Tocando');
+    await until('it to rest out of sight', async () => {
+      const drawn = await shape();
+      await frames();
+      return (await shape()) === drawn;
+    });
+    const drawn = await shape();
     const then = await time();
     assert.notEqual(then, null, 'it still plays');
     await until('it to play on', async () => (await time()) !== then);
-    assert.equal(await frames(), 0);
+    assert.equal(await shape(), drawn);
     assert.notEqual(await time(), null, 'it still plays');
     await scrollTo(page, words, 200);
+    await page.gone('group', 'Tocando');
     await until('it to move again', async () => (await frames()) >= 9);
 
     await page.click('button', 'Pausar');

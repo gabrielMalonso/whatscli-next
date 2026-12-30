@@ -68,6 +68,10 @@ export class Choices extends Listeners {
   readonly open = (account: string, jid: string, title?: string): void =>
     this.goTo(null, account, jid, null, title);
 
+  /** One message of a chat of any account, as a click on the audio that plays asks for. */
+  readonly openAt = (account: string, jid: string, messageId: string): void =>
+    this.goTo(null, account, jid, messageId);
+
   readonly showAgents = (shown: boolean): void =>
     this.set({ agents: shown ? 'page' : null, settings: false });
 

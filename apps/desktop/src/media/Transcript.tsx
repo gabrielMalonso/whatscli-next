@@ -197,11 +197,11 @@ function Timed({
   pieces: readonly Said['parts'][number][];
   places: Places | null;
 }) {
-  const { files, messages } = useScene();
+  const { account, files, messages } = useScene();
   const { key } = message;
   // Only its number, so the text is drawn again only when it changes.
   const now = useSyncExternalStore(player.subscribe, () => {
-    const playing = player.of(key);
+    const playing = player.of(account, key);
     return playing ? pieceAt(pieces, playing.time) : null;
   });
   const next = (after: string) => voiceAfter(messages(), after);

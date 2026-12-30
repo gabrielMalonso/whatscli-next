@@ -7,7 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { CSSProperties, RefObject } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import type { Named, Part } from '../account.tsx';
 import { call } from '../bridge.ts';
@@ -105,6 +105,8 @@ type Props = {
   /** What is open beside it. */
   panel: PanelKind | null;
   onPanel: (panel: PanelKind | null) => void;
+  /** What stands under the header: the audio of another place, without a list beside the chat. */
+  under: ReactNode;
   /** Goes to where the key of Groq is kept. */
   onKey: () => void;
   /** Goes to another chat of the account. */
@@ -140,6 +142,7 @@ function Open({
   left,
   panel,
   onPanel,
+  under,
   onKey,
   onChat,
 }: Omit<Props, 'jid'> & { history: History }) {
@@ -481,6 +484,7 @@ function Open({
             );
           }}
         />
+        {under}
         <Strips account={account} view={view} history={history} />
         {view.pinned.length > 0 && (
           <PinnedBar
