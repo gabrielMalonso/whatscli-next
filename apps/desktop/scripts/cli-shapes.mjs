@@ -131,6 +131,22 @@ const source = {
         contentType: '',
       },
     },
+    // Of a shared contact, only for a number that the card completes.
+    {
+      contacts: {
+        source: '',
+        cards: [
+          {
+            displayName: null,
+            name: null,
+            phones: [''],
+            wholePhones: {},
+            state: '',
+          },
+        ],
+        state: '',
+      },
+    },
     // Of an own message in a group, the people only with `include`.
     { receipts: { delivered: 0, read: 0, people: [{ jid: '', read: true }] } },
     // Of an own message in a direct chat, each only when it was seen.
