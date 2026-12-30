@@ -1,109 +1,8 @@
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
 import { mock, test } from 'node:test';
-import { initAuthCreds } from 'baileys';
-import type { UserFacingSocketConfig, WASocket } from 'baileys';
-import { parseCommand } from '../src/protocol.js';
-import { createRuntime } from '../src/runtime.js';
-import { Store } from '../src/store.js';
-import type { RequestRecord } from '../src/store.js';
-import { keyServer } from './sdk-shapes/fixtures.js';
-import {
-  ANA,
-  Device,
-  GROUP,
-  jids,
-  ME,
-  offlineSdk,
-  T0,
-} from './sdk-shapes/harness.js';
-import { temporary } from './helpers.js';
+import { group, sdkRuntime } from './fixtures/sdk-runtime.js';
+import { GROUP } from './sdk-shapes/harness.js';
 
-type Members = NonNullable<UserFacingSocketConfig['cachedGroupMetadata']>;
-
-/** The pinned SDK, offline, with a server that counts who asks for the group. */
-async function group(members: () => Members) {
-  const sdk = await offlineSdk(undefined, (jid) => members()(jid));
-  let queries = 0;
-  sdk.respond((node) => {
-    if (node.attrs.xmlns !== 'w:g2') return undefined;
-    queries++;
-    return {
-      tag: 'iq',
-      attrs: { id: node.attrs.id!, type: 'result', from: GROUP },
-      content: [
-        {
-          tag: 'group',
-          attrs: { id: GROUP.split('@')[0]!, addressing_mode: 'lid' },
-          content: [ME.lid, ANA.lid].map((user) => ({
-            tag: 'participant',
-            attrs: { jid: `${user}@lid` },
-          })),
-        },
-      ],
-    };
-  });
-  keyServer(sdk, {
-    [ANA.lid]: { devices: [0], device: new Device() },
-    [ME.lid]: { devices: [0, ME.device], device: new Device() },
-  });
-  return { sdk, queries: () => queries };
-}
-
-/** The runtime over that SDK. */
-async function runtimeOver() {
-  let members: Members = async () => undefined;
-  const { sdk, queries } = await group(() => members);
-  const dataDir = temporary();
-  const store = new Store(dataDir);
-  store.set('auth', 'creds', {
-    ...initAuthCreds(),
-    me: { id: jids.meDevicePn, lid: jids.meDeviceLid },
-  });
-  store.observeChat({ id: GROUP, archived: false, unreadCount: 0 });
-  for (const fromMe of [true, false])
-    store.observeMessage(
-      {
-        key: {
-          remoteJid: GROUP,
-          id: fromMe ? 'mine' : 'theirs',
-          fromMe,
-          ...(fromMe ? {} : { participant: jids.anaLid }),
-        },
-        messageTimestamp: T0 - 10,
-        message: { conversation: 'Fictional' },
-      },
-      false,
-    );
-  store.close();
-  const runtime = createRuntime({ dataDir, connect: true }, (config) => {
-    members = config.cachedGroupMetadata ?? members;
-    const { ev } = sdk.sock;
-    // The transport is a fake one, so nothing would tell that it closed.
-    const ws = Object.create(sdk.sock.ws, {
-      isClosed: { value: true },
-    }) as WASocket['ws'];
-    const end = () => ev.emit('connection.update', { connection: 'close' });
-    return { ...sdk.sock, ws, end } as unknown as WASocket;
-  });
-  runtime.start();
-  sdk.sock.ev.emit('connection.update', { connection: 'open' });
-  return {
-    queries,
-    send: (command: object) =>
-      sdk.run(async () => {
-        const request = (await runtime.execute(
-          parseCommand({ jid: GROUP, ...command }),
-        )) as RequestRecord;
-        assert.equal(request.attempt, 'sdk-returned');
-      }),
-    async close() {
-      await runtime.close();
-      await sdk.close();
-      rmSync(dataDir, { recursive: true, force: true });
-    },
-  };
-}
 const target = { id: 'theirs', fromMe: false };
 
 for (const command of [
@@ -123,9 +22,10 @@ for (const command of [
   },
 ])
   test(`${command.command} in a group asks WhatsApp for the group once`, async () => {
-    const f = await runtimeOver();
+    const f = await sdkRuntime();
     try {
-      await f.send(command);
+      const { attempt } = await f.execute({ jid: GROUP, ...command });
+      assert.equal(attempt, 'sdk-returned');
       assert.equal(f.queries(), 1);
     } finally {
       await f.close();

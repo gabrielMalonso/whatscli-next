@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { sdkRuntime } from './fixtures/sdk-runtime.js';
+import { GROUP, jids } from './sdk-shapes/harness.js';
+
+type Fixture = Awaited<ReturnType<typeof sdkRuntime>>;
+
+const theirs = { id: 'theirs', fromMe: false };
+const chats = {
+  group: { jid: GROUP, quote: { ...theirs, participant: jids.anaLid } },
+  person: { jid: jids.anaLid, quote: theirs },
+};
+const text = { command: 'send', key: 'text', text: 'Olá' };
+
+/** A test over the runtime with the pinned SDK, of which only the transport is played. */
+const over = (run: (f: Fixture) => Promise<void>) => async () => {
+  const f = await sdkRuntime();
+  try {
+    await run(f);
+  } finally {
+    await f.close();
+  }
+};
+
+/** How the connection is lost before the message is written, and where the SDK stops. */
+const losses: Record<string, (f: Fixture) => void> = {
+  'no answer to anything': (f) => f.silence(),
+  'no answer about devices': (f) =>
+    f.silence(({ attrs }) => attrs.xmlns === 'usync'),
+  'no answer about keys': (f) =>
+    f.silence(({ attrs }) => attrs.xmlns === 'encrypt'),
+  'a connection that is closing': (f) => f.closing(),
+  'a connection that closes during a question': (f) => {
+    f.silence();
+    setTimeout(f.closed, 5_000);
+  },
+};
+
+for (const [chat, { jid, quote }] of Object.entries(chats))
+  for (const [loss, lose] of Object.entries(losses))
+    test(
+      `${loss}: a message to a ${chat} is known not to have left`,
+      over(async (f) => {
+        lose(f);
+        const command = { ...text, jid, quote };
+        const record = await f.execute(command);
+        assert.partialDeepStrictEqual(record, {
+          attempt: 'uncertain',
+          acceptance: 'unknown',
+          errorObserved: true,
+          notSent: 'connection-lost',
+        });
+        assert.equal(f.written(), 0);
+        assert.deepEqual(await f.execute(command), record);
+        assert.equal(f.written(), 0, 'the key never sends again');
+      }),
+    );
+
+test(
+  'a message that waited behind another one is known too',
+  over(async (f) => {
+    f.silence();
+    const first = await f.execute({ ...text, jid: GROUP });
+    f.closing();
+    const second = await f.execute({ ...text, jid: GROUP, key: 'second' });
+    for (const { notSent } of [first, second])
+      assert.equal(notSent, 'connection-lost');
+  }),
+);
+
+test(
+  'a message written to a dead connection stays in doubt',
+  over(async (f) => {
+    const { jid } = chats.person;
+    // Now the SDK knows the devices and their keys, and asks nothing.
+    await f.execute({ ...text, jid, key: 'before' });
+    f.silence();
+    const record = await f.execute({ ...text, jid });
+    assert.equal(f.written(), 2);
+    assert.equal(record.attempt, 'sdk-returned');
+    assert.equal(record.acceptance, 'unknown');
+    assert.equal(record.notSent, undefined);
+  }),
+);
+
+for (const [failure, send] of Object.entries({
+  fails: (_bytes: unknown, done: (error: Error) => void) =>
+    done(new Error('read ECONNRESET')),
+  'never ends': () => {},
+}))
+  test(
+    `a writing that ${failure} stays in doubt`,
+    over(async (f) => {
+      const { jid } = chats.person;
+      await f.execute({ ...text, jid, key: 'before' });
+      f.transport.send = send as typeof f.transport.send;
+      const record = await f.execute({ ...text, jid });
+      assert.equal(record.attempt, 'uncertain');
+      assert.equal(record.errorObserved, true);
+      assert.equal(record.notSent, undefined);
+    }),
+  );
+
+/**
+ * `neverWritten` rests on this order of the pinned SDK. If a new one waits for an answer after it
+ * writes the message, that answer never comes here, and the send fails.
+ */
+for (const [chat, { jid, quote }] of Object.entries(chats))
+  for (const command of [
+    { ...text, quote },
+    { command: 'react', key: 'react', target: quote, emoji: '👍' },
+    {
+      command: 'delete',
+      key: 'delete',
+      target: { id: 'mine', fromMe: true },
+      for: 'everyone',
+    },
+    {
+      command: 'edit',
+      key: 'edit',
+      target: { id: 'mine', fromMe: true },
+      text: 'Corrected',
+    },
+    {
+      command: 'pin-message',
+      key: 'pin-message',
+      target: quote,
+      value: true,
+      duration: '7d',
+    },
+    {
+      command: 'send-contact',
+      key: 'card',
+      name: 'Pessoa Fictícia',
+      phone: '+12025550103',
+    },
+  ])
+    test(
+      `the SDK asks nothing after it writes a ${command.command} to a ${chat}`,
+      over(async (f) => {
+        f.silence(() => f.written() > 0);
+        const { attempt } = await f.execute({ jid, ...command });
+        assert.equal(attempt, 'sdk-returned');
+        assert.equal(f.written(), 1);
+      }),
+    );
+
+test(
+  'a change that WhatsApp may have heard stays in doubt',
+  over(async (f) => {
+    f.silence();
+    const record = await f.execute({
+      command: 'star',
+      key: 'star',
+      jid: jids.anaLid,
+      target: theirs,
+      value: true,
+    });
+    assert.equal(record.attempt, 'uncertain');
+    assert.equal(record.notSent, undefined);
+  }),
+);
