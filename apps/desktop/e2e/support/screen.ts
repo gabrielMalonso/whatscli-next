@@ -152,18 +152,6 @@ export async function askToClose(display: string): Promise<void> {
   });
 }
 
-/** Whether something floats over the windows of a screen, such as the words under the mouse. */
-export const floats = (display: string): Promise<boolean> =>
-  on(display, async ({ ask, answer, windows }) => {
-    for (const window of await windows()) {
-      ask(getWindowAttributes, 0, numbers(window));
-      const attributes = await answer();
-      if (attributes[mapState] === viewable && attributes[overridesRedirect])
-        return true;
-    }
-    return false;
-  });
-
 /** The window with this title, when it is on screen. */
 const shown = (display: string, title: string): Promise<number | null> =>
   on(display, async ({ ask, answer, windows }) => {

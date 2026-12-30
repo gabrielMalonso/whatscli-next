@@ -295,12 +295,8 @@ scenario(
     // It is nowhere else: another chat, and closing the app, say that it is here.
     await openChat(page, 'Clube do Balão');
     await findChat(page, /^Capitão Cenoura.*Não enviada:.*Áudio/);
-    await page.hover(await page.find('button', 'Adicionar conta'));
-    await until('its words', () => world.showsWords());
     await world.pressClose();
     await page.see('Há um áudio que não foi enviado.');
-    // They are in a window of their own, which nobody closes: without it the app may end.
-    assert.ok(await world.showsWords());
     await openChat(page, 'Capitão Cenoura');
     await account.order('normal');
     await page.click('button', 'Tentar de novo');

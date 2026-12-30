@@ -171,13 +171,14 @@ scenario(
 scenario(
   'a search in a chat finds only what is in it, and goes to the message',
   async (world) => {
-    const page = await world.open();
     const [account] = world.accounts;
-    await page.resize(1300, 800);
+    // Before the window opens, so that no row moves under the click that opens the chat.
     await account.receive('Capitão', 'O farol azul apagou');
     for (let count = 0; count < 130; count++)
       await account.receive('Capitão', 'Outro assunto');
     await account.receive('Dona', 'O farol verde acendeu');
+    const page = await world.open();
+    await page.resize(1300, 800);
     await openChat(page, 'Capitão Cenoura');
     await seesLast(page, 'Outro assunto');
     await page.type('Rascunho');

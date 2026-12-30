@@ -143,32 +143,63 @@ export class Page {
     );
   }
 
+  /** Each name is a call to the driver, so whoever wants one element asks for no more than that. */
   private async allNow(
     role: Role,
     name: string | RegExp,
     inside?: Element,
+    most = Infinity,
   ): Promise<Element[]> {
     const shown = await this.run(
-      (selector, inside) =>
-        [
+      (selector, inside, words) => {
+        /** All that a name can be made of: each word whole, in one of these. No style adds any. */
+        const said = (element: HTMLElement): string =>
+          [element, ...element.querySelectorAll<HTMLElement>('*')]
+            .flatMap((part) => [
+              ...['aria-label', 'alt', 'title', 'placeholder', 'value'].map(
+                (from) => part.getAttribute(from),
+              ),
+              (part as HTMLInputElement).value,
+              ...(part.getAttribute('aria-labelledby') ?? '')
+                .split(' ')
+                .map(
+                  (id: string) =>
+                    id && document.getElementById(id)?.textContent,
+                ),
+              ...[...((part as HTMLInputElement).labels ?? [])].map(
+                (label) => label.textContent,
+              ),
+            ])
+            .concat(element.textContent)
+            .join(' ');
+        return [
           ...((inside as HTMLElement | null) ?? document).querySelectorAll(
             selector,
           ),
-        ].filter(
-          (element) =>
-            element.checkVisibility({ visibilityProperty: true }) &&
+        ].filter((element) => {
+          if (
+            !element.checkVisibility({ visibilityProperty: true }) ||
             // Such as the picture of a menu that closes, which nobody reaches.
-            !element.closest('[inert]') &&
+            element.closest('[inert]') ||
             // What is behind an open window can only be seen.
-            (inside ||
+            !(
+              inside ||
               !document.querySelector('dialog:modal') ||
-              element.closest('dialog:modal')),
-        ),
+              element.closest('dialog:modal')
+            )
+          )
+            return false;
+          const text = words.length ? said(element as HTMLElement) : '';
+          return words.every((word) => text.includes(word));
+        });
+      },
       candidates[role] as string,
       (inside ?? null) as unknown,
+      typeof name === 'string' ? name.split(/\s+/) : [],
     );
     const found: Element[] = [];
     for (const element of shown as unknown as Element[]) {
+      if (found.length >= most) break;
       const url = `${this.url}/element/${element[reference]}`;
       const label = (
         await request<string>('GET', `${url}/computedlabel`)
@@ -181,12 +212,18 @@ export class Page {
     return found;
   }
 
+  /** The first one that is there now. */
+  async first(
+    role: Role,
+    name: string | RegExp,
+    inside?: Element,
+  ): Promise<Element | undefined> {
+    return (await this.allNow(role, name, inside, 1))[0];
+  }
+
   /** The first one, as soon as there is one. */
   find(role: Role, name: string | RegExp, inside?: Element): Promise<Element> {
-    return until(
-      `${role} ${name}`,
-      async () => (await this.all(role, name, inside))[0],
-    );
+    return until(`${role} ${name}`, () => this.first(role, name, inside));
   }
 
   /** Waits until there is none. */
@@ -206,7 +243,7 @@ export class Page {
     await until(
       `a click on ${role} ${name}`,
       async () => {
-        const [element] = await this.all(role, name, inside);
+        const element = await this.first(role, name, inside);
         // A click on a disabled one is lost without a word.
         if (!element || (await this.isDisabled(element))) return false;
         await this.reachNow(element);
