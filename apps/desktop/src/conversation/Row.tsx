@@ -1,5 +1,4 @@
 import { memo, useMemo, useState } from 'react';
-import type { KeyboardEvent, MouseEvent } from 'react';
 import type { Change } from '../actions/doing.ts';
 import { below, opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
@@ -29,6 +28,7 @@ import {
 } from './message.ts';
 import type { Item, Message, Quote, Sender } from './message.ts';
 import { tickOf } from './people.ts';
+import { pressed } from './pressed.ts';
 import { quotedOf } from './quoted.ts';
 import { Reactions } from './Reactions.tsx';
 import { Text, inline, useNames } from './Text.tsx';
@@ -92,21 +92,6 @@ function Ticks({
 }
 
 export type Author = { name: string; tone: number | null };
-
-/** For what is pressed as a button and is not one of HTML, whose words nobody can select. */
-const pressed = (onPress: (event: MouseEvent<HTMLElement>) => void) => ({
-  role: 'button',
-  tabIndex: 0,
-  onClick: (event: MouseEvent<HTMLElement>) => {
-    // The end of a selection is no click. A key has no detail.
-    if (!event.detail || getSelection()?.isCollapsed !== false) onPress(event);
-  },
-  onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    if (!event.repeat) event.currentTarget.click();
-  },
-});
 
 export function QuoteBox({
   quote,
@@ -176,7 +161,7 @@ function Once({ message }: { message: Message }) {
   );
 }
 
-function Body({ message, account }: { message: Message; account: string }) {
+function Body({ message }: { message: Message }) {
   if (message.deletion)
     return (
       <span className="aside selectable">
@@ -197,7 +182,7 @@ function Body({ message, account }: { message: Message; account: string }) {
       {message.card ? (
         <MessageCard card={message.card} mentions={message.mentions} />
       ) : message.contacts.length > 0 ? (
-        <Contacts contacts={message.contacts} account={account} />
+        <Contacts contacts={message.contacts} />
       ) : (
         <Attachment message={message} />
       )}
@@ -378,7 +363,7 @@ export const Row = memo(function Row(props: RowProps) {
               onOpen={() => props.onQuote(message.quote!)}
             />
           )}
-          <Body message={message} account={props.account} />
+          <Body message={message} />
           <span className="meta">
             {message.edited && <span>Editada</span>}
             {sender === 'agent' && (

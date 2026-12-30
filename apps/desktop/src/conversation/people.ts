@@ -14,6 +14,7 @@ import {
 import type { Label } from '../list/text.ts';
 import { Listeners } from '../listeners.ts';
 import { isLid, isPn } from './address.ts';
+import { pnOf } from './contacts.ts';
 import type { Item, Message } from './message.ts';
 
 /** Contacts read at once, so the messages keep their turn at the bridge. */
@@ -48,6 +49,9 @@ export function peopleOf(jid: string, rows: readonly Item[]): string[] {
       ...(message?.quote?.participant ? [message.quote.participant] : []),
       ...(message?.mentions ?? []),
       ...(message?.quote?.mentions ?? []),
+      ...(message?.contacts ?? []).flatMap(({ phones }) =>
+        phones.flatMap((phone) => pnOf(phone) ?? []),
+      ),
     ];
   });
   return [jid, ...people];
@@ -147,6 +151,13 @@ export class People extends Listeners {
       person?.conflict ?? false,
       title,
     );
+  }
+
+  /** The name that this account saved for a person, not one they gave themselves. */
+  saved(jid: string): string | null {
+    const { labels = [], conflict = false } = this.people.get(jid) ?? {};
+    const names = labels.filter(({ field }) => field === 'name');
+    return labelName(names, jid, conflict);
   }
 
   /** What to show for a person or chat, as the list says it (`readRow` in list/rows.ts). */

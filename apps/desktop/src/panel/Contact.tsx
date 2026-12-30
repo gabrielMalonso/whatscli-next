@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { AccountView } from '../accounts.ts';
 import { copyText } from '../actions/copy.ts';
@@ -7,24 +7,12 @@ import { Floating } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { call } from '../bridge.ts';
 import type { People } from '../conversation/people.ts';
-import { record } from '../json.ts';
 import { Icon } from '../list/icons.tsx';
-import { text } from '../list/rows.ts';
-import { chatWith, newChat, numberOf, someoneOf } from './someone.ts';
+import { useOpening } from './opening.ts';
+import { calledBy, chatWith, numberOf, someoneOf } from './someone.ts';
 import type { Someone } from './someone.ts';
 import { Who } from './Who.tsx';
 import './contact.css';
-
-const offline = 'Sem conexão com o WhatsApp.';
-
-/** Why the number could not be asked for. The bridge has words for its own failures. */
-function whyNot(error: unknown): string {
-  const failure = record(error);
-  const code = text(failure?.code);
-  if (code === 'PRECONDITION_FAILED') return offline;
-  if (code === 'INVALID_ARGUMENT') return 'Atualize o runtime desta conta.';
-  return (code && text(failure?.message)) || 'Não deu para abrir a conversa.';
-}
 
 /** The way to a chat with someone: one that is there, or a new one. */
 function useChat(
@@ -33,21 +21,12 @@ function useChat(
   onChat: (jid: string) => void,
 ) {
   const { account: id, status } = account;
-  const online = status === 'connected' && !!account.online;
   const [place, setPlace] = useState<{ jid: string | null } | 'failed' | null>(
     null,
   );
-  const [problem, setProblem] = useState<string | null>(null);
-  const [asking, setAsking] = useState(false);
-  /** Closed meanwhile, an answer opens nothing. */
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
-  const named = someone.addresses.join(' ');
+  const { open, asking, problem } = useOpening(account, onChat);
+  const { addresses } = someone;
+  const named = addresses.join(' ');
   useEffect(() => {
     let wanted = true;
     chatWith(call, id, named.split(' ')).then(
@@ -58,34 +37,14 @@ function useChat(
       wanted = false;
     };
   }, [id, named, status]);
-  const known = typeof place === 'object' ? place?.jid : null;
+  const known = typeof place === 'object' ? (place?.jid ?? null) : null;
   const number = numberOf(someone);
-  /** The only place where WhatsApp is asked about a number: once, for a click. */
-  const find = async (): Promise<string | null> => {
-    const there = known ?? (await chatWith(call, id, named.split(' ')));
-    if (there || !number || !here.current) return there;
-    if (!online) throw { code: 'PRECONDITION_FAILED' };
-    return newChat(call, id, number);
-  };
-  const open = async () => {
-    if (asking) return;
-    setAsking(true);
-    setProblem(null);
-    try {
-      const jid = await find();
-      if (!here.current) return;
-      if (jid) return onChat(jid);
-      setProblem('O WhatsApp não confirmou este número.');
-    } catch (error) {
-      setProblem(whyNot(error));
-    }
-    setAsking(false);
-  };
   return {
-    open: known || number ? () => void open() : null,
-    asking,
+    open:
+      known || number ? () => void open({ known, addresses, number }) : null,
+    asking: asking !== null,
     problem:
-      problem ??
+      problem?.why ??
       (place === 'failed' && !number
         ? 'Não foi possível saber se há conversa com este contato.'
         : null),
@@ -166,12 +125,15 @@ const steps: Record<string, number> = {
 /** The card of who wrote a message, beside their name or picture. */
 export function ContactCard({
   jid,
+  called = null,
   at,
   people,
   onClose,
   ...props
 }: {
   jid: string;
+  /** What who shared the contact calls them, for when this account has no name. */
+  called?: string | null | undefined;
   at: MenuPlace;
   account: AccountView;
   people: People;
@@ -182,7 +144,7 @@ export function ContactCard({
 }) {
   useSyncExternalStore(people.subscribe, people.snapshot);
   useEffect(() => people.want([jid]), [people, jid]);
-  const someone = someoneOf(people, jid);
+  const someone = calledBy(someoneOf(people, jid), called);
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const by =
       event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : steps[event.key];
