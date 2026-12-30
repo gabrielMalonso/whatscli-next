@@ -17,6 +17,7 @@ fn main() {
         "save_media",
         "downloads_folder",
         "choose_downloads",
+        "show_downloads",
         "open_document",
         "open_link",
         "transcribe",

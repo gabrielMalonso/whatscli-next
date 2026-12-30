@@ -71,17 +71,6 @@
     margin-right: var(--space);
   }
 
-  .document .trouble {
-    display: flex;
-    grid-column: 1 / -1;
-    flex-wrap: wrap;
-    gap: calc(var(--space) / 2) var(--space);
-    align-items: center;
-    padding: 0 var(--space) var(--space);
-    background: none;
-    text-align: start;
-  }
-
   .paper {
     position: relative;
     display: block;

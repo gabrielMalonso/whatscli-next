@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { RefObject } from 'react';
 import { Icon } from '../list/icons.tsx';
 import type { Files } from '../media/files.ts';
-import { canRetry } from '../media/scene.tsx';
+import { canRetry } from '../media/files.ts';
 import type { Look } from './favoring.ts';
 import { Heart } from './Heart.tsx';
 import type { Sticker } from './shelf.ts';

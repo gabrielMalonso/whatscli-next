@@ -345,6 +345,23 @@ scenario(
     const inOrder = () =>
       world.saved.toSorted((one, other) => (one.name < other.name ? -1 : 1));
     assert.deepEqual(inOrder(), saved);
+    assert.deepEqual(world.opened, []);
+    await page.click('button', 'Mostrar na pasta');
+    await until('the folder to show', () => world.opened.length > 0);
+    assert.match(world.opened.join(), /^[^,]+\/Downloads$/);
+
+    // From its menu too. Option is for the place of this one only.
+    await page.rightClick(
+      await page.find('button', /^Baixar .*csv, 1 kB$/, sheet),
+    );
+    await page.find('menuitem', 'Baixar');
+    const release = await page.hold('Alt');
+    await page.find('menuitem', 'Salvar como…');
+    await release();
+    await page.click('menuitem', 'Baixar');
+    await areSaved(3);
+    saved.push({ ...saved[0]!, name: '_caixasvsc (3).csv' });
+    saved.sort((one, other) => (one.name < other.name ? -1 : 1));
 
     // Giving up the place asks the runtime for nothing.
     await page.click('button', 'Configurações');
@@ -356,7 +373,7 @@ scenario(
     const again = await messageWith(page, 'caixasvsc');
     await page.click('button', /^Baixar .*caixasvsc\.csv$/, again);
     await world.answerSave('Escape');
-    assert.equal(await downloads(page, again, account.commands), 2);
+    assert.equal(await downloads(page, again, account.commands), 3);
 
     // This one stops half way until the test lets it go on, so only the app can end it.
     const long = () => messageWith(page, 'caixas-de-muitos-anos');
@@ -454,8 +471,8 @@ scenario(
     const sheet = await messageWith(page, 'caixasvsc');
     world.dropDownloads();
     await page.click('button', /^Baixar .*caixasvsc\.csv$/, sheet);
-    await page.see('Sem acesso à pasta.', sheet);
-    await page.find('button', 'Mudar pasta', sheet);
+    await page.see('Sem acesso à pasta.');
+    await page.find('button', 'Mudar pasta');
     assert.equal(await downloads(page, sheet, account.commands), 0);
   },
 );

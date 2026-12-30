@@ -363,6 +363,10 @@ export const downloadsFolder = (): Promise<string | null> =>
 export const chooseDownloads = (): Promise<string | null> =>
   invoke('choose_downloads');
 
+/** Shows in their folder the files that these tickets saved. It opens none. */
+export const showDownloads = (tickets: readonly string[]): Promise<void> =>
+  invoke('show_downloads', { tickets });
+
 /** `parts` say the same as `text`, each from its second of the audio on. It can be empty. */
 export type Said = {
   text: string;

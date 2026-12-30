@@ -11,6 +11,7 @@ import type { Change, Doing } from '../actions/doing.ts';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import type { MenuItem } from '../actions/Menu.tsx';
 import { forwardable } from '../forward/forwarding.ts';
+import { downloadable } from '../media/downloads.ts';
 import type { ChatAddress, Selector } from './address.ts';
 import { pinKey } from './message.ts';
 import type { Message } from './message.ts';
@@ -124,6 +125,8 @@ export function menuOf(
     onReact: (target: Selector, at: MenuPlace) => void;
     onReply: () => void;
     onForward: () => void;
+    /** With `ask`, the person chooses the place. */
+    onDownload: (how?: { ask: boolean }) => void;
     onPin: () => void;
     onEdit: () => void;
     onDelete: () => void;
@@ -169,6 +172,15 @@ export function menuOf(
       label: 'Copiar',
       icon: 'copy',
       run: () => void copyText(copied, doing),
+    },
+    downloadable(message) && {
+      label: 'Baixar',
+      icon: 'save',
+      run: on.onDownload,
+      held: {
+        label: 'Salvar como…',
+        run: () => on.onDownload({ ask: true }),
+      },
     },
     !!forwardable(message) && {
       label: 'Encaminhar',

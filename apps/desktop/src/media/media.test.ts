@@ -352,6 +352,10 @@ test('a photo and a video are saved with when they were sent, and a document wit
     name('videoMessage', { mimetype: 'Video/WebM; codecs=vp8' }),
     'Vídeo 2026-12-29 16.34.12.webm',
   );
+  assert.equal(
+    name('audioMessage', { mimetype: 'audio/ogg; codecs=opus', voice: true }),
+    'Áudio 2026-12-29 16.34.12.ogg',
+  );
   assert.equal(name('documentMessage', { fileName: 'nota.csv' }), 'nota.csv');
   assert.equal(
     name('documentMessage', { mimetype: 'application/pdf' }),

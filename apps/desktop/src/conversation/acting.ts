@@ -13,6 +13,7 @@ import type { Doing } from '../actions/doing.ts';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import type { MenuItem } from '../actions/Menu.tsx';
 import type { Source } from '../forward/forwarding.ts';
+import { downloads } from '../media/downloading.ts';
 import { saidWithNames } from '../list/text.ts';
 import type { ChatAddress, Selector } from './address.ts';
 import type { History, HistoryView } from './history.ts';
@@ -209,6 +210,7 @@ export function useActing({
       onReact: (target, at) => setReacting({ message, target, at }),
       onReply: () => onReply(message),
       onForward: () => setChosen(new Set([message.key])),
+      onDownload: (how) => void downloads.start(chat.account, message, how),
       onPin: () => setPinning(message),
       onEdit: () => setEdited(message),
       onDelete: () => setUnwanted([message]),

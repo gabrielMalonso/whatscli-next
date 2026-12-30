@@ -66,6 +66,28 @@ test('several stay together, each with its own time and its own "Desfazer"', (t)
   assert.deepEqual(texts(), []);
 });
 
+test('what one offers to do is of it alone: once, and it goes with the click', (t) => {
+  const { toasts, pass, texts } = setup(t);
+  const shown: string[] = [];
+  const offer = (name: string) =>
+    toasts.done({
+      account: '1',
+      text: 'Foto baixada',
+      action: { label: 'Mostrar', run: () => shown.push(name) },
+    });
+  offer('a');
+  offer('b');
+  pass(5000);
+  const [first] = toasts.snapshot();
+  assert.equal(texts().length, 2);
+  first!.action!.run();
+  first!.action!.run();
+  assert.deepEqual(shown, ['a']);
+  assert.equal(texts().length, 1);
+  pass(1000);
+  assert.deepEqual(texts(), []);
+});
+
 test('a problem stays until it is closed, and the same one again comes to the front', (t) => {
   const { toasts, pass, texts } = setup(t);
   const warn = (text: string, account = '1') =>

@@ -193,7 +193,7 @@ function Pile({
 }
 
 function Card({
-  toast: { kind, text, name, undo, quotes },
+  toast: { kind, text, name, undo, action, quotes },
   part,
   signed,
   named,
@@ -290,6 +290,17 @@ function Card({
         {undo && (
           <button type="button" className="undo" onClick={undo}>
             Desfazer
+          </button>
+        )}
+        {action && (
+          <button
+            type="button"
+            className="undo"
+            aria-label={action.full}
+            title={action.full}
+            onClick={action.run}
+          >
+            {action.label}
           </button>
         )}
         {isProblem && (
