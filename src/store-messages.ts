@@ -37,6 +37,10 @@ const NAMED_EDIT = `instr(json,'"MESSAGE_EDIT"')>0`;
 const PLAIN_EDIT = `instr(json,'"protocolMessage"')>0
   AND (${NAMED_EDIT} OR instr(json,'"type":${proto.Message.ProtocolMessage.Type.MESSAGE_EDIT}')>0)`;
 
+/** Whether the key of another person's group message leaves out who wrote it. */
+const lacksAuthor = ({ remoteJid, fromMe, participant }: WAMessageKey) =>
+  !fromMe && !participant && /@(g\.us|broadcast)$/.test(remoteJid ?? '');
+
 type StoredRow = { rowid: number; json: string };
 
 /** The most stored messages that one page reads to find those it was asked for. */
@@ -468,14 +472,9 @@ export class StoredMessages {
     entireChat = false,
   ): void {
     const identity = this.deletionKey(key);
-    const missingAuthor =
-      !key.fromMe &&
-      (key.remoteJid?.endsWith('@g.us') ||
-        key.remoteJid?.endsWith('@broadcast')) &&
-      !key.participant;
     if (
       !identity ||
-      (missingAuthor && source !== 'chat-delete-boundary' && !entireChat)
+      (lacksAuthor(key) && source !== 'chat-delete-boundary' && !entireChat)
     ) {
       this.store.event('message-deletion-unknown', {
         jid: key.remoteJid ?? null,
@@ -725,7 +724,16 @@ export class StoredMessages {
           : undefined;
     if (!target?.id || target.id === envelope.key.id) return undefined;
     // A deletion recorded where the edit arrived keeps withholding it.
-    return this.deletion(target) ? target : this.storedHalf(target);
+    if (this.deletion(target)) return target;
+    const row = lacksAuthor(target) && this.messageRow(target);
+    if (!row) return this.storedHalf(target);
+    // Messages of any author share this slot: another's is not the one it names.
+    const author = messageParticipant(envelope);
+    const writer = messageParticipant(decodeMessage(String(row.json))) ?? '';
+    if (!author) return undefined;
+    const names = this.store.halves(jidNormalizedUser(author));
+    if (names.includes(jidNormalizedUser(writer))) return target;
+    return { ...target, participant: author };
   }
 
   /**
