@@ -169,7 +169,7 @@ scenario(
     // A runtime from before mentions: nothing leaves, and nothing is lost.
     await account.order('older');
     await page.press('Enter');
-    await page.see('atualize o runtime desta conta para mencionar alguém.');
+    await page.see('atualize o runtime desta conta para enviar esta menção.');
     await holds(page, '@Baronesa Abacate vem?');
     assert.deepEqual(await marked(page), ['@Baronesa Abacate']);
     // Without a connection it waits, and leaves whole.
@@ -243,6 +243,43 @@ scenario(
         },
       ],
     );
+  },
+  { actions: ['send'] },
+);
+
+scenario(
+  'everyone in a group is mentioned only by who chooses them',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await openChat(page, 'Clube do Balão');
+    await page.type('@');
+    const list = await page.find('listbox', 'Mencionar');
+    await page.find('option', 'todos avisa 11 pessoas', list);
+    // They are the first of the list, and an Enter takes the first person.
+    await until('a person', async () =>
+      /Astronauta/.test((await chosen(page)) ?? ''),
+    );
+    await page.press('ArrowUp');
+    await until('everyone', async () => (await chosen(page)) === 'todos');
+    await page.press('Enter');
+    await holds(page, '@todos ');
+    assert.deepEqual(await marked(page), ['@todos']);
+    await page.type('ensaio às 18h');
+    await page.press('Enter');
+    await delivered(page, '@todos ensaio às 18h');
+    assert.deepEqual(
+      account.actions.map(({ text }) => text),
+      [{ text: '@all ensaio às 18h', mentionsEveryone: true }],
+    );
+    // WhatsApp has no such mention in an edit.
+    await page.rightClick(await wordsOf(page, 'ensaio às 18h'));
+    await page.click('menuitem', 'Editar');
+    const window = await page.find('dialog', 'Editar mensagem');
+    assert.deepEqual(await marked(page), []);
+    await page.type(' @');
+    await page.find('listbox', 'Mencionar', window);
+    assert.deepEqual(await page.all('option', /^todos/), []);
   },
   { actions: ['send'] },
 );

@@ -164,3 +164,140 @@ test('the caption of a file mentions people, and names them in its record', asyn
     await runtime.stop();
   }
 });
+
+/** A group of so many people, with this account as one of them. */
+const crowd = (size: number, self: object | null) => ({
+  participants: [
+    ...(self ? [{ id: '900000000000299@lid', admin: null, ...self }] : []),
+    ...Array.from({ length: size - (self ? 1 : 0) }, (_, index) => ({
+      id: `${800000000000000 + index}@lid`,
+      // That somebody else is one says nothing of this account.
+      admin: index ? null : 'superadmin',
+    })),
+  ],
+});
+const all = (text = 'Oi @all', more: object = {}) =>
+  parseCommand({
+    command: 'send',
+    jid: group,
+    key: 'mention-1',
+    text: { text, mentionsEveryone: true, ...more },
+  });
+
+test('a message mentions everyone in its group, with the mark of WhatsApp and no JID', async () => {
+  const f = fixture({ group: crowd(3, {}) as never });
+  try {
+    const sent = await f.send(all());
+    assert.equal(sent.attempt, 'sdk-returned');
+    assert.equal(f.groupQueries(), 1);
+    const { text, contextInfo } = f.generated[0]!.message!.extendedTextMessage!;
+    assert.equal(text, 'Oi @all');
+    assert.equal(contextInfo!.nonJidMentions, 1);
+    assert.equal(contextInfo!.mentionedJid?.length ?? 0, 0);
+    assert.deepEqual((await f.request('mention-1'))!.operation, {
+      kind: 'send',
+      jid: group,
+      text: 'Oi @all',
+      mentionsEveryone: true,
+    });
+    const row = (await f.rows(group)).find(({ id }) => id === sent.messageId);
+    assert.partialDeepStrictEqual(row, { mentionsEveryone: true });
+    assert.ok(!('mentions' in row!));
+
+    assert.equal((await f.send(all())).messageId, sent.messageId);
+    // The same words as plain text notify nobody, so they are another message.
+    const plain = { ...all(), mentionsEveryone: undefined };
+    await assert.rejects(f.send(plain as never), code('KEY_CONFLICT'));
+    assert.equal(f.sends.length, 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test('in a large group only a known administrator mentions everyone', async () => {
+  const large = 'only-admins-mention-everyone';
+  for (const [options, reason] of [
+    [crowd(32, {}), null],
+    // Below the limit nobody needs to be one.
+    [crowd(32, null), null],
+    [crowd(33, {}), large],
+    [crowd(33, { admin: 'admin' }), null],
+    [crowd(33, { admin: 'superadmin' }), null],
+    [crowd(33, { id: '12025550199@s.whatsapp.net', admin: 'admin' }), null],
+    [crowd(33, null), 'administrator-unknown'],
+    [
+      { ...crowd(3, {}), isCommunityAnnounce: true },
+      'community-announcement-group',
+    ],
+    [null, 'group-not-verified'],
+  ] as const) {
+    const f = fixture({ group: options as never });
+    try {
+      if (reason) {
+        await assert.rejects(f.send(all()), refusal(reason));
+        assert.equal(await f.request('mention-1'), null);
+      } else await f.send(all());
+      assert.equal(f.sends.length, reason ? 0 : 1);
+    } finally {
+      await f.close();
+    }
+  }
+});
+
+test('people and everyone go in one message, and the caption of a file takes everyone too', async () => {
+  const f = fixture({ group: { participants: people } });
+  try {
+    await f.send(all(`${at(bob)} @all`, { mentions: [bob] }));
+    assert.partialDeepStrictEqual(f.generated[0]!.message, {
+      extendedTextMessage: {
+        contextInfo: { mentionedJid: [bob], nonJidMentions: 1 },
+      },
+    });
+  } finally {
+    await f.close();
+  }
+  const runtime = await daemon([]);
+  try {
+    const sending = runtime.send({
+      jid: mediaGroup,
+      caption: { text: '@all', mentionsEveryone: true },
+    });
+    assert.partialDeepStrictEqual(await sending.line(), { ready: true });
+    sending.socket.write(blocks(photo));
+    assert.partialDeepStrictEqual((await sending.answer()).data, {
+      operation: { caption: '@all', mentionsEveryone: true },
+    });
+    const { content } = await runtime.until(({ sent }) => !!sent);
+    assert.partialDeepStrictEqual(content!.imageMessage, {
+      caption: '@all',
+      contextInfo: { nonJidMentions: 1 },
+    });
+  } finally {
+    await runtime.stop();
+  }
+});
+
+test('a mention of everyone that is not exact, or in an edit, is refused', () => {
+  for (const wrong of [
+    () => all('Oi'),
+    () => all('Oi @allan'),
+    () => all('Oi @all', { mentionsEveryone: false }),
+    () => all('Oi @all', { mentions: [] }),
+    () =>
+      parseCommand({
+        command: 'send',
+        jid: lid,
+        key: 'mention-1',
+        text: { text: 'Oi @all', mentionsEveryone: true },
+      }),
+    () =>
+      parseCommand({
+        command: 'edit',
+        jid: group,
+        key: 'edit-1',
+        target: { id: 'mine', fromMe: true },
+        text: { text: 'Oi @all', mentionsEveryone: true },
+      }),
+  ])
+    assert.throws(wrong, code('INVALID_ARGUMENT'));
+});

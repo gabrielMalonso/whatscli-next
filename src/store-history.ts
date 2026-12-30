@@ -1,6 +1,7 @@
 import { normalizeMessageContent, toNumber } from 'baileys';
 import type { WAMessage, WAMessageKey } from 'baileys';
 import { CommandError } from './errors.js';
+import { mentionedIn } from './mentions.js';
 import type { MessageReceipts } from './message-receipts.js';
 import { isMessageEdit } from './message-edits.js';
 import {
@@ -91,13 +92,13 @@ export class MessageHistory {
       const { id, fromMe, timestamp, contentType } = view;
       const last = { id, fromMe, timestamp, contentType };
       if (!options.text) return last;
-      const { mentions, deletion, media, viewOnce } = view;
+      const { deletion, media, viewOnce } = view;
       // A caption to be seen once belongs on the phone, like its media.
       const once = isViewOnce(visible.message);
       return {
         ...last,
         ...textStart(once ? null : view.text || null),
-        ...(mentions && !once ? { mentions } : {}),
+        ...(once ? {} : mentionedIn(view)),
         deletion,
         media,
         ...(viewOnce ? { viewOnce } : {}),

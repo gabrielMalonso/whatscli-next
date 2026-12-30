@@ -3,20 +3,23 @@ import type { ChangeEvent, KeyboardEvent, RefObject } from 'react';
 import type { AccountView } from '../accounts.ts';
 import { write } from '../emoji/write.ts';
 import { Avatar } from '../list/Avatar.tsx';
+import { Icon } from '../list/icons.tsx';
+import { everyone } from '../list/text.ts';
 import { useGroup } from '../panel/Group.tsx';
 import {
   endingAt,
-  findPeople,
   mentionable,
+  offered,
   parts,
   typedAt,
+  wholeGroup,
 } from './mentions.ts';
-import type { Mention, Mentionable, Words } from './mentions.ts';
+import type { Mention, Words } from './mentions.ts';
 import { useSuggested, useTyped } from './suggesting.tsx';
 import { PeopleContext } from './Text.tsx';
 import './mentioning.css';
 
-const none: readonly Mentionable[] = [];
+const none: ReturnType<typeof offered> = { found: [], first: 0 };
 /** Who is in a group is asked again after this long, at the next `@`. */
 const staleAfter = 60_000;
 
@@ -28,6 +31,8 @@ export function useMentioning(
   jid: string,
   /** What the box holds now, which can be not drawn yet, and where a new mention goes. */
   { latest, mention }: { latest: () => Words; mention: (one: Mention) => void },
+  /** WhatsApp has no mention of everyone in an edit. */
+  { withEveryone = true } = {},
 ) {
   const names = useContext(PeopleContext)!;
   const isGroup = jid.endsWith('@g.us');
@@ -50,20 +55,31 @@ export function useMentioning(
   );
   const people = useMemo(() => mentionable(group), [group]);
   const query = typed?.query;
-  const found = useMemo(
-    () => (query === undefined ? none : findPeople(people, query)),
-    [people, query],
+  const whole = useMemo(
+    () => (withEveryone ? wholeGroup(group) : null),
+    [group, withEveryone],
+  );
+  const { found, first } = useMemo(
+    () => (query === undefined ? none : offered(people, whole, query)),
+    [people, whole, query],
   );
   const suggested = useSuggested({
     typed,
     found,
+    first,
     id: 'mentionable',
     label: 'Mencionar',
     className: 'mentionable',
     keyOf: ({ jid }) => jid,
     draw: ({ jid, name, detail }) => (
       <>
-        <Avatar account={account.account} jid={jid} name={name} />
+        {jid === everyone ? (
+          <span className="avatar" aria-hidden="true">
+            <Icon name="group" />
+          </span>
+        ) : (
+          <Avatar account={account.account} jid={jid} name={name} />
+        )}
         <bdi>{name}</bdi>
         {detail && <small>{detail}</small>}
       </>
@@ -72,7 +88,7 @@ export function useMentioning(
       const said = `@${name}`;
       write(box.current!, `${said} `, [from, to]);
       mention({ at: from, said, jid: person });
-      names.introduce(person, name);
+      if (person !== everyone) names.introduce(person, name);
       close();
     },
     dismiss,

@@ -58,6 +58,7 @@ const both = { ...vertical, ArrowRight: 1, ArrowLeft: -1 };
 export function useSuggested<Item>({
   typed,
   found,
+  first = 0,
   id,
   label,
   className,
@@ -71,6 +72,8 @@ export function useSuggested<Item>({
 }: {
   typed: Typed | null;
   found: readonly Item[];
+  /** The one that is chosen as the list opens. */
+  first?: number;
   id: string;
   label: string;
   className: string;
@@ -84,10 +87,16 @@ export function useSuggested<Item>({
   choose: (item: Item, place: [from: number, to: number]) => void;
   dismiss: () => void;
 }) {
-  // Of what is typed now: the next list begins at its first one again, also for the same letters.
-  const [chosen, setChosen] = useState({ typed, index: 0 });
-  const now =
-    chosen.typed === typed && chosen.index < found.length ? chosen.index : 0;
+  // Of what is typed now: the next list begins at its own first one again, also for the same letters.
+  // By what it is, and not by its place: the list can be read again while it is open.
+  const [chosen, setChosen] = useState<{ typed: Typed | null; key?: string }>({
+    typed,
+  });
+  const place =
+    chosen.typed === typed
+      ? found.findIndex((item) => keyOf(item) === chosen.key)
+      : -1;
+  const now = place < 0 ? first : place;
   const take = (item: Item) =>
     choose(item, [typed!.from, typed!.from + 1 + typed!.query.length]);
   const takes = (event: KeyboardEvent): boolean => {
@@ -96,7 +105,7 @@ export function useSuggested<Item>({
     const by = (row ? both : vertical)[key as keyof typeof vertical];
     if (by) {
       const index = (now + by + found.length) % found.length;
-      setChosen({ typed, index });
+      setChosen({ typed, key: keyOf(found[index]!) });
       document
         .getElementById(`${id}-${index}`)
         ?.scrollIntoView({ block: 'nearest' });
@@ -126,7 +135,8 @@ export function useSuggested<Item>({
             aria-selected={index === now}
             onPointerMove={({ movementX, movementY }) => {
               // What scrolls under a mouse that stands still moves nothing.
-              if (movementX || movementY) setChosen({ typed, index });
+              if (movementX || movementY)
+                setChosen({ typed, key: keyOf(item) });
             }}
             // The text keeps the keyboard, and its caret.
             onMouseDown={(event) => event.preventDefault()}

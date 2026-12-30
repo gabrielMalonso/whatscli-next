@@ -11,11 +11,18 @@ import type { ChangeRequest } from './chat-change-queue.js';
 import type { Change, ChangeOperation } from './chat-changes.js';
 import { contactCard } from './contact-card.js';
 import { CommandError, refuse } from './errors.js';
-import { checkMentioned, groupForSend, oneSend } from './group-for-send.js';
+import {
+  checkEveryone,
+  checkMentioned,
+  groupForSend,
+  oneSend,
+} from './group-for-send.js';
 import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
 import { prepareFile } from './media.js';
 import type { MediaService } from './media-service.js';
+import { mentionedIn } from './mentions.js';
+import type { Mentioned } from './mentions.js';
 import { perform as performOperation } from './operations.js';
 import type { Command, MessageSelector } from './protocol.js';
 import { prepareQuote, quotedMessage } from './quoted-text.js';
@@ -52,7 +59,7 @@ type WriteCommand =
     >;
 
 /** What a send can cite of its chat. */
-type Citing = { jid: string; quote?: MessageSelector; mentions?: string[] };
+type Citing = { jid: string; quote?: MessageSelector } & Mentioned;
 
 type Source = {
   store: Store;
@@ -205,7 +212,7 @@ export function chatWrites({
    * message, and who is in it, for a mention.
    */
   function preparation(
-    { jid, quote: ref, mentions }: Citing,
+    { jid, quote: ref, mentions, mentionsEveryone }: Citing,
     operation: Operation,
   ) {
     let byLid = false;
@@ -215,11 +222,12 @@ export function chatWrites({
       const group = await readGroup(connected(), jid);
       byLid = group.addressingMode === 'lid';
       if (mentions) checkMentioned(group, mentions);
+      if (mentionsEveryone) checkEveryone(group, me());
       return operation;
     };
     return {
       ...(quote ? { quote } : {}),
-      ...(jid.endsWith('@g.us') && (ref?.fromMe || mentions)
+      ...(jid.endsWith('@g.us') && (ref?.fromMe || mentions || mentionsEveryone)
         ? { prepare }
         : {}),
     };
@@ -372,12 +380,13 @@ export function chatWrites({
   ): Promise<unknown> {
     switch (command.command) {
       case 'send': {
-        const { jid, text, mentions, quote } = command;
+        const { jid, text, quote } = command;
+        const { mentions, mentionsEveryone } = command;
         const operation = {
           kind: 'send' as const,
           jid,
           text,
-          ...(mentions ? { mentions } : {}),
+          ...mentionedIn(command),
           ...(quote ? { quote } : {}),
         };
         return perform(
@@ -389,7 +398,12 @@ export function chatWrites({
             if (!messageId) throw new Error('Missing persisted message ID');
             return connected().sendMessage(
               destination,
-              { text, linkPreview: null, ...(mentions ? { mentions } : {}) },
+              {
+                text,
+                linkPreview: null,
+                ...(mentions ? { mentions } : {}),
+                ...(mentionsEveryone ? { mentionAll: true } : {}),
+              },
               {
                 messageId,
                 ...(record.quote

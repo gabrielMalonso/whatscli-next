@@ -316,7 +316,7 @@ impl Fault {
             Self::VoiceOutdated => "Atualize o runtime desta conta para enviar mensagens de voz.",
             Self::ForwardOutdated => "Atualize o runtime desta conta para encaminhar.",
             Self::StickersOutdated => "Atualize o runtime desta conta para enviar figurinhas.",
-            Self::MentionsOutdated => "Atualize o runtime desta conta para mencionar alguém.",
+            Self::MentionsOutdated => "Atualize o runtime desta conta para enviar esta menção.",
             Self::SendSize => "O arquivo está vazio ou passa de 64 MB.",
             Self::SendType => "O arquivo não é do tipo que parece. Envie como documento.",
             Self::NotUploaded => "O arquivo não subiu para o WhatsApp.",

@@ -1307,6 +1307,27 @@ test('a forwarded message says so, and a quote or a deletion does not', () => {
     assert.equal('forwarded' in row, false);
 });
 
+test('a mention of everyone is told by its mark, also in a quote, and never by the word alone', () => {
+  const text = (nonJidMentions?: number, more: object = {}) => ({
+    extendedTextMessage: {
+      text: 'Fictional @all',
+      contextInfo: { nonJidMentions, ...more },
+    },
+  });
+  const output = (content: Record<string, unknown>) =>
+    messageOutput({ ...message(), message: content });
+  assert.equal(output(text(1)).mentionsEveryone, true);
+  // One of more marks, of which only this one is known.
+  assert.equal(output(text(3)).mentionsEveryone, true);
+  for (const nonJidMentions of [undefined, 0, 2])
+    assert.ok(!('mentionsEveryone' in output(text(nonJidMentions))));
+  const answer = output(
+    text(0, { stanzaId: 'quoted', quotedMessage: text(1) }),
+  );
+  assert.ok(!('mentionsEveryone' in answer));
+  assert.equal(answer.quote!.mentionsEveryone, true);
+});
+
 test('mentions name the exact JIDs of the message, and only when there are any', () => {
   const mention = (
     mentionedJid: string[],

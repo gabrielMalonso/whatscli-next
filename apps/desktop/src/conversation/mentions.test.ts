@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as fc from 'fast-check';
+import { everyone } from '../list/text.ts';
 import type { Group, Member } from '../panel/group.ts';
 import {
   afterChange,
@@ -11,9 +12,11 @@ import {
   findPeople,
   joined,
   mentionable,
+  offered,
   parts,
   trimmed,
   typedAt,
+  wholeGroup,
   withMention,
 } from './mentions.ts';
 import type { Words } from './mentions.ts';
@@ -252,4 +255,72 @@ test('a person is found by the beginning of any name, without accents either way
     member(`${index}@lid`, `Pessoa ${index}`),
   );
   assert.equal(findPeople(mentionable(group(many)), 'pe').length, 15);
+});
+
+test('everyone goes as WhatsApp writes them, beside the people, and with a mark of their own', () => {
+  const all = words('[todos], [Ana]', [everyone, ana]);
+  assert.deepEqual(asAsked(all), {
+    text: '@all, @12025550101',
+    mentions: [ana],
+    mentionsEveryone: true,
+  });
+  assert.deepEqual(asAsked(words('[todos]', [everyone])), {
+    text: '@all',
+    mentionsEveryone: true,
+  });
+  // WhatsApp would not find them there.
+  assert.deepEqual(left(words('_[todos]', [everyone]), '_@todos_', 8), []);
+  assert.deepEqual(left(words('_[Ana]'), '_@Ana_', 6), [[1, ana]]);
+  // Letters that nobody chose in the list notify nobody.
+  assert.equal(asAsked({ text: '@todos @all', mentions: [] }), '@todos @all');
+  // In an edit, which has no such mention, they are plain text.
+  const name = () => 'Ana';
+  assert.deepEqual(asWritten('@all', [everyone], name).mentions, []);
+  assert.equal(
+    asEdited({ text: '@all oi', mentions: [] }, [everyone]),
+    '@all oi',
+  );
+});
+
+test('only who can mention everyone is offered to, with how many people that notifies', () => {
+  const self = (change = {}) =>
+    member('0@lid', 'Eu', { self: true, ...change });
+  const whole = (
+    count: number,
+    members: Member[] | null,
+    announcements = false,
+  ) => wholeGroup({ ...group(members, announcements), count })?.detail ?? null;
+  assert.equal(whole(32, [self()]), 'avisa 31 pessoas');
+  assert.equal(whole(2, [self()]), 'avisa 1 pessoa');
+  assert.equal(whole(33, [self()]), null);
+  assert.equal(whole(33, [self({ admin: true })]), 'avisa 32 pessoas');
+  // Another one being an administrator, or nobody knowing who the account is, is not enough.
+  assert.equal(
+    whole(33, [self(), member('1@lid', 'Ana', { admin: true })]),
+    null,
+  );
+  assert.equal(whole(33, [member('1@lid', 'Ana', { admin: true })]), null);
+  assert.equal(whole(1, [self()]), null);
+  assert.equal(whole(9, null), null);
+  assert.equal(whole(9, [self()], true), null);
+  assert.equal(wholeGroup(null), null);
+});
+
+test('everyone is in sight, and is chosen as the list opens only when there is nobody else', () => {
+  const members = [member('1@lid', 'Ana'), member('2@lid', 'Tomás')];
+  const [people, whole] = [
+    mentionable(group(members)),
+    wholeGroup(group(members)),
+  ];
+  const now = (query: string) => {
+    const { found, first } = offered(people, whole, query);
+    return [found.map(({ name }) => name), found[first]?.name];
+  };
+  assert.deepEqual(now(''), [['todos', 'Ana', 'Tomás'], 'Ana']);
+  assert.deepEqual(now('to'), [['todos', 'Tomás'], 'Tomás']);
+  assert.deepEqual(now('a'), [['todos', 'Ana'], 'Ana']);
+  assert.deepEqual(now('TODOS'), [['todos'], 'todos']);
+  assert.deepEqual(now('all'), [['todos'], 'todos']);
+  assert.deepEqual(now('ana'), [['Ana'], 'Ana']);
+  assert.deepEqual(offered(people, null, 'all'), { found: [], first: 0 });
 });

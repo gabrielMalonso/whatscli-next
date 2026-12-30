@@ -9,13 +9,14 @@ import { CommandError } from './errors.js';
 import { neverWritten } from './not-sent.js';
 import { isSameContact } from './saved-contacts.js';
 import { NotSentError } from './send-media.js';
+import type { Mentioned } from './mentions.js';
 import { sameSelector } from './quoted-text.js';
 import type { QuoteSnapshot } from './quoted-text.js';
 import type { ReactionTarget } from './reaction.js';
 
-type Mentioning = { mentions?: string[] };
-const sameMentions = (a: Mentioning, b: Mentioning): boolean =>
-  JSON.stringify(a.mentions) === JSON.stringify(b.mentions);
+const sameMentions = (a: Mentioned, b: Mentioned): boolean =>
+  JSON.stringify(a.mentions) === JSON.stringify(b.mentions) &&
+  a.mentionsEveryone === b.mentionsEveryone;
 
 function sameOperation(prior: Operation, operation: Operation): boolean {
   if (prior.jid !== operation.jid) return false;

@@ -99,6 +99,20 @@ test('a mention with a device, or written like another one, never shows its digi
   assert.equal(told('@900 oi', ['900@lid', '900:2@lid']), '@Bia oi');
 });
 
+test('everyone is named only when the message mentions them', () => {
+  const said = (row: object) => {
+    const text = '@all, @allan e @all @1';
+    return saidWithNames(text, mentionsOf({ text, ...row }), () => 'Ana');
+  };
+  const mentions = ['1@lid'];
+  assert.equal(said({}), '@all, @allan e @all @1');
+  assert.equal(said({ mentionsEveryone: true }), '@todos, @allan e @todos @1');
+  assert.equal(
+    said({ mentions, mentionsEveryone: true }),
+    '@todos, @allan e @todos @Ana',
+  );
+});
+
 test('how long someone waits, in minutes, hours and days', () => {
   const hour = 3600;
   const short = (seconds: number) => waited(seconds)[0];

@@ -73,6 +73,14 @@ export function excerpt(text: string, query: string): Excerpt | null {
 export type Named = { text: string; mention: boolean };
 
 /**
+ * Stands among those that a message mentions for everyone in its group, whom WhatsApp marks apart
+ * from any address. The text has it as `@all`, as it has the digits of an address.
+ */
+export const everyone = 'all@everyone';
+/** As the person reads and writes it. */
+export const everyoneName = 'todos';
+
+/**
  * The text apart from who it mentions, each with a name in place of the number or LID that
  * the message carries. Only the message says who it mentions: other numbers stay as written.
  */
@@ -84,6 +92,7 @@ export function withNames(
   const people = new Map<string, string>();
   for (const jid of mentions) {
     const user = /^(\d+)@/.exec(jid)?.[1];
+    if (jid === everyone) people.set('all', everyoneName);
     if (!user) continue;
     const other = people.get(user);
     // Two addresses are written the same: nothing tells which one it is.
@@ -95,7 +104,7 @@ export function withNames(
   if (!people.size) return [{ text, mention: false }];
   const parts: Named[] = [];
   let at = 0;
-  for (const match of text.matchAll(/@(\d+)/g)) {
+  for (const match of text.matchAll(/@(\d+|all\b)/g)) {
     const known = people.get(match[1]!);
     if (known === undefined) continue;
     if (match.index > at)

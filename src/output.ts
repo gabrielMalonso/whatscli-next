@@ -371,6 +371,16 @@ export function mentionsOf(content: proto.IMessage | undefined): {
   return mentions.length ? { mentions } : {};
 }
 
+/** The mark that WhatsApp puts in `nonJidMentions`, a set of bits. */
+export const EVERYONE = 1;
+/** Whether it mentions everyone in its group, which the text has as `@all` and no JID tells. */
+const everyoneOf = (
+  content: proto.IMessage | undefined,
+): { mentionsEveryone?: true } =>
+  (contextOf(content)?.nonJidMentions ?? 0) & EVERYONE
+    ? { mentionsEveryone: true }
+    : {};
+
 function quoteOutput(
   content: proto.IMessage | undefined,
   jid: string | null,
@@ -400,6 +410,7 @@ function quoteOutput(
     state: hidden ?? (getContentType(quoted) ? 'available' : 'unknown'),
     text: messageText(quoted),
     ...mentionsOf(quoted),
+    ...everyoneOf(quoted),
     contentType: getContentType(quoted) ?? null,
   };
 }
@@ -465,6 +476,7 @@ export function messageOutput(
     deletion,
     text: messageText(content),
     ...mentionsOf(content),
+    ...everyoneOf(content),
     // What WhatsApp writes as "Forwarded" and "Edited"; absent when not seen.
     ...(forwarded?.isForwarded || forwarded?.forwardingScore
       ? { forwarded: true as const }

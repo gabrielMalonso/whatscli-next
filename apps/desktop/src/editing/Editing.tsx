@@ -67,7 +67,7 @@ export function Editing({
       words:
         typeof text === 'string'
           ? asWritten(text, mentions, name)
-          : asWritten(text.text, text.mentions, name),
+          : asWritten(text.text, text.mentions ?? [], name),
     };
   });
   const [words, draw] = useState(first.words);
@@ -117,10 +117,17 @@ export function Editing({
     dialog.current!.close();
   };
   const keys = useTextBox(field, save);
-  const mentioning = useMentioning(field, words, account, message.jid, {
-    latest: () => latest.current,
-    mention: (one) => setWords(withMention(latest.current, one)),
-  });
+  const mentioning = useMentioning(
+    field,
+    words,
+    account,
+    message.jid,
+    {
+      latest: () => latest.current,
+      mention: (one) => setWords(withMention(latest.current, one)),
+    },
+    { withEveryone: false },
+  );
   const next = toSave(words);
   return (
     <dialog

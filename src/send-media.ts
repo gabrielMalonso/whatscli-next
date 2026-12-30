@@ -2,6 +2,8 @@ import type { AnyMessageContent, proto, WAMessage, WASocket } from 'baileys';
 import { CommandError } from './errors.js';
 import { forwardContext } from './forward.js';
 import type { MediaTransfer } from './media-upload.js';
+import { mentionedIn } from './mentions.js';
+import type { Mentioned } from './mentions.js';
 import type { Command } from './protocol.js';
 import { stickerSize } from './sticker.js';
 import type { Operation, RequestRecord } from './store-types.js';
@@ -21,13 +23,12 @@ export type FileContent = Pick<
   | 'seconds'
   | 'voice'
 > & {
-  mentions?: string[];
   /** Only a forward has these. */
   pages?: number;
   score?: number;
   /** Only of a sticker that came from a message: what its sender said about it. */
   marks?: Partial<proto.Message.IStickerMessage>;
-};
+} & Mentioned;
 
 export type SendMediaCommand = Extract<Command, { command: 'send-media' }>;
 
@@ -57,7 +58,6 @@ function mediaOperation(
     sha256,
     gif,
     voice,
-    mentions,
     quote,
   } = command;
   return {
@@ -71,7 +71,7 @@ function mediaOperation(
     ...(fileName === undefined ? {} : { fileName }),
     ...(gif ? { gif } : {}),
     ...(voice ? { voice: true } : {}),
-    ...(mentions ? { mentions } : {}),
+    ...mentionedIn(command),
     ...(quote ? { quote } : {}),
   };
 }

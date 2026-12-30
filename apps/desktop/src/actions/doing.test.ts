@@ -398,7 +398,7 @@ test('an edit that mentions someone new asks for it, and is offered again whole'
   assert.deepEqual(command.text, text);
   answers[0]!.fail({ sent: 'no', code: 'SEND_MENTIONS_OUTDATED' });
   await done;
-  assert.match(problemsOf(doing)[0]!, /para mencionar alguém/);
+  assert.match(problemsOf(doing)[0]!, /para enviar esta menção/);
   assert.deepEqual(doing.unsaved(one)?.text, text);
 });
 

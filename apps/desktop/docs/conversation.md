@@ -122,6 +122,17 @@ In a group, `@` shows the people of the group over the text box, to choose who t
 
 The comparison comes from reading the public code of WhatsApp Web on 2026-12-30, and from its list on screen, without sending. The app differs in two things: accents do not count in what is typed either, so `@joã` finds "João" and "Joana"; and a name copied from the box is pasted as plain text.
 
+#### Mentioning everyone
+
+"todos" stands first in the list, with a picture of a group and how many people it notifies, such as "avisa 11 pessoas" (owner request, 2026-12-30; the owner has not reviewed this text yet).
+
+- **When it is there**: for `@` alone and for letters that begin "todos" or "all", when the account can send it. That is in a group of fewer than 33 people, or to an administrator. When nobody knows whether the account is one, it is not there. Nor is it in an edit, as in WhatsApp Web.
+- **It is not chosen by itself.** The list opens on the first person. The arrow up or a click takes "todos". Only when the letters find nobody else, as in `@todos`, does Enter take it.
+- **What leaves** is `@all` with the mark of WhatsApp. Who typed `@todos` or `@all` without choosing it in the list sends a plain word, which notifies nobody. So does one with a `_` right after it, as in an italic: WhatsApp would not find it there, and the color goes.
+- **A message that mentions everyone**, sent or received, shows `@todos` in the color of a mention, also in the list, in a quote and in a notification. WhatsApp Web shows `@all`.
+- **An edit loses it**, as in WhatsApp Web: the words stay, as `@all`, and are plain text.
+- **Refusals**: the group grew, the account is no longer an administrator, or a runtime from before it. Nothing leaves, and the text comes back whole.
+
 | On screen                                    | What is known                                                                                              |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | Clock                                        | It waits for the connection, is on its way, or WhatsApp did not answer yet                                 |
@@ -331,7 +342,6 @@ Only 120 to 300 rows are in the document; `window.ts` chooses them and `Scroller
 
 - The menu of a message needs the mouse.
 - An account taken out of the app and added again before the app ends still shows its drafts, but they are kept again only once something changes in one of them. With two copies of the app open, which Linux allows, the last one that writes wins.
-- A mention of everyone in the group cannot be sent.
 - What was written in the window of an edit is lost on Esc, as in WhatsApp.
 - A refused or unconfirmed message of another chat shows when that chat is opened. The list shows only the refused one, as "Não enviada:".
 - A group where only administrators write is not known before sending.

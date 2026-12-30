@@ -213,6 +213,9 @@ pub struct Message {
     text: Option<String>,
     /// Only a runtime that knows them says so, and only when there are any.
     mentions: Option<Vec<String>>,
+    /// Everyone in its group, whom the text has as `@all`.
+    #[serde(default)]
+    mentions_everyone: bool,
     content_type: Option<String>,
     stub_type: Option<i64>,
     edit_of: Option<IgnoredAny>,
@@ -265,6 +268,9 @@ const NOTICES: [&str; 9] = [
     "keepInChatMessage",
     "encEventResponseMessage",
 ];
+
+/// How WhatsApp writes everyone after an `@`, in every language.
+const EVERYONE: &str = "all";
 
 impl Message {
     pub fn is_deleted(&self) -> bool {
@@ -326,8 +332,11 @@ impl Message {
 
     /// For a message of this chat, before any name is known.
     pub fn names(&self, chat: &str) -> Names {
+        let everyone = self
+            .mentions_everyone
+            .then(|| (EVERYONE.to_owned(), Some("todos".to_owned())));
         Names {
-            known: HashMap::new(),
+            known: everyone.into_iter().collect(),
             hide: is_group(chat) || self.mentions.is_some(),
         }
     }
@@ -438,7 +447,13 @@ impl Names {
     }
 
     fn put_in(&self, text: &str) -> String {
-        let starts_with_digit = |text: &str| text.starts_with(|next: char| next.is_ascii_digit());
+        // Digits end where another character comes, and the one word at the end of a word.
+        let goes_on = |written: &str, end: &str| {
+            end.starts_with(|next: char| {
+                next.is_ascii_digit()
+                    || (written == EVERYONE && (next.is_ascii_alphabetic() || next == '_'))
+            })
+        };
         let mut result = String::new();
         let mut rest = text;
         while let Some(at) = rest.find('@') {
@@ -453,7 +468,7 @@ impl Names {
                 .iter()
                 .filter(|(written, _)| {
                     let end = after.strip_prefix(written.as_str());
-                    end.is_some_and(|end| !starts_with_digit(end))
+                    end.is_some_and(|end| !goes_on(written, end))
                 })
                 .max_by_key(|(written, _)| written.len());
             let (name, length) = match mention {
@@ -639,6 +654,17 @@ mod tests {
             names.add(written, person.map(|(_, name)| (*name).to_owned()));
         }
         message.body(&names)
+    }
+
+    #[test]
+    fn everyone_is_named_only_when_the_message_mentions_them() {
+        let said = |everyone: Value| {
+            let row = json!({ "text": "@all, @allan e @all", "mentionsEveryone": everyone });
+            let message = message(row);
+            message.body(&message.names(GROUP))
+        };
+        assert_eq!(said(json!(true)), "@todos, @allan e @todos");
+        assert_eq!(said(json!(false)), "@all, @allan e @all");
     }
 
     #[test]

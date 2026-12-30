@@ -91,11 +91,13 @@ A sticker with a sound is two files: the picture, whose SHA-256 names the sticke
 A message to a group can mention people of it. The CLI has no option for it.
 
 - **Request**: in `send`, `"text": {"text", "mentions": ["<jid>", …]}` in place of the string, and the same in `text` of [`edit`](#editing-a-message) and in `caption` of [`send-media`](#sending-a-file). Each JID is the `jid` of a member in [`group`](../user/history.md#a-group-group) with `members`, and the text has it as `@` and the part before its `@`: `@900000000000202` for `900000000000202@lid`.
+- **Everyone**: `"mentionsEveryone": true` in the same object, alone or beside `mentions`, and `@all` in the text. It goes as WhatsApp Web sends it: the words `@all` in any language, and the mark `nonJidMentions: 1` in place of JIDs. Not in an `edit`: WhatsApp Web offers it in none, and its edits leave the mark out.
 - **An older runtime** refuses it with `INVALID_ARGUMENT`, and sends nothing. That is why the mentions are not a field beside the text: it would ignore the field and send the digits alone.
 - **What goes**: the text as it is, and the JIDs in `mentionedJid`, as WhatsApp Web sends them. For a text the group is asked for once, also when it answers a message of the account; for a file, again after its upload.
 - **Recorded**: `mentions` beside `text` or `caption` in the operation. The same key with other mentions is `KEY_CONFLICT`.
 - **Refusals before anything is recorded**: `mentioned-not-in-group`, with the JIDs in `details.mentions` (somebody left, or the group now names its people in another way: read the members again), `community-announcement-group` (WhatsApp Web mentions nobody there) and `group-not-verified`. For a file they come before `ready`. A list that is empty, repeats somebody, names a JID that the text does not have, or goes to a direct chat is `INVALID_ARGUMENT`.
-- **Not covered**: a mention of everyone, or of another group.
+- **Who may mention everyone**, as in WhatsApp Web: anyone in a group of fewer than 33 people, and from there on only administrators. The number is the default of a property (`admin_only_mention_everyone_group_size`) that WhatsApp can change without notice, and the runtime does not read it. Refusals before anything is recorded: `only-admins-mention-everyone`, and `administrator-unknown` when the group does not say which member is this account.
+- **Not covered**: a mention of another group. A [forward](#forwarding-a-message) of a message that mentions everyone takes only its words.
 
 ### Editing a message
 
