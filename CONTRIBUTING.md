@@ -20,7 +20,7 @@ If several projects share one busy machine, you can make an executable `~/.confi
 
 `pnpm test` builds the project before running the offline suite. It gives the tests a private temporary directory and removes it at the end, also when a test fails. To run one file the same way, use `pnpm test dist/test/<name>.test.js`; a direct `node --test` leaves its fixtures in the system temporary directory and lacks the private umask that some tests need. Use `pnpm format` for mechanical formatting, and review those changes separately from behavior changes.
 
-The [CI workflow](.github/workflows/ci.yml) runs these checks without an account or secrets. The tests run apart from the others, a quarter of their files on each of four machines. A separate package check runs `pnpm sdk:verify` against our pinned compiled SDK release. SDK source maintenance, tests and releases belong to [gabrielMalonso/Baileys](https://github.com/gabrielMalonso/Baileys); see the [dependency guide](docs/internals/baileys.md).
+The [CI workflow](.github/workflows/ci.yml) runs these checks without an account or secrets. The tests run apart from the others, a quarter of their files on each of four machines, and the test of the [bundle](docs/operations/release.md#the-bundle) also runs on macOS. A separate package check runs `pnpm sdk:verify` against our pinned compiled SDK release. SDK source maintenance, tests and releases belong to [gabrielMalonso/Baileys](https://github.com/gabrielMalonso/Baileys); see the [dependency guide](docs/internals/baileys.md).
 
 The terminal interface in [`apps/tui`](apps/tui/AGENTS.md) has its own package, checks and CI job. It compiles modules of `src/`, so its job also runs when those change.
 

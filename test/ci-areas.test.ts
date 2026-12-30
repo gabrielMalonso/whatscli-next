@@ -52,7 +52,7 @@ test('CI looks at every commit of a push, and checks everything when it cannot c
         },
       });
       return [
-        ...readFileSync(output, 'utf8').matchAll(/^(tui|desktop)=true$/gm),
+        ...readFileSync(output, 'utf8').matchAll(/^(cli|tui|desktop)=true$/gm),
       ].map(([, name]) => name!);
     };
     git('init', '-q');
@@ -63,12 +63,20 @@ test('CI looks at every commit of a push, and checks everything when it cannot c
     commit('apps/desktop/src/App.tsx');
 
     assert.deepEqual(jobsFor('push', cli), ['desktop'], 'one commit');
-    assert.deepEqual(jobsFor('push', first), ['tui', 'desktop'], 'two commits');
+    assert.deepEqual(
+      jobsFor('push', first),
+      ['cli', 'tui', 'desktop'],
+      'two commits',
+    );
     for (const unknown of ['0'.repeat(40), 'f'.repeat(40), ''])
-      assert.deepEqual(jobsFor('push', unknown), ['tui', 'desktop'], unknown);
+      assert.deepEqual(
+        jobsFor('push', unknown),
+        ['cli', 'tui', 'desktop'],
+        unknown,
+      );
     // A pull request also has a `before`, its last head, which says nothing of what it changes.
     assert.deepEqual(jobsFor('pull_request', first), ['desktop']);
-    assert.deepEqual(jobsFor('workflow_dispatch'), ['tui']);
+    assert.deepEqual(jobsFor('workflow_dispatch'), ['cli', 'tui']);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
