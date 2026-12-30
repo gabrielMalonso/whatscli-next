@@ -320,7 +320,9 @@ export function recordedResponse({
   const known = (value: number, least: number) =>
     Number.isSafeInteger(value) && value >= least;
   if (
-    (collection !== 'regular_low' && collection !== 'regular_high') ||
+    (collection !== 'regular_low' &&
+      collection !== 'regular_high' &&
+      collection !== 'critical_unblock_low') ||
     !known(version, 1) ||
     (serverVersion !== undefined && !known(serverVersion, 0))
   )

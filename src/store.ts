@@ -40,6 +40,7 @@ import {
   retainMessageSecret,
   withoutDerivedMessageEdit,
 } from './message-edits.js';
+import { collectionOf } from './store-types.js';
 import { chatOutput, isUnreadCount, messageParticipant } from './output.js';
 import type { Deletion } from './output.js';
 import {
@@ -642,8 +643,7 @@ export class Store {
     if (
       !request ||
       !response ||
-      (response.collection === 'regular_high') !==
-        ['delete-for-me', 'star'].includes(request.operation.kind) ||
+      response.collection !== collectionOf(request.operation) ||
       isSendOperation(request.operation) ||
       (request.appStateResponse && !request.queue)
     )
@@ -657,6 +657,8 @@ export class Store {
     });
     // The notice of the patch itself changes the list, with the link it carries.
     if (request.operation.kind === 'favorite-sticker') return;
+    // The notice of the patch itself has the name that was written.
+    if (request.operation.kind === 'save-contact') return;
     const jid = request.patchJid ?? request.operation.jid;
     if (
       request.operation.kind === 'mark-read' &&
