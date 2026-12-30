@@ -38,6 +38,7 @@ import { Histories } from './history.ts';
 import type { History, Place } from './history.ts';
 import { pinKey } from './message.ts';
 import type { Item, Message } from './message.ts';
+import { peopleOf } from './people.ts';
 import type { People } from './people.ts';
 import { originals } from './quoted.ts';
 import { useReading } from './reading.ts';
@@ -409,20 +410,8 @@ function Open({
     );
   };
   const onRows = useCallback(
-    (shown: readonly Item[]) => {
-      const wanted = [jid];
-      for (const { message, pin } of shown) {
-        const { participant, fromMe } = message ?? pin ?? {};
-        if (group && participant && !fromMe) wanted.push(participant);
-        if (message?.quote?.participant) wanted.push(message.quote.participant);
-        wanted.push(
-          ...(message?.mentions ?? []),
-          ...(message?.quote?.mentions ?? []),
-        );
-      }
-      people.want(wanted);
-    },
-    [people, jid, group],
+    (shown: readonly Item[]) => people.want(peopleOf(jid, shown)),
+    [people, jid],
   );
   useLayoutEffect(() => people.want([jid]), [people, jid]);
 
