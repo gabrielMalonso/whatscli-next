@@ -107,7 +107,7 @@ Every window over the app is a `Modal`, in `src/modal/Modal.tsx`, but an open ph
 - **`medium`** has its title beside the X, and what is in it below.
 - **`large`** is for what would be a page, with sections or a long list. Its X is in the corner, and in a narrow window it takes all that is below the buttons of macOS.
 
-The X, Esc and a click around it close it, what is behind it is out of focus, the keyboard goes back to where it was, and on macOS the strip along the top still drags the app. `stays` is for a window with something to lose: a click around it does nothing. `onLeave` is for one that cannot always close, as while an account is being removed. `shut` closes it from inside. The search and the account being added have no size, and say theirs in their own style.
+The X, Esc and a click around it close it, what is behind it is out of focus, the keyboard goes back to where it was, and on macOS the strip along the top still drags the app, but over the search, which a press there closes. `stays` is for a window with something to lose: a click around it does nothing. `onLeave` is for one that cannot always close, as while an account is being removed. `shut` closes it from inside. The search and the account being added have no size, and say theirs in their own style.
 
 ## Operating systems
 
