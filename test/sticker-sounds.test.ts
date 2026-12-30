@@ -5,7 +5,6 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { proto } from 'baileys';
-import type { WAMessage } from 'baileys';
 import type { MediaStream } from '../src/media.js';
 import { parseCommand } from '../src/protocol.js';
 import { Store } from '../src/store.js';
@@ -20,32 +19,23 @@ import {
   reuploaded,
   soundOf,
   stickerMessage,
-  stickerRuntime,
+  running as started,
+  hello,
+  read,
 } from './fixtures/sticker-runtime.js';
-import { animated, canvas, chunk, still, webp } from './fixtures/stickers.js';
-import { fakeDaemon, runCli, tempDir } from './helpers.js';
+import { animated, still, sticker } from './fixtures/stickers.js';
+import { eventually, fakeDaemon, runCli, tempDir } from './helpers.js';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-const sticker = (name: string) =>
-  webp(canvas(2), chunk('EXIF', Buffer.from(name)));
 const song = opus('song');
-const hello: WAMessage = {
-  key: { remoteJid: jid, id: 'hello', fromMe: false },
-  messageTimestamp: NOW / 1000,
-  message: { conversation: 'Hello' },
-};
 const reasonOf = (reason: string) => ({
   code: 'PRECONDITION_FAILED',
   details: { reason },
 });
 
-function running(
-  t: TestContext,
-  options: Parameters<typeof stickerRuntime>[0] = {},
-) {
-  const runtime = stickerRuntime(options);
-  t.after(runtime.close);
+function running(t: TestContext, options: Parameters<typeof started>[1] = {}) {
+  const runtime = started(t, options);
   const send = (key: string, file: Buffer, extra: object = {}) =>
     runtime.execute({
       ...{ command: 'send-sticker', jid, key, sticker: hashOf(file) },
@@ -54,6 +44,14 @@ function running(
   return {
     ...runtime,
     send,
+    /** Adds a favorite or takes it out, and gives what was written. */
+    change: async (key: string, value: boolean, what: object) => {
+      await runtime.execute({
+        ...{ command: 'favorite-sticker', key, value },
+        ...what,
+      } as Parameters<typeof runtime.execute>[0]);
+      return runtime.patches.at(-1)!.syncAction.stickerAction!;
+    },
     status: async () =>
       (await runtime.execute({ command: 'media', action: 'status' })) as {
         files: number;
@@ -64,9 +62,7 @@ function running(
         ...{ command: 'download', stream: 'sound' },
         ...where,
       } as Parameters<typeof runtime.execute>[0])) as MediaStream;
-      const parts: Buffer[] = [];
-      for await (const part of stream.chunks()) parts.push(part);
-      return { data: stream.data, file: Buffer.concat(parts) };
+      return { data: stream.data, file: await read(stream) };
     },
     /** Whether a send was recorded under this key. */
     recorded: async (key: string) =>
@@ -85,13 +81,6 @@ function running(
       ),
   };
 }
-const eventually = async (done: () => unknown) => {
-  for (let turn = 0; turn < 500; turn++) {
-    if (await done()) return;
-    await delay(5);
-  }
-  assert.fail('Not in time');
-};
 /** The sound, in the form that WhatsApp wraps a sticker with one. */
 const sentSound = (message: proto.IMessage | undefined) =>
   message?.audioStickerMessage?.message?.stickerMessage?.audioMessage;
@@ -686,14 +675,8 @@ test('a sticker with a sound is added to the favorites as WhatsApp writes it, an
       }),
     ],
   });
+  const { change } = runtime;
   await runtime.until(({ items }) => Boolean(items?.[0]?.sound));
-  const change = async (key: string, value: boolean, what: object) => {
-    await runtime.execute({
-      ...{ command: 'favorite-sticker', key, value },
-      ...what,
-    } as Parameters<typeof runtime.execute>[0]);
-    return runtime.patches.at(-1)!.syncAction.stickerAction!;
-  };
   const message = (id: string) => ({ jid, target: { id, fromMe: true } });
   const marks = async () =>
     Object.fromEntries(
@@ -799,24 +782,20 @@ test('a favorite added again by a message keeps what only its record says of the
       stickerMessage('mine', still(), 2, { audioMessage: mine }),
     ],
   });
+  const { change } = runtime;
   await runtime.until(({ items }) => Boolean(items?.[0]?.sound));
-  const change = async (key: string, value: boolean, what: object) => {
-    await runtime.execute({
-      ...{ command: 'favorite-sticker', key, value },
-      ...what,
-    } as Parameters<typeof runtime.execute>[0]);
-    return runtime.patches.at(-1)!.syncAction.stickerAction!.audio!;
-  };
   const hash = { sticker: hashOf(still()) };
   const message = (id: string) => ({ jid, target: { id, fromMe: true } });
   for (const what of [hash, message('mine')]) {
     const [key] = Object.keys(what);
     await change(`out ${key}`, false, what);
     assert.partialDeepStrictEqual(await change(`in ${key}`, true, what), {
-      directPath: '/audio-new',
-      seconds: 5,
-      waveform: Buffer.from([1, 2]),
-      mimetype: audio.mimetype,
+      audio: {
+        directPath: '/audio-new',
+        seconds: 5,
+        waveform: Buffer.from([1, 2]),
+        mimetype: audio.mimetype,
+      },
     });
     const { items } = await runtime.until(
       ({ items, coming }) => items?.length === 1 && !coming,
@@ -824,7 +803,7 @@ test('a favorite added again by a message keeps what only its record says of the
     assert.partialDeepStrictEqual(items![0]!.sound, { seconds: 5 });
   }
   // Another sound takes nothing from it.
-  const another = await change('other', true, message('other'));
+  const another = (await change('other', true, message('other'))).audio!;
   assert.equal(another.directPath, '/audio-other');
   assert.equal(another.seconds || null, null);
   assert.equal(another.waveform?.length || null, null);
@@ -837,6 +816,7 @@ test('a favorite whose sound nobody told of yet does not lose it when it is take
     server,
     files: { still: still(), animated, 'audio-song': song },
   });
+  const { change } = runtime;
   await runtime.until(({ items }) => items?.length === 1);
   const whole = favorite(animated, 'animated', {
     audio: soundOf(song, 'audio-song', 3),
@@ -849,18 +829,14 @@ test('a favorite whose sound nobody told of yet does not lose it when it is take
       syncAction: { ...whole.syncAction, stickerAction: told },
     });
   };
-  const change = (key: string, value: boolean) =>
-    runtime.execute({
-      ...{ command: 'favorite-sticker', key, value },
-      sticker: hashOf(animated),
-    } as Parameters<typeof runtime.execute>[0]);
+  const animatedOne = { sticker: hashOf(animated) };
   await arrive();
-  await change('k1', false);
+  await change('k1', false, animatedOne);
   assert.equal(
     runtime.patches[0]!.syncAction.stickerAction!.audio?.directPath,
     '/audio-song',
   );
-  await change('k2', true);
+  await change('k2', true, animatedOne);
   assert.partialDeepStrictEqual(runtime.patches[1]!.syncAction.stickerAction!, {
     isFavorite: true,
     audio: { directPath: '/audio-song' },
@@ -876,11 +852,11 @@ test('a favorite whose sound nobody told of yet does not lose it when it is take
     },
   });
   runtime.state.hold = new Promise(() => {});
-  const removal = change('k3', false);
+  const removal = change('k3', false, animatedOne);
   await eventually(() => runtime.waits(10_000));
   runtime.advance(10_000);
   await removal;
-  const adding = change('k4', true);
+  const adding = change('k4', true, animatedOne);
   await eventually(() => runtime.waits(10_000));
   runtime.advance(10_000);
   await assert.rejects(adding, reasonOf('sound-unknown'));
