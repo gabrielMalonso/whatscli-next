@@ -164,22 +164,30 @@ pub enum Words {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Mentioning {
-    /// With `@` and the digits of each one.
+    /// With `@` and the digits of each one, and `@all` for everyone.
     text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mentions: Vec<String>,
+    /// Never false for the runtime: it is there or not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    mentions_everyone: bool,
 }
 
 impl Words {
     pub(crate) fn valid(&self, jid: &str) -> bool {
         match self {
             Self::Plain(text) => valid_text(text),
-            Self::Mentioning(Mentioning { text, mentions }) => {
+            Self::Mentioning(Mentioning {
+                text,
+                mentions,
+                mentions_everyone,
+            }) => {
                 let person = |one: &String| valid_chat(one) && !one.ends_with("@g.us");
                 valid_text(text)
                     && jid.ends_with("@g.us")
-                    && !mentions.is_empty()
+                    && (*mentions_everyone || !mentions.is_empty())
                     && mentions.iter().all(person)
             }
         }

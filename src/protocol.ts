@@ -26,6 +26,7 @@ import type {
   StickersRequest,
 } from './media-request.js';
 import { mentioning } from './mentions.js';
+import type { Mentioned } from './mentions.js';
 import { pairingCommand } from './pairing-request.js';
 import type { PairingCommand } from './pairing-request.js';
 import {
@@ -164,10 +165,10 @@ export type Command =
       key: string;
       jid: string;
       text: string;
-      /** Over the socket only: the CLI has no option for it. */
-      mentions?: string[];
       quote?: MessageSelector;
-    } & AckWaitOption)
+      // Over the socket only: the CLI has no option for it.
+    } & Mentioned &
+      AckWaitOption)
   | ({
       command: 'send-file';
       key: string;
@@ -363,16 +364,24 @@ function messageText(value: unknown): string {
   return text;
 }
 
-/** A text, and who it mentions when it comes as `{text, mentions}`. */
+/** A text, and who it mentions when it does not come as a string. */
 function mentionedText(
   value: unknown,
   jid: string,
-): { text: string; mentions?: string[] } {
+): { text: string } & Mentioned {
   const mentioned = mentioning(value, 'text', jid);
-  return {
-    text: messageText(mentioned?.text ?? value),
-    ...(mentioned ? { mentions: mentioned.mentions } : {}),
-  };
+  return { ...mentioned, text: messageText(mentioned?.text ?? value) };
+}
+
+/** WhatsApp has no mention of everyone in an edit. */
+function editedText(value: unknown, jid: string) {
+  const { mentionsEveryone, ...edited } = mentionedText(value, jid);
+  if (mentionsEveryone)
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      'An edit cannot mention everyone in the group',
+    );
+  return edited;
 }
 
 export function parseCommand(value: Record<string, unknown>): Command {
@@ -577,7 +586,7 @@ export function parseCommand(value: Record<string, unknown>): Command {
         jid,
         key: string(value.key, 'key'),
         target: exactMessage(value.target, 'target'),
-        ...mentionedText(value.text, jid),
+        ...editedText(value.text, jid),
         ...ackWait(value),
       };
     }

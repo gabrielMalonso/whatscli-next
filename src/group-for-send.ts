@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { jidNormalizedUser } from 'baileys';
-import type { GroupMetadata, WASocket } from 'baileys';
+import type { Contact, GroupMetadata, WASocket } from 'baileys';
 import { refuse } from './errors.js';
+import { ownJids } from './own-jids.js';
 
 /** Ample for the work between the two, some milliseconds; after the upload of a file it is read again. */
 const FRESH_MS = 50;
@@ -52,16 +53,48 @@ export function groupForSend(socket: WASocket | undefined, jid: string) {
     : undefined;
 }
 
-/** Refuses a mention of who is not in the group, under the JID by which the group names its people. */
-export function checkMentioned(
-  { participants, isCommunityAnnounce }: GroupMetadata,
-  mentions: string[],
-): void {
+function checkMentions(isCommunityAnnounce: boolean | undefined): void {
   if (isCommunityAnnounce)
     refuse(
       'community-announcement-group',
       'WhatsApp does not mention people in a community announcement group; nothing was sent',
     );
+}
+
+/** From this many people on, only administrators mention everyone, as in WhatsApp Web. */
+const LARGE_GROUP = 33;
+
+/** Refuses a mention of everyone when WhatsApp does not offer it to the account. */
+export function checkEveryone(
+  { participants, isCommunityAnnounce }: GroupMetadata,
+  me: Contact | undefined,
+): void {
+  checkMentions(isCommunityAnnounce);
+  if (participants.length < LARGE_GROUP) return;
+  const own = ownJids(me);
+  const self = participants.find(({ id, lid, phoneNumber }) =>
+    [id, lid, phoneNumber].some(
+      (jid) => jid && own.includes(jidNormalizedUser(jid)),
+    ),
+  );
+  if (!self)
+    refuse(
+      'administrator-unknown',
+      `In a group of ${LARGE_GROUP} people or more only administrators mention everyone, and it is not known whether this account is one; nothing was sent`,
+    );
+  if (!self.admin)
+    refuse(
+      'only-admins-mention-everyone',
+      `In a group of ${LARGE_GROUP} people or more only administrators mention everyone; nothing was sent`,
+    );
+}
+
+/** Refuses a mention of who is not in the group, under the JID by which the group names its people. */
+export function checkMentioned(
+  { participants, isCommunityAnnounce }: GroupMetadata,
+  mentions: string[],
+): void {
+  checkMentions(isCommunityAnnounce);
   const members = new Set(participants.map(({ id }) => jidNormalizedUser(id)));
   const missing = mentions.filter((jid) => !members.has(jid));
   if (missing.length)

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Act, Call } from '../bridge.ts';
+import { everyone } from '../list/text.ts';
 import type { Keep } from './kept.ts';
 import { readMessages } from './message.ts';
 import type { Message } from './message.ts';
@@ -286,6 +287,14 @@ test('one that is not confirmed still says who it mentions, and comes back with 
   assert.deepEqual(after.draft(group)!.mentions, both.mentions);
 });
 
+test('everyone is mentioned after the app opens again', async () => {
+  const pc = computer();
+  const mentions = [{ at: 3, said: '@todos', jid: everyone }];
+  put(await pc.open(), { text: 'Oi @todos', mentions });
+  await rest();
+  assert.deepEqual((await pc.open()).draft(group)!.mentions, mentions);
+});
+
 test('a mention that is not whole in the file is plain text, and the text stays', async () => {
   const pc = computer();
   const read = async (mentions: unknown, jid = group) => {
@@ -326,6 +335,8 @@ test('a mention that is not whole in the file is plain text, and the text stays'
   ])
     // The one beside it still counts.
     assert.deepEqual(await read([otherAna, { ...ana, ...change }]), [otherAna]);
+  // A name never stands for everyone.
+  assert.deepEqual(await read([{ ...ana, jid: everyone }]), []);
   // Not in a chat of two.
   assert.deepEqual(await read(both.mentions, pn), []);
   assert.deepEqual(await read(both.mentions), both.mentions);

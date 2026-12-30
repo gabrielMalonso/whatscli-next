@@ -1,7 +1,8 @@
 import { CommandError } from './errors.js';
 import { recipientJid } from './identity.js';
 import type { MediaTransfer } from './media-upload.js';
-import { mentioning } from './mentions.js';
+import { mentionedIn, mentioning } from './mentions.js';
+import type { Mentioned } from './mentions.js';
 import { boolean, exactMessage, integer, string } from './request-fields.js';
 import type { MessageSelector } from './request-fields.js';
 import { MAX_STICKER_BYTES, stickerTooLarge } from './sticker.js';
@@ -24,8 +25,6 @@ export type MediaRequest = {
   sha256: string;
   fileName?: string;
   gif?: true;
-  /** Who the caption names. */
-  mentions?: string[];
   quote?: MessageSelector;
   /** What the client measured, for the preview; a small JPEG in base64. */
   thumbnail?: string;
@@ -36,7 +35,7 @@ export type MediaRequest = {
   voice?: { waveform: Uint8Array | null };
   /** Set by the dispatcher, never read from the request. */
   transfer?: MediaTransfer;
-};
+} & Mentioned;
 
 /** A sticker from a file of the runtime's machine, or one that the account already has. */
 export type StickerRequest = {
@@ -171,7 +170,7 @@ export function mediaFile(value: Record<string, unknown>): MediaRequest {
     ...(media === 'document' ? { fileName: fileName(value.fileName) } : {}),
     ...(gif ? { gif } : {}),
     ...(voice ? { voice } : {}),
-    ...(mentioned ? { mentions: mentioned.mentions } : {}),
+    ...mentionedIn(mentioned ?? {}),
     ...(value.quote === undefined
       ? {}
       : { quote: exactMessage(value.quote, 'quote') }),

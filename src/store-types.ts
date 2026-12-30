@@ -2,6 +2,7 @@ import type { StatementSync } from 'node:sqlite';
 import type { IdentitySource } from './identity.js';
 import type { ForwardSource } from './forward.js';
 import type { MediaKind } from './media-request.js';
+import type { Mentioned } from './mentions.js';
 import type {
   MessageSelector,
   ReactionChoice,
@@ -56,14 +57,12 @@ export type IncomingRow = LatestIncoming & { json: string };
 
 type SentSound = { sha256: string; bytes: number };
 export type Operation =
-  | {
+  | ({
       kind: 'send';
       jid: string;
       text: string;
-      /** Of a message to a group: who its text names, by the JIDs of the group. */
-      mentions?: string[];
       quote?: MessageSelector;
-    }
+    } & Mentioned)
   | {
       kind: 'send-file';
       jid: string;
@@ -73,7 +72,7 @@ export type Operation =
       bytes: number;
       sha256: string;
     }
-  | {
+  | ({
       kind: 'send-media';
       jid: string;
       media: MediaKind;
@@ -86,14 +85,12 @@ export type Operation =
       fileName?: string;
       gif?: true;
       voice?: true;
-      /** Who the caption names, as in `send`. */
-      mentions?: string[];
       quote?: MessageSelector;
       /** Of a sticker that went with its sound. */
       sound?: SentSound;
       /** Somebody chose to send the picture alone. */
       withoutSound?: true;
-    }
+    } & Mentioned)
   | {
       kind: 'forward';
       jid: string;

@@ -328,8 +328,8 @@ impl World {
         if certain {
             row["text"] = text.clone();
             row["edited"] = json!(true);
-            if mentions.is_array() {
-                row["mentions"] = mentions;
+            for (field, value) in mentions.as_object().into_iter().flatten() {
+                row[field] = value.clone();
             }
         }
         let operation = json!({
@@ -395,14 +395,15 @@ impl World {
         let operation = json!({ "kind": "send", "jid": jid, "text": body });
         let record = self.record(request, &operation, Some(&message_id));
         if certain {
-            let kind = if quote.is_null() && mentions.is_null() {
+            let plain = mentions == json!({});
+            let kind = if quote.is_null() && plain {
                 "conversation"
             } else {
                 "extendedTextMessage"
             };
             let mut content = json!({ "text": body, "quote": quote, "contentType": kind });
-            if mentions.is_array() {
-                content["mentions"] = mentions;
+            for (field, value) in mentions.as_object().into_iter().flatten() {
+                content[field] = value.clone();
             }
             self.list_sent(&to, &number, content);
             self.log("operation-sdk-returned", json!({ "key": key }));
@@ -410,7 +411,7 @@ impl World {
         self.reply_with(request, record)
     }
 
-    /// A text or a caption, and who it mentions: null when there is none. Or why it is refused.
+    /// A text or a caption, and what its row says of who it mentions. Or why it is refused.
     pub(crate) fn words(
         &self,
         request: &Value,
@@ -419,7 +420,7 @@ impl World {
         let words = &request[field];
         if !words.is_object() {
             let text = words.as_str().filter(|text| !text.is_empty());
-            return Ok((json!(text), Value::Null));
+            return Ok((json!(text), json!({})));
         }
         let text = words["text"].as_str().unwrap_or_default();
         let mentions = words["mentions"].as_array().cloned().unwrap_or_default();
@@ -427,7 +428,11 @@ impl World {
             let digits = one.as_str().and_then(|jid| jid.split('@').next());
             digits.is_some_and(|digits| text.contains(&format!("@{digits}")))
         });
-        if self.mood == Mood::Older || mentions.is_empty() || !written {
+        let everyone = words["mentionsEveryone"] == true;
+        let is_edit = request["command"] == "edit";
+        let written = written && (!everyone || (text.contains("@all") && !is_edit));
+        let nobody = mentions.is_empty() && !everyone;
+        if self.mood == Mood::Older || nobody || !written {
             return Err(("INVALID_ARGUMENT", Value::Null));
         }
         let members = self.members();
@@ -438,7 +443,14 @@ impl World {
         if !mentions.iter().all(is_member) {
             return Err(("PRECONDITION_FAILED", json!("mentioned-not-in-group")));
         }
-        Ok((json!(text), json!(mentions)))
+        let mut who = json!({});
+        if !mentions.is_empty() {
+            who["mentions"] = json!(mentions);
+        }
+        if everyone {
+            who["mentionsEveryone"] = json!(true);
+        }
+        Ok((json!(text), who))
     }
 
     /// The message that a request answers: null without one, and None when it is not there.

@@ -3,6 +3,7 @@ import { record } from '../json.ts';
 import type { Unread } from '../unread.ts';
 import {
   addressPhone,
+  everyone,
   formatPhone,
   labelName,
   oneLine,
@@ -236,7 +237,11 @@ function readRow(row: Record<string, unknown>, jid: string): ChatRow | null {
  * one never does, so then a number as long as a LID, longer than any telephone, is taken for one:
  * it must not show as it is. In a link it is part of the address.
  */
-export const mentionsOf = (row: Record<string, unknown>): string[] =>
+export const mentionsOf = (row: Record<string, unknown>): string[] => [
+  ...peopleIn(row),
+  ...(row.mentionsEveryone === true ? [everyone] : []),
+];
+const peopleIn = (row: Record<string, unknown>): string[] =>
   Array.isArray(row.mentions)
     ? // Without the device that some have: a name is the person's.
       strings(row.mentions).map((jid) => jid.replace(/:\d+@/, '@'))

@@ -2,7 +2,8 @@ import { getContentType, normalizeMessageContent, proto } from 'baileys';
 import type { AnyMessageContent, WAMessage } from 'baileys';
 import { CommandError } from './errors.js';
 import type { MediaKind } from './media-request.js';
-import { isViewOnce, mentionsOf } from './output.js';
+import type { Mentioned } from './mentions.js';
+import { EVERYONE, isViewOnce, mentionsOf } from './output.js';
 import type { MessageSelector } from './request-fields.js';
 import type { FileContent } from './send-media.js';
 import { STICKER_MIME } from './sticker.js';
@@ -165,12 +166,14 @@ export function checkUnchanged(before: Forwarded, now: Forwarded): void {
 export const forwardContext = ({
   score = 0,
   mentions,
-}: Partial<Pick<Forwarded, 'score' | 'mentions'>>) =>
-  score > 0 || mentions
+  mentionsEveryone,
+}: Mentioned & { score?: number }) =>
+  score > 0 || mentions || mentionsEveryone
     ? {
         contextInfo: {
           ...(score > 0 ? { forwardingScore: score, isForwarded: true } : {}),
           ...(mentions ? { mentionedJid: mentions } : {}),
+          ...(mentionsEveryone ? { nonJidMentions: EVERYONE } : {}),
         },
       }
     : {};

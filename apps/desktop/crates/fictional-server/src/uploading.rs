@@ -66,8 +66,8 @@ pub async fn receive(stream: &mut UnixStream, request: &Value, world: &Shared) -
     match words {
         Ok((caption, mentions)) => {
             content["text"] = caption;
-            if mentions.is_array() {
-                content["mentions"] = mentions;
+            for (field, value) in mentions.as_object().into_iter().flatten() {
+                content[field] = value.clone();
             }
         }
         Err((code, reason)) => {

@@ -111,7 +111,14 @@ export type ActionCommand = FavoriteCommand | ChatCommand;
  * A text, or one that mentions people of its group, with `@` and the digits of each address. An
  * older runtime refuses the second as wrong, so it never goes without them.
  */
-export type SentText = string | { text: string; mentions: string[] };
+export type SentText =
+  | string
+  | {
+      text: string;
+      mentions?: string[];
+      /** Everyone in the group, as `@all`. Never in an edit. */
+      mentionsEveryone?: true;
+    };
 type ChatCommand = { key: string; jid: string } & (
   | { command: 'send'; text: SentText; quote?: Selector }
   | {
