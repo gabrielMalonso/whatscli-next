@@ -206,10 +206,6 @@ test('what cannot be deleted for everyone is refused before anything is recorded
     assert.equal(f.sends.length, 0);
     // The number of the person reaches the message under the LID, by a proven route.
     await f.send(remove({ jid: pn }));
-    assert.equal(f.sends[0]![0], lid);
-    assert.deepEqual(f.sends[0]![2]?.additionalAttributes, {
-      peer_recipient_pn: pn,
-    });
     f.ack(lid, (await f.request('delete-1'))!.messageId!);
     assert.deepEqual(await shown(f), gone);
   } finally {

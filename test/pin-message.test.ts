@@ -146,8 +146,6 @@ test('the wire has the author, the kind and the seconds, and always is a zero', 
       unpin(group, 'theirs'),
     ])
       f.ack(group, (await f.send(command)).messageId!);
-    const sent = (await f.rows(group)) as unknown as { id: string }[];
-    assert.ok(sent.length);
     assert.deepEqual(
       f.generated.map((message) => {
         const bytes = proto.Message.encode(message.message!).finish();
@@ -314,6 +312,7 @@ test('a pin of the account is the last message once accepted, and does not move 
     assert.deepEqual(await chat(), before);
     f.status(lid, refused.messageId!, proto.WebMessageInfo.Status.ERROR);
     assert.deepEqual(await chat(), before);
+    assert.deepEqual(await listed(f, lid), []);
     const { messageId } = await f.send(pin(lid, 'theirs'));
     assert.deepEqual(await chat(), before);
     f.ack(lid, messageId!);
@@ -547,17 +546,6 @@ test('the row of a pin says whether it pins, and which message, as the account s
       value: true,
       target: { ...theirs, id: 'm6' },
     });
-  } finally {
-    await f.close();
-  }
-});
-
-test('a pin that WhatsApp refused does not count', async () => {
-  const f = fixture();
-  try {
-    const { messageId } = await f.send(pin(lid, 'theirs'));
-    f.status(lid, messageId!, proto.WebMessageInfo.Status.ERROR);
-    assert.deepEqual(await listed(f, lid), []);
   } finally {
     await f.close();
   }

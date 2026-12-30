@@ -63,9 +63,6 @@ function open(options: Parameters<typeof fixture>[0] = {}) {
       };
       f.ws.emit(`CB:receipt,type:${type}`, node);
     },
-    row: async (jid: string, id: string) =>
-      (await f.rows(jid)).find((row) => row.id === id) as
-        { heard?: boolean; status: number | null } | undefined,
     heard: async (jid: string, id: string) =>
       ((await f.rows(jid)).find((row) => row.id === id) as { heard?: boolean })
         .heard,

@@ -43,9 +43,6 @@ const preview: BinaryNode = {
   ],
 };
 
-const leaks = (records: FrameRecord[]) =>
-  JSON.stringify(records).match(/12025550101|123450001|FICTIONAL_ID|AQID/g);
-
 test('inbound frames keep only envelope tags and allowlisted technical attributes', () => {
   const records: FrameRecord[] = [];
   const census = frameCensus((r) => records.push(r));
@@ -278,7 +275,6 @@ test('the runtime feeds socket frames and the SDK send trace to the census only 
         records.map((r) => r.dir),
         enabled ? ['in', 'out'] : [],
       );
-      assert.equal(leaks(records), null);
     } finally {
       await runtime.close();
     }

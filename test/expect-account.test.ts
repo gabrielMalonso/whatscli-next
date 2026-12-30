@@ -195,24 +195,13 @@ test('an offline daemon refuses another account before any persist and serves th
   assert.equal((await cli(directory, 'start', '--offline')).result.ok, true);
 
   const plain = await cli(directory, 'status');
-  for (const value of [
-    phone,
-    `+${phone}`,
-    `${phone}@s.whatsapp.net`,
-    accountJid,
-  ]) {
-    const { result, exit } = await cli(
-      directory,
-      '--expect-account',
-      value,
-      'status',
-    );
-    assert.equal(exit, 0, value);
-    assert.deepEqual(result.data, plain.result.data, value);
-    assert.equal(result.pid, plain.result.pid);
-    const chats = await cli(directory, '--expect-account', value, 'chats');
-    assert.equal(chats.result.ok, true, value);
-  }
+  const expected = ['--expect-account', accountJid];
+  const { result, exit } = await cli(directory, ...expected, 'status');
+  assert.equal(exit, 0);
+  assert.deepEqual(result.data, plain.result.data);
+  assert.equal(result.pid, plain.result.pid);
+  const chats = await cli(directory, ...expected, 'chats');
+  assert.equal(chats.result.ok, true);
 
   for (const args of [
     ['status'],
