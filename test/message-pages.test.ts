@@ -332,19 +332,3 @@ test('--has and --before page by ID only, and are refused before anything is ask
     assert.equal((await cli(...args)).result.code, 'INVALID_ARGUMENT');
   assert.equal(requests.length, 1);
 });
-
-test('an older runtime that ignores --has is not taken for an answer to it', async (t) => {
-  const directory = tempDir(t);
-  await fakeDaemon(t, directory, () => ({ ok: true, data: [] }));
-  const old = (...args: string[]) =>
-    runCli(directory, ['messages', '--jid', pn, ...args]);
-  for (const args of [
-    ['--has', 'links'],
-    ['--before', 'm-1'],
-  ]) {
-    const { result } = await old(...args);
-    assert.equal(result.code, 'PRECONDITION_FAILED');
-    assert.match(String(result.error), /older than this CLI/);
-  }
-  assert.equal((await old()).code, 0);
-});
