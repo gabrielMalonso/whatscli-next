@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import type { BinaryNode, WASocket } from 'baileys';
-import type { RecoveryClock } from '../src/health.js';
 import {
   demandedAckClass,
   handlesTag,
@@ -11,20 +10,11 @@ import {
 } from '../src/protocol-signals.js';
 import { createRuntime } from '../src/runtime.js';
 import { temporary } from './helpers.js';
+import { ManualClock } from './fixtures/clock.js';
 
 const pn = '12025550101@s.whatsapp.net';
 
-class Clock implements RecoveryClock {
-  time = 1700000000000;
-  tasks: { callback: () => void; delay: number; cancelled: boolean }[] = [];
-  now = () => this.time;
-  schedule(callback: () => void, delay: number) {
-    const task = { callback, delay, cancelled: false };
-    this.tasks.push(task);
-    return () => {
-      task.cancelled = true;
-    };
-  }
+class Clock extends ManualClock {
   /** Run pending timers with exactly this delay. */
   fire(delay: number) {
     for (const task of this.tasks)
@@ -46,7 +36,12 @@ type Status = {
     offlinePending: number | null;
     offlineSyncStalled: boolean;
   };
-  issueHistory: { code: string; count: number | null; active: boolean }[];
+  issueHistory: {
+    code: string;
+    count: number | null;
+    active: boolean;
+    origin: string;
+  }[];
 };
 
 function fixture() {
@@ -84,7 +79,22 @@ function fixture() {
   const status = async () =>
     (await runtime.execute({ command: 'status' })) as unknown as Status;
   const signals = () => logs.filter((r) => r.event === 'protocol-signal');
-  return { runtime, clock, logs, signals, status, ws: () => ws, ev: () => ev };
+  const preview = (count: string) =>
+    ws.emit('CB:ib,,offline_preview', {
+      tag: 'ib',
+      attrs: {},
+      content: [{ tag: 'offline_preview', attrs: { count } }],
+    });
+  return {
+    runtime,
+    clock,
+    logs,
+    signals,
+    status,
+    preview,
+    ws: () => ws,
+    ev: () => ev,
+  };
 }
 
 test('the handler check matches SDK callback names exactly', () => {
@@ -178,11 +188,7 @@ test('offline delivery that does not finish is reported and cleared when it comp
   const f = fixture();
   try {
     f.runtime.start();
-    f.ws().emit('CB:ib,,offline_preview', {
-      tag: 'ib',
-      attrs: {},
-      content: [{ tag: 'offline_preview', attrs: { count: '848' } }],
-    });
+    f.preview('848');
     f.ev().emit('connection.update', { connection: 'open' });
     assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 1);
     f.clock.fire(OFFLINE_SYNC_STALL_MS);
@@ -211,12 +217,6 @@ test('offline delivery that does not finish is reported and cleared when it comp
 
 test('no announced backlog, delivery in time, or a close reports nothing', async () => {
   const f = fixture();
-  const preview = () =>
-    f.ws().emit('CB:ib,,offline_preview', {
-      tag: 'ib',
-      attrs: {},
-      content: [{ tag: 'offline_preview', attrs: { count: '3' } }],
-    });
   try {
     f.runtime.start();
     f.ev().emit('connection.update', { connection: 'open' });
@@ -225,7 +225,7 @@ test('no announced backlog, delivery in time, or a close reports nothing', async
       0,
       'no backlog announced',
     );
-    preview(); // announced after open
+    f.preview('3'); // announced after open
     assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 1);
     f.ev().emit('connection.update', { receivedPendingNotifications: true });
     assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 0);
@@ -233,7 +233,7 @@ test('no announced backlog, delivery in time, or a close reports nothing', async
       connection: 'open',
       receivedPendingNotifications: false,
     });
-    preview();
+    f.preview('3');
     assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 1);
     f.ev().emit('connection.update', { connection: 'close' });
     assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 0);
@@ -248,11 +248,7 @@ test('a retryable close, a reconnect or a stop cancels a pending offline watch',
     const f = fixture();
     try {
       f.runtime.start();
-      f.ws().emit('CB:ib,,offline_preview', {
-        tag: 'ib',
-        attrs: {},
-        content: [{ tag: 'offline_preview', attrs: { count: '3' } }],
-      });
+      f.preview('3');
       f.ev().emit('connection.update', { connection: 'open' });
       assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 1);
       let done: Promise<unknown> | undefined;
@@ -307,25 +303,19 @@ test('a stream error naming a missing ack is reported with its class', async () 
 
 test('review regressions: zero backlog, revoked ownership, query replies and repeated stalls', async () => {
   const f = fixture();
-  const preview = (count: string) =>
-    f.ws().emit('CB:ib,,offline_preview', {
-      tag: 'ib',
-      attrs: {},
-      content: [{ tag: 'offline_preview', attrs: { count } }],
-    });
   try {
     f.runtime.start();
     f.ev().emit('connection.update', { connection: 'open' });
     // S1: a preview announcing nothing pending arms nothing.
-    preview('0');
+    f.preview('0');
     assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 0);
     // S1: a positive preview followed by zero or an unreadable count withdraws the watch.
-    preview('5');
+    f.preview('5');
     assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 1);
-    preview('0');
+    f.preview('0');
     assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 0);
-    preview('5');
-    preview('not-a-number');
+    f.preview('5');
+    f.preview('not-a-number');
     assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 0);
     f.clock.fire(OFFLINE_SYNC_STALL_MS);
     assert.equal((await f.status()).protocol.offlineSyncStalled, false);
@@ -334,14 +324,14 @@ test('review regressions: zero backlog, revoked ownership, query replies and rep
     f.ws().emit('frame', { tag: 'mystery', attrs: { id: 'FICTIONAL_QUERY' } });
     assert.deepEqual((await f.status()).protocol.unhandledStanzas, {});
     // S3: an active stall is not rearmed by a repeated preview.
-    preview('5');
+    f.preview('5');
     f.clock.fire(OFFLINE_SYNC_STALL_MS);
-    preview('5');
+    f.preview('5');
     assert.equal(f.clock.pending(OFFLINE_SYNC_STALL_MS), 0);
     // S2: once the close revokes ownership, late frames of that socket are ignored.
     f.ev().emit('connection.update', { connection: 'close' });
     f.ws().emit('frame', { tag: 'mystery', attrs: {} });
-    preview('9');
+    f.preview('9');
     const s = await f.status();
     assert.deepEqual(s.protocol.unhandledStanzas, {});
     assert.equal(s.protocol.offlinePending, 5);
@@ -349,7 +339,7 @@ test('review regressions: zero backlog, revoked ownership, query replies and rep
     // S3: a later stall on a new socket counts in history but logs no second line.
     await f.runtime.execute({ command: 'reconnect' });
     f.ev().emit('connection.update', { connection: 'open' });
-    preview('5');
+    f.preview('5');
     f.clock.fire(OFFLINE_SYNC_STALL_MS);
     const again = await f.status();
     assert.equal(again.protocol.offlineSyncStalled, true);
@@ -401,12 +391,9 @@ test('issues carry a likely origin; a stop takes the origin of what stopped it',
       assert.equal(stopOrigin(f), origin, `code ${code}`);
       if (demanded)
         assert.equal(
-          (
-            (await f.status()).issueHistory as unknown as {
-              code: string;
-              origin: string;
-            }[]
-          ).find((entry) => entry.code === 'server-demanded-ack')?.origin,
+          (await f.status()).issueHistory.find(
+            (entry) => entry.code === 'server-demanded-ack',
+          )?.origin,
           'whatsapp-change',
         );
     } finally {
@@ -422,18 +409,11 @@ test('a stall alone is session-sync; with an unhandled stanza on the socket it i
       f.runtime.start();
       f.ev().emit('connection.update', { connection: 'open' });
       if (unhandled) f.ws().emit('frame', { tag: 'mystery', attrs: {} });
-      f.ws().emit('CB:ib,,offline_preview', {
-        tag: 'ib',
-        attrs: {},
-        content: [{ tag: 'offline_preview', attrs: { count: '7' } }],
-      });
+      f.preview('7');
       f.clock.fire(OFFLINE_SYNC_STALL_MS);
-      return (
-        (await f.status()).issueHistory as unknown as {
-          code: string;
-          origin: string;
-        }[]
-      ).find((entry) => entry.code === 'offline-sync-stalled')?.origin;
+      return (await f.status()).issueHistory.find(
+        (entry) => entry.code === 'offline-sync-stalled',
+      )?.origin;
     } finally {
       await f.runtime.close();
     }

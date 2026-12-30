@@ -476,7 +476,7 @@ test('local completion failure crosses CLI/socket/JSONL as local, preserves rece
     process.execPath,
     [
       '--import',
-      './dist/test/fixtures/error-hooks.js',
+      './dist/test/fixtures/runtime-hooks.js?runtime=error',
       'dist/src/probe.js',
       '--data-dir',
       directory,
@@ -537,7 +537,7 @@ test('a signal to the probe reports a failed stop as one safe line, without the 
     process.execPath,
     [
       '--import',
-      './dist/test/fixtures/error-hooks.js',
+      './dist/test/fixtures/runtime-hooks.js?runtime=error',
       'dist/src/probe.js',
       '--data-dir',
       temporary(),

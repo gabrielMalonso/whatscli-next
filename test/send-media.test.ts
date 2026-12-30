@@ -100,9 +100,7 @@ test('a file quotes an own message in a group, and can wait for the server', asy
     });
     assert.deepEqual(await sending.line(), ready);
     sending.socket.write(blocks(photo));
-    let line;
-    do line = await sending.line();
-    while (line.phase);
+    const line = await sending.answer();
     assert.partialDeepStrictEqual(line.data, {
       attempt: 'sdk-returned',
       quote: { author: '123450099@lid', text: 'Fictional own text' },
@@ -144,9 +142,7 @@ test('a voice message goes as one, once, and never as a sound file', async () =>
     const sending = runtime.send(fields);
     assert.deepEqual(await sending.line(), heard);
     sending.socket.write(blocks(file));
-    let line;
-    do line = await sending.line();
-    while (line.phase);
+    const line = await sending.answer();
     assert.partialDeepStrictEqual(line.data, {
       attempt: 'sdk-returned',
       operation: { kind: 'send-media', media: 'audio', voice: true },
@@ -221,9 +217,7 @@ test('a file that did not arrive whole, or is another, leaves no trace of a send
     const sending = runtime.send();
     await sending.line();
     sending.socket.write(bytes);
-    let line;
-    do line = await sending.line();
-    while (line.phase);
+    const line = await sending.answer();
     assert.equal(line.data.attempt, 'sdk-returned');
   } finally {
     await runtime.stop();
@@ -237,9 +231,7 @@ test('one file at a time; an upload that failed or was stopped says it was not s
     const failing = runtime.send();
     await failing.line();
     failing.socket.write(blocks(photo));
-    let line;
-    do line = await failing.line();
-    while (line.phase);
+    const line = await failing.answer();
     assert.partialDeepStrictEqual(line, {
       ok: true,
       data: { attempt: 'uncertain', notSent: 'upload-failed' },
@@ -312,9 +304,7 @@ test('the same key waits for a transfer, and has its place when that one fails',
     leaving.socket.destroy();
     assert.deepEqual(await waiting.line(), ready);
     waiting.socket.write(blocks(photo));
-    let line;
-    do line = await waiting.line();
-    while (line.phase);
+    const line = await waiting.answer();
     assert.equal(line.data.attempt, 'sdk-returned');
   } finally {
     await runtime.stop();

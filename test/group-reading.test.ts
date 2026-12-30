@@ -567,11 +567,6 @@ test('messages with afterId keeps the anchor, defaults limit and offset, and rej
     );
 });
 
-async function cli(directory: string, ...args: string[]) {
-  const { code, result } = await runCli(directory, args);
-  return { result, exit: code };
-}
-
 test('CLI messages --after sends afterId on messages and rejects --offset', async (t) => {
   const directory = temporary();
   const { requests } = await fakeDaemon(t, directory, (request) => ({
@@ -586,8 +581,7 @@ test('CLI messages --after sends afterId on messages and rejects --offset', asyn
     },
   }));
 
-  const listed = await cli(
-    directory,
+  const listed = await runCli(directory, [
     'messages',
     '--jid',
     group,
@@ -595,8 +589,8 @@ test('CLI messages --after sends afterId on messages and rejects --offset', asyn
     'none',
     '--limit',
     '7',
-  );
-  assert.equal(listed.exit, 0);
+  ]);
+  assert.equal(listed.code, 0);
   assert.equal(object(listed.result.data).truncated, false);
   const { id: _id, ...sent } = requests[0]!;
   assert.deepEqual(sent, {
@@ -607,8 +601,7 @@ test('CLI messages --after sends afterId on messages and rejects --offset', asyn
     afterId: null,
   });
 
-  const mixed = await cli(
-    directory,
+  const mixed = await runCli(directory, [
     'messages',
     '--jid',
     group,
@@ -616,7 +609,7 @@ test('CLI messages --after sends afterId on messages and rejects --offset', asyn
     'm-1',
     '--offset',
     '2',
-  );
+  ]);
   assert.equal(mixed.result.code, 'INVALID_ARGUMENT');
   assert.equal(requests.length, 1, 'refused before I/O');
 });

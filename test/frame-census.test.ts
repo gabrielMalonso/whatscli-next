@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { binaryNodeToString } from 'baileys';
-import type { BinaryNode, WASocket } from 'baileys';
+import type { BinaryNode, WASocket, makeWASocket } from 'baileys';
 import { frameCensus, shapeFromXml } from '../src/frame-census.js';
 import type { FrameRecord } from '../src/frame-census.js';
 import { createRuntime } from '../src/runtime.js';
@@ -223,50 +223,48 @@ test('content cannot forge outbound attributes or children', () => {
   ]);
 });
 
-test('the runtime feeds socket frames and the SDK send trace to the census only when enabled', async () => {
-  for (const enabled of [true, false]) {
-    const records: FrameRecord[] = [];
-    let config: Parameters<typeof makeSocket>[0] | undefined;
-    const ws = new EventEmitter();
-    function makeSocket(options: {
-      logger: {
-        trace: (o: object) => void;
-        info: (m: string) => void;
-        level: string;
-      };
-    }) {
+/** A started runtime over a fake socket, with the logger it gave the SDK. */
+function running(frameCensus?: (record: FrameRecord) => void) {
+  let config!: Parameters<typeof makeWASocket>[0];
+  const ws = Object.assign(new EventEmitter(), { isClosed: false });
+  const ev = new EventEmitter();
+  const runtime = createRuntime(
+    {
+      dataDir: temporary(),
+      connect: true,
+      ...(frameCensus ? { frameCensus } : {}),
+    },
+    (options) => {
       config = options;
-      const ev = new EventEmitter();
-      const socketWs = Object.assign(ws, { isClosed: false });
       return {
         ev,
-        ws: socketWs,
+        ws,
         end: async () => {
-          socketWs.isClosed = true;
-          socketWs.emit('close');
+          ws.isClosed = true;
+          ws.emit('close');
           ev.emit('connection.update', { connection: 'close' });
         },
       } as unknown as WASocket;
-    }
-    const runtime = createRuntime(
-      {
-        dataDir: temporary(),
-        connect: true,
-        ...(enabled
-          ? { frameCensus: (r: FrameRecord) => records.push(r) }
-          : {}),
-      },
-      makeSocket as never,
+    },
+  );
+  runtime.start();
+  return { runtime, ws, logger: config.logger! };
+}
+
+test('the runtime feeds socket frames and the SDK send trace to the census only when enabled', async () => {
+  for (const enabled of [true, false]) {
+    const records: FrameRecord[] = [];
+    const { runtime, ws, logger } = running(
+      enabled ? (record) => records.push(record) : undefined,
     );
     try {
-      runtime.start();
-      assert.equal(config!.logger.level, enabled ? 'trace' : 'warn');
+      assert.equal(logger.level, enabled ? 'trace' : 'warn');
       ws.emit('frame', preview);
-      config!.logger.trace({
+      logger.trace({
         xml: binaryNodeToString(preview),
         msg: 'xml send',
       });
-      config!.logger.info('FICTIONAL_PRIVATE_INFO ' + pn);
+      logger.info('FICTIONAL_PRIVATE_INFO ' + pn);
       assert.deepEqual(
         records.map((r) => r.dir),
         enabled ? ['in', 'out'] : [],
@@ -278,29 +276,11 @@ test('the runtime feeds socket frames and the SDK send trace to the census only 
 });
 
 test('an exhausted census returns the SDK logger to warn', async () => {
-  let config: { logger: { level: string } } | undefined;
-  const ws = Object.assign(new EventEmitter(), { isClosed: false });
-  const ev = new EventEmitter();
-  const runtime = createRuntime(
-    { dataDir: temporary(), connect: true, frameCensus: () => {} },
-    ((options: { logger: { level: string } }) => {
-      config = options;
-      return {
-        ev,
-        ws,
-        end: async () => {
-          ws.isClosed = true;
-          ws.emit('close');
-          ev.emit('connection.update', { connection: 'close' });
-        },
-      } as unknown as WASocket;
-    }) as never,
-  );
+  const { runtime, ws, logger } = running(() => {});
   try {
-    runtime.start();
-    assert.equal(config!.logger.level, 'trace');
+    assert.equal(logger.level, 'trace');
     for (let i = 0; i < 3000; i++) ws.emit('frame', preview);
-    assert.equal(config!.logger.level, 'warn');
+    assert.equal(logger.level, 'warn');
   } finally {
     await runtime.close();
   }

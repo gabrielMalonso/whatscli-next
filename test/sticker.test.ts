@@ -251,10 +251,7 @@ test('a client of the socket sends the bytes of a sticker, which are checked bef
       });
       assert.equal((await sending.line()).ready, true);
       sending.socket.write(blocks(file));
-      let line;
-      do line = await sending.line();
-      while (line.phase);
-      return line;
+      return sending.answer();
     };
     assert.partialDeepStrictEqual(await stream(still(96, 96)), {
       code: 'INVALID_ARGUMENT',

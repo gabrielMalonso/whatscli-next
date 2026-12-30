@@ -170,7 +170,7 @@ test(
   { timeout: 10000 },
   async () => {
     const directory = temporary();
-    const { child, exited, diagnostics } = spawnDaemon(directory, 'daemon');
+    const { child, exited, diagnostics } = spawnDaemon(directory, 'delayed');
     child.on('message', (message) => {
       if (message === 'cleanup-started') child.send('release-cleanup');
     });

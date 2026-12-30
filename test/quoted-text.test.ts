@@ -163,6 +163,13 @@ function fixture(
     failSend() {
       sendFailure = true;
     },
+    history: async (jid = lid) =>
+      (await runtime.execute({
+        command: 'messages',
+        jid,
+        limit: 100,
+        offset: 0,
+      })) as ReturnType<typeof messageOutput>[],
     request: async () =>
       (await runtime.execute({
         command: 'request',
@@ -297,12 +304,7 @@ test('SDK quoted generation preserves exact direct/group direction and PN/LID au
             f.sends[0]?.[2]?.quoted?.key.participant,
             participant ?? undefined,
           );
-          const history = (await f.runtime.execute({
-            command: 'messages',
-            jid,
-            limit: 100,
-            offset: 0,
-          })) as ReturnType<typeof messageOutput>[];
+          const history = await f.history(jid);
           assert.equal(
             history.find((row) => row.id === 'original')?.participant,
             participant ?? null,
@@ -452,12 +454,7 @@ test('safe text/caption snapshots exclude SDK secrets, media payloads and nested
         'Eligible snapshot',
       );
       f.emit('messages.delete', { keys: [original().key] });
-      const history = (await f.runtime.execute({
-        command: 'messages',
-        jid: lid,
-        limit: 100,
-        offset: 0,
-      })) as ReturnType<typeof messageOutput>[];
+      const history = await f.history();
       assert.equal(
         history.find((row) => row.id === result.messageId)?.quote?.text,
         null,
@@ -1071,12 +1068,7 @@ test('a quoted message deleted while the SDK sends still ends as sdk-returned, w
     wait.release();
     const result = (await sending) as RequestRecord;
     assert.equal(result.attempt, 'sdk-returned');
-    const history = (await f.runtime.execute({
-      command: 'messages',
-      jid: lid,
-      limit: 100,
-      offset: 0,
-    })) as ReturnType<typeof messageOutput>[];
+    const history = await f.history();
     assert.equal(
       history.find((message) => message.id === result.messageId)?.quote?.text,
       null,
@@ -1105,12 +1097,7 @@ test('quote intent rollback prevents invocation; completion failure keeps origin
         assert.equal(pending.attempt, 'uncertain');
         assert.equal(pending.quote?.text, 'Fictional original body');
         assert.deepEqual(await f.runtime.execute(command), pending);
-        const history = (await f.runtime.execute({
-          command: 'messages',
-          jid: lid,
-          limit: 100,
-          offset: 0,
-        })) as ReturnType<typeof messageOutput>[];
+        const history = await f.history();
         assert.equal(history.length, 1);
         await f.runtime.close();
         const offline = createRuntime({ dataDir: f.directory, connect: false });
