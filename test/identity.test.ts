@@ -420,7 +420,14 @@ test('missing, partial, ambiguous, alternate and negative SDK replies cannot aut
       [[{ jid: pn, type: 'out', error: '429' }], 'sdk-query-failed'],
       // WhatsApp's own "no", which is still no proof here: see the guide of `resolve`.
       [[{ jid: pn, type: 'out' }], 'whatsapp-answered-out'],
-      [[{ jid: otherPn, type: 'out' }], alternate],
+      [[{ jid: otherPn, type: 'out' }], partial],
+      [
+        [
+          { jid: pn, type: 'in' },
+          { jid: otherPn, type: 'in' },
+        ],
+        partial,
+      ],
     ];
     for (const [response, reason] of cases) {
       f.response([{ jid: pn, type: 'in' }]);
@@ -755,10 +762,30 @@ test('a Brazilian mobile resolves to the ninth-digit spelling WhatsApp returns f
         text: 'Example',
       });
       assert.deepEqual(sent, [returned]);
+      // The spelling that is no account can come beside the one that is, in any order.
+      const spellings: Said[] = [
+        { jid: queried, type: 'out' },
+        { jid: returned, type: 'in' },
+      ];
+      for (const both of [spellings, spellings.toReversed()]) {
+        response = both;
+        const { status, jid } = (await runtime.execute({
+          command: 'resolve',
+          phone: query,
+        })) as { jid: string | null; status: string };
+        assert.deepEqual([status, jid], ['confirmed', returned]);
+      }
       // A later lookup without an affirmative match revokes it under either spelling.
       const cases: [Said[], string][] = [
         [[], 'missing-or-partial-response'],
         [[{ jid: returned, type: 'out' }], 'whatsapp-answered-out'],
+        [
+          [
+            { jid: queried, type: 'out' },
+            { jid: returned, type: 'out' },
+          ],
+          'whatsapp-answered-out',
+        ],
       ];
       for (const [inconclusive, reason] of cases) {
         response = [{ jid: returned, type: 'in' }];

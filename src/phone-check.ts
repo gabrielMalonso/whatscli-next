@@ -47,19 +47,29 @@ export async function askPhone(
   } catch {
     return unknown('sdk-query-failed');
   }
-  const entry = list?.length === 1 ? list[0] : undefined;
+  const said = (word: string) =>
+    (list ?? []).filter(({ contact }) => contact === word).map(({ id }) => id);
   // Exact PN, or the Brazilian ninth-digit spelling WhatsApp returned for this exact query.
-  // Missing, other alternate, ambiguous or malformed responses confer no authority.
-  if (!entry) return unknown('missing-or-partial-response');
-  if (entry.id !== jid && !sameBrazilMobile(phone, entry.id))
-    return unknown('alternate-jid-not-accepted');
-  if (entry.contact === 'out') return unknown('whatsapp-answered-out');
-  if (entry.contact !== 'in') return unknown('missing-or-partial-response');
+  const accepted = (id: string) => id === jid || sameBrazilMobile(phone, id);
+  const yes = said('in');
+  const no = said('out');
+  // As the SDK does, only who is `in` counts first: the other spelling can come beside it as
+  // `out`. Missing, other alternate, ambiguous or malformed responses confer no authority.
+  const [id] = yes;
+  if (id === undefined)
+    return unknown(
+      no.some(accepted)
+        ? 'whatsapp-answered-out'
+        : 'missing-or-partial-response',
+    );
+  if (yes.length > 1 || no.includes(id))
+    return unknown('missing-or-partial-response');
+  if (!accepted(id)) return unknown('alternate-jid-not-accepted');
   return {
-    jid: entry.id,
+    jid: id,
     status: 'confirmed',
     reason:
-      entry.id === jid
+      id === jid
         ? 'whatsapp-confirmed'
         : 'whatsapp-confirmed-brazil-ninth-digit',
   };
