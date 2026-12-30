@@ -11,6 +11,12 @@
   }
 }
 
+@keyframes motion-pop {
+  from {
+    transform: scale(var(--pop));
+  }
+}
+
 /* Of what takes the place of another, so that there is never nothing. */
 @keyframes motion-turn {
   from {
@@ -36,6 +42,12 @@
   @keyframes motion-come {
     from {
       transform: translateY(var(--from));
+    }
+  }
+
+  @keyframes motion-side {
+    from {
+      transform: translateX(var(--side));
     }
   }
 }

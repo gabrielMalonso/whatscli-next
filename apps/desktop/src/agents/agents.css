@@ -1,42 +1,17 @@
 /* In the place of the list and the conversation, as the settings. */
 .agents {
-  position: relative;
-  z-index: 1;
-  grid-area: 1 / 2;
   display: flex;
   flex-direction: column;
-  width: auto;
-  max-width: none;
-  height: auto;
-  max-height: none;
   min-width: 0;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: var(--background);
-  color: var(--text);
   animation: motion-show var(--time-page) ease-out;
 
   > header {
-    display: flex;
-    flex: none;
-    align-items: center;
     justify-content: space-between;
-    height: var(--strip);
-    margin-bottom: var(--separator);
-    padding: 0 var(--space-large);
   }
 
   > header > div {
     display: flex;
     gap: calc(var(--space) / 2);
-  }
-
-  > header button {
-    display: flex;
-    padding: var(--space);
-    border: 0;
-    border-radius: var(--radius-small);
   }
 
   /* The one in use, as the filter of the list. */
@@ -174,6 +149,11 @@
     padding: calc(var(--space) * 1.25) var(--space);
     border-radius: var(--radius-row);
     transition: background var(--time-over);
+  }
+
+  .did > .avatar {
+    width: var(--avatar);
+    height: var(--avatar);
   }
 
   .did:hover {

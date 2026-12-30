@@ -8,12 +8,7 @@
   );
   margin: var(--strip) auto auto;
   padding: 0;
-  border: var(--separator) solid var(--line);
-  border-radius: var(--radius-large);
   overflow: hidden;
-  background: var(--surface);
-  color: var(--text);
-
   animation:
     finder-drop var(--time-finder) var(--ease),
     motion-show calc(var(--time-finder) * 0.7) ease-out;
@@ -136,8 +131,6 @@
 
   .avatar {
     flex: none;
-    width: var(--avatar-small);
-    height: var(--avatar-small);
   }
 
   .about {

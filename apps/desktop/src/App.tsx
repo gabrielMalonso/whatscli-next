@@ -186,7 +186,7 @@ function write(box: HTMLTextAreaElement): void {
   box.setSelectionRange(box.value.length, box.value.length);
 }
 
-/** As in app.css: only one pane fits. */
+/** Only one pane fits: `.one-pane` in app.css. agents.css, settings.css and toasts.css repeat the width. */
 const narrow = matchMedia('(max-width: 760px)');
 const onNarrow = (listener: () => void): (() => void) => {
   narrow.addEventListener('change', listener);
@@ -334,7 +334,11 @@ function Chats({
   };
   return (
     <div
-      className={['chats', reading && 'reading', onBack && 'alone']
+      className={[
+        'chats',
+        (reading || onBack) && 'reading',
+        onePane && 'one-pane',
+      ]
         .filter(Boolean)
         .join(' ')}
     >

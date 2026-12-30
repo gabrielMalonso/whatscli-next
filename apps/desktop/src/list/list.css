@@ -308,6 +308,8 @@
 }
 
 .row > .avatar {
+  width: var(--avatar);
+  height: var(--avatar);
   align-self: center;
 }
 
@@ -338,8 +340,8 @@
   display: grid;
   grid-row: 1 / 3;
   place-items: center;
-  width: var(--avatar);
-  height: var(--avatar);
+  width: var(--avatar-small);
+  height: var(--avatar-small);
   border-radius: var(--radius-full);
   font-weight: var(--font-weight-strong);
   background: var(--behind);

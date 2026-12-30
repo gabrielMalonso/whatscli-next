@@ -243,7 +243,7 @@
     }
 
     > [data-kind='busy'] .icon {
-      animation: toasts-turn 1s linear infinite;
+      animation: media-loading 1s linear infinite;
     }
   }
 }
@@ -267,11 +267,5 @@
       )
       scale(var(--small));
     opacity: 0;
-  }
-}
-
-@keyframes toasts-turn {
-  to {
-    transform: rotate(1turn);
   }
 }

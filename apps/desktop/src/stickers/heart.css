@@ -34,7 +34,7 @@
 
 .heart.lights > .icon:first-child {
   animation:
-    heart-lights var(--time-heart) var(--ease-pop),
+    motion-pop var(--time-heart) var(--ease-pop),
     motion-show calc(var(--time-heart) * 0.3) ease-out;
 }
 
@@ -52,12 +52,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  @keyframes heart-lights {
-    from {
-      transform: scale(var(--pop));
-    }
-  }
-
   .heart > .echo {
     animation: heart-echo calc(var(--time-heart) * 1.4) ease-out;
   }

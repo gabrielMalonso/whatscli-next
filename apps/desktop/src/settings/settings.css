@@ -1,29 +1,15 @@
-/* Over the list and the conversation. */
 .settings {
-  /* Also over what is placed in what is behind. */
-  position: relative;
-  z-index: 1;
-  grid-area: 1 / 2;
   display: grid;
   grid-template-columns: var(--sections-width) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  width: auto;
-  max-width: none;
-  height: auto;
-  max-height: none;
-  min-height: 0;
-  padding: 0;
-  border: 0;
   /* What comes from the side starts a little outside. */
   overflow: clip;
-  background: var(--background);
-  color: var(--text);
   animation: motion-show calc(var(--time-page) * 0.4) ease-out;
 
   /* The two parts come from the sides they are at. */
   > * {
     animation:
-      settings-come var(--time-page) var(--ease),
+      motion-side var(--time-page) var(--ease),
       motion-show var(--time-page) ease-out;
   }
 
@@ -62,16 +48,6 @@
     min-height: 0;
   }
 
-  header {
-    display: flex;
-    flex: none;
-    gap: var(--space);
-    align-items: center;
-    height: var(--strip);
-    margin-bottom: var(--separator);
-    padding: 0 var(--space-large);
-  }
-
   h1,
   h2 {
     font-size: var(--font-size-title);
@@ -82,13 +58,6 @@
     display: block;
     color: var(--text-soft);
     font-size: var(--font-size-small);
-  }
-
-  header button {
-    display: flex;
-    padding: var(--space);
-    border: 0;
-    border-radius: var(--radius-small);
   }
 
   /* To the edges of the window, as the conversation. */
@@ -637,12 +606,6 @@
   @keyframes settings-hop {
     to {
       transform: translateX(var(--chip));
-    }
-  }
-
-  @keyframes settings-come {
-    from {
-      transform: translateX(var(--side));
     }
   }
 

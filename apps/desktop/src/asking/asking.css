@@ -1,13 +1,9 @@
 /* A window that asks before something is done. It can open over the conversation, the list or the
-   settings, and says all of its look itself. */
+   settings. */
 .asking {
   width: min(var(--asking-width), 100% - 2 * var(--space-large));
   margin: auto;
   padding: var(--pane-edge);
-  border: var(--separator) solid var(--line);
-  border-radius: var(--radius-large);
-  background: var(--surface);
-  color: var(--text);
   animation:
     menu-grow var(--time-menu) var(--ease),
     motion-show calc(var(--time-menu) * 0.7) ease-out;

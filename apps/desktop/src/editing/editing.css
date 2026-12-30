@@ -1,28 +1,7 @@
 /* The box and its button are those of the conversation: composer.css. */
 .editing {
   width: min(var(--reading-width), 100% - 2 * var(--space-large));
-  max-width: none;
   max-height: calc(100% - 2 * var(--space-large));
-  margin: auto;
-  padding: 0;
-  border: var(--separator) solid var(--line);
-  border-radius: var(--radius-large);
-  background: var(--surface);
-  color: var(--text);
-
-  &[open] {
-    display: flex;
-    flex-direction: column;
-  }
-
-  > header {
-    display: flex;
-    flex: none;
-    gap: var(--space);
-    align-items: center;
-    height: var(--bar);
-    padding: 0 var(--space-large);
-  }
 
   > header button {
     display: flex;
