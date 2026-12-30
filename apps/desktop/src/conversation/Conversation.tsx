@@ -534,6 +534,7 @@ function Open({
                 {edited && (
                   <Editing
                     message={edited}
+                    account={account}
                     bubble={row({
                       key: edited.key,
                       day: null,

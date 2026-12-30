@@ -622,8 +622,7 @@ impl Account {
             .await
             .unwrap_or(Err(Failed::unknown(Fault::Timeout)));
         let answer = answer.and_then(settled).map_err(|failed| {
-            let mentions = matches!(command, ActionCommand::Send { text, .. } if text.mentions());
-            if mentions && is_unknown(&failed) {
+            if command.mentions() && is_unknown(&failed) {
                 Failed::unsent(Fault::MentionsOutdated)
             } else {
                 failed

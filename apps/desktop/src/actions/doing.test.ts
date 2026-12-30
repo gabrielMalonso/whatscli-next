@@ -386,6 +386,22 @@ test('an edit saved while the message is being changed is not sent, and keeps it
   await star;
 });
 
+test('an edit that mentions someone new asks for it, and is offered again whole', async () => {
+  const { doing, asked, answers } = setup();
+  const one = message({ fromMe: true, status: 3, timestamp: 1 });
+  const text = { text: 'Oi, @900000001', mentions: ['900000001@lid'] };
+  const target = { id: 'm1', fromMe: true };
+  const edit = { text, typed: 'Oi, @Ana' };
+  const done = doing.edit(one, target, edit, true, async () => {});
+  const command = asked[0]!;
+  assert.ok(command.command === 'edit');
+  assert.deepEqual(command.text, text);
+  answers[0]!.fail({ sent: 'no', code: 'SEND_MENTIONS_OUTDATED' });
+  await done;
+  assert.match(problemsOf(doing)[0]!, /para mencionar alguém/);
+  assert.deepEqual(doing.unsaved(one)?.text, text);
+});
+
 test('closing is held while any account has messages to delete', async () => {
   const answers: ((data: unknown) => void)[] = [];
   const held: boolean[] = [];

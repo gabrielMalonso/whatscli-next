@@ -5,6 +5,8 @@ import type { Group, Member } from '../panel/group.ts';
 import {
   afterChange,
   asAsked,
+  asEdited,
+  asWritten,
   endingAt,
   findPeople,
   joined,
@@ -128,6 +130,37 @@ test('what leaves has the digits of each one, and what comes back has the names'
   // The box did not take the name.
   const lost = withMention(words('Oi'), { at: 0, said: '@Ana', jid: ana });
   assert.deepEqual(lost, words('Oi'));
+});
+
+test('a stored text is edited with its names, and only someone new is told to the runtime', () => {
+  const lid = (user: string) => `${user}@lid`;
+  const names = new Map([
+    [lid('11'), 'Ana'],
+    [lid('22'), 'Ana'],
+    [lid('33'), 'Ana Maria'],
+  ]);
+  const name = (jid: string) => names.get(jid)!;
+  const stored = '@11, @22 e @33: veja @99, @11x';
+  const jids = [...names.keys()];
+  const said = asWritten(stored, jids, name);
+  assert.equal(said.text, '@Ana, @Ana e @Ana Maria: veja @99, @11x');
+  assert.equal(asEdited(said, jids), stored);
+  // The second of two people with one name is taken out.
+  const text = '@Ana e @Ana Maria: veja @99, @11x';
+  const left = { text, mentions: afterChange(said, text, 5) };
+  assert.equal(asEdited(left, jids), '@11 e @33: veja @99, @11x');
+  // With someone new, everyone that the text still has is named, also in bare digits.
+  const more = withMention(
+    { ...left, text: `${text} @Rui` },
+    { at: text.length + 1, said: '@Rui', jid: lid('44') },
+  );
+  assert.deepEqual(asEdited(more, jids), {
+    text: '@11 e @33: veja @99, @11x @44',
+    mentions: [lid('11'), lid('33'), lid('44')],
+  });
+  // The same digits for two people name nobody.
+  const both = ['55@lid', '55@s.whatsapp.net'];
+  assert.deepEqual(asWritten('@55', both, () => 'Eva').mentions, []);
 });
 
 test('an @ asks for people where a name can begin, until a space', () => {

@@ -90,19 +90,19 @@ A sticker with a sound is two files: the picture, whose SHA-256 names the sticke
 
 A message to a group can mention people of it. The CLI has no option for it.
 
-- **Request**: in `send`, `"text": {"text", "mentions": ["<jid>", …]}` in place of the string, and the same in `caption` of [`send-media`](#sending-a-file). Each JID is the `jid` of a member in [`group`](../user/history.md#a-group-group) with `members`, and the text has it as `@` and the part before its `@`: `@900000000000202` for `900000000000202@lid`.
+- **Request**: in `send`, `"text": {"text", "mentions": ["<jid>", …]}` in place of the string, and the same in `text` of [`edit`](#editing-a-message) and in `caption` of [`send-media`](#sending-a-file). Each JID is the `jid` of a member in [`group`](../user/history.md#a-group-group) with `members`, and the text has it as `@` and the part before its `@`: `@900000000000202` for `900000000000202@lid`.
 - **An older runtime** refuses it with `INVALID_ARGUMENT`, and sends nothing. That is why the mentions are not a field beside the text: it would ignore the field and send the digits alone.
 - **What goes**: the text as it is, and the JIDs in `mentionedJid`, as WhatsApp Web sends them. For a text the group is asked for once, also when it answers a message of the account; for a file, again after its upload.
 - **Recorded**: `mentions` beside `text` or `caption` in the operation. The same key with other mentions is `KEY_CONFLICT`.
 - **Refusals before anything is recorded**: `mentioned-not-in-group`, with the JIDs in `details.mentions` (somebody left, or the group now names its people in another way: read the members again), `community-announcement-group` (WhatsApp Web mentions nobody there) and `group-not-verified`. For a file they come before `ready`. A list that is empty, repeats somebody, names a JID that the text does not have, or goes to a direct chat is `INVALID_ARGUMENT`.
-- **Not covered**: a mention of everyone, of another group, or of somebody new in an [edit](#editing-a-message).
+- **Not covered**: a mention of everyone, or of another group.
 
 ### Editing a message
 
 `edit` changes the text of one message of the account, or the caption of its photo or video, for everyone in the chat. The CLI has no command for it.
 
-- **Request**: `{"id", "command": "edit", "jid", "key", "target": {"id", "fromMe": true}, "text"}`. Optional: `waitAckMs`. `jid` is the chat, or the person's number for a message stored under the LID.
-- **What goes**: the new text or caption, and the mentions of the message whose `@` is still in it; a mention of everyone is lost. The quote and the file do not go, as in WhatsApp Web: every device keeps them. A caption cannot be emptied.
+- **Request**: `{"id", "command": "edit", "jid", "key", "target": {"id", "fromMe": true}, "text"}`. In a group `text` can also [mention people](#mentioning-someone). Optional: `waitAckMs`. `jid` is the chat, or the person's number for a message stored under the LID.
+- **What goes**: the new text or caption, and the mentions. With a plain `text` they are those of the message whose `@` is still in it; with `{"text", "mentions"}` they are exactly the ones named, old and new. Only who the message did not mention yet has to be in the group. A mention of everyone is lost. The quote and the file do not go, as in WhatsApp Web: every device keeps them. A caption cannot be emptied.
 - **When it shows here**: once the server accepts it or, in a group, at the first receipt of a participant. The message keeps its ID, place and time, and gets `edited: true`. Until then, or after an error, it stays as it was. A newer edit from the phone wins over one accepted late.
 - **Refusals before anything is recorded**: `not-own-message`, `not-editable` (anything else, also the caption of a document, a photo or video without a caption, and a view-once one), `forwarded-message`, `same-text` (unless an earlier edit may be out there), `edited-later` (the last edit has a later time than the clock of the runtime, so no device would show this one: try again after it), `too-old-to-edit` (more than 15 minutes, when WhatsApp stops offering it), `cross-domain-route`. A deleted or not stored message has no reason.
 

@@ -17,11 +17,14 @@ const start = 2_000_000;
 function computer() {
   let file = 'null';
   const steps: string[] = [];
+  /** All that the file ever had: the app can end after any of them. */
+  const files: string[] = [];
   const records = new Map<string, unknown>();
   let runtime: 'answers' | 'silent' | 'gone' = 'answers';
   const calls = { act: 0 };
   const keep: Keep = async (_account, kept, now) => {
     file = JSON.stringify(kept);
+    files.push(file);
     if (now) steps.push('kept');
   };
   const act: Act = async (_account, command) => {
@@ -41,6 +44,7 @@ function computer() {
   };
   return {
     steps,
+    files,
     records,
     calls,
     read: () => file,
@@ -242,6 +246,25 @@ test('who was mentioned is mentioned after the app opens again, also in texts th
     { ...ana, at: 24 },
     { ...otherAna, at: 31 },
   ]);
+});
+
+test('a name that was chosen is never kept without its mention', async () => {
+  const pc = computer();
+  const writing = await pc.open();
+  writing.write(group, 'Oi @a');
+  await rest();
+  // As the list does it: the box hears of the name first.
+  writing.write(group, 'Oi @Ana ');
+  writing.mention(group, ana);
+  await rest();
+  const kept = pc.files.map((file) => JSON.parse(file)?.drafts[0]);
+  assert.deepEqual(
+    kept.map(({ text, mentions }) => ({ text, mentions })),
+    [
+      { text: 'Oi @a', mentions: [] },
+      { text: 'Oi @Ana ', mentions: [ana] },
+    ],
+  );
 });
 
 test('one that is not confirmed still says who it mentions, and comes back with them', async () => {

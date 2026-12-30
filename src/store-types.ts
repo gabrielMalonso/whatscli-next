@@ -126,7 +126,7 @@ export type Operation =
       text: string;
       /** The text is the caption of this kind of file. */
       media?: 'image' | 'video';
-      /** Those of the message that are still in the text. */
+      /** Those that a client named, or those of the message that are still in the text. */
       mentions?: string[];
       /** When it was asked for: a newer edit wins over it. */
       at: number;

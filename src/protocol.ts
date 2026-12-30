@@ -223,6 +223,8 @@ export type Command =
       jid: string;
       target: MessageSelector;
       text: string;
+      /** Everyone that the new text mentions. Without it, those of the message still in it. */
+      mentions?: string[];
     } & AckWaitOption)
   | {
       /** Over the socket only: the CLI has no command for it. */
@@ -359,6 +361,18 @@ function messageText(value: unknown): string {
   if (Buffer.byteLength(text) > 65536)
     throw new CommandError('INVALID_ARGUMENT', 'text exceeds 64 KiB');
   return text;
+}
+
+/** A text, and who it mentions when it comes as `{text, mentions}`. */
+function mentionedText(
+  value: unknown,
+  jid: string,
+): { text: string; mentions?: string[] } {
+  const mentioned = mentioning(value, 'text', jid);
+  return {
+    text: messageText(mentioned?.text ?? value),
+    ...(mentioned ? { mentions: mentioned.mentions } : {}),
+  };
 }
 
 export function parseCommand(value: Record<string, unknown>): Command {
@@ -536,13 +550,11 @@ export function parseCommand(value: Record<string, unknown>): Command {
       return pairingCommand(value.command, value);
     case 'send': {
       const jid = recipientJid(string(value.jid, 'jid'));
-      const mentioned = mentioning(value.text, 'text', jid);
       return {
         command: value.command,
         jid,
         key: string(value.key, 'key'),
-        text: messageText(mentioned?.text ?? value.text),
-        ...(mentioned ? { mentions: mentioned.mentions } : {}),
+        ...mentionedText(value.text, jid),
         ...(value.quote === undefined
           ? {}
           : { quote: exactMessage(value.quote, 'quote') }),
@@ -558,15 +570,17 @@ export function parseCommand(value: Record<string, unknown>): Command {
         ...reactionChoice(value),
         ...ackWait(value),
       };
-    case 'edit':
+    case 'edit': {
+      const jid = recipientJid(string(value.jid, 'jid'));
       return {
         command: value.command,
-        jid: recipientJid(string(value.jid, 'jid')),
+        jid,
         key: string(value.key, 'key'),
         target: exactMessage(value.target, 'target'),
-        text: messageText(value.text),
+        ...mentionedText(value.text, jid),
         ...ackWait(value),
       };
+    }
     case 'star':
       return {
         command: value.command,

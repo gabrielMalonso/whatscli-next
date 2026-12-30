@@ -1,5 +1,5 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, RefObject } from 'react';
+import type { ChangeEvent, KeyboardEvent, RefObject } from 'react';
 import type { AccountView } from '../accounts.ts';
 import { write } from '../emoji/write.ts';
 import { Avatar } from '../list/Avatar.tsx';
@@ -11,10 +11,9 @@ import {
   parts,
   typedAt,
 } from './mentions.ts';
-import type { Mentionable, Words } from './mentions.ts';
+import type { Mention, Mentionable, Words } from './mentions.ts';
 import { useSuggested, useTyped } from './suggesting.tsx';
 import { PeopleContext } from './Text.tsx';
-import type { Writing } from './writing.ts';
 import './mentioning.css';
 
 const none: readonly Mentionable[] = [];
@@ -27,7 +26,8 @@ export function useMentioning(
   words: Words,
   account: AccountView,
   jid: string,
-  writing: Writing,
+  /** What the box holds now, which can be not drawn yet, and where a new mention goes. */
+  { latest, mention }: { latest: () => Words; mention: (one: Mention) => void },
 ) {
   const names = useContext(PeopleContext)!;
   const isGroup = jid.endsWith('@g.us');
@@ -38,11 +38,8 @@ export function useMentioning(
     box,
     words.text,
     '@',
-    // From the draft, which has already heard of a change that is not drawn yet.
     (text, caret) =>
-      isGroup
-        ? typedAt({ text, mentions: writing.draft(jid)?.mentions ?? [] }, caret)
-        : null,
+      isGroup ? typedAt({ text, mentions: latest().mentions }, caret) : null,
     () => {
       const now = Date.now();
       if (needed && !failed && now - askedAt.current < staleAfter) return;
@@ -74,7 +71,7 @@ export function useMentioning(
     choose: ({ jid: person, name }, [from, to]) => {
       const said = `@${name}`;
       write(box.current!, `${said} `, [from, to]);
-      writing.mention(jid, { at: from, said, jid: person });
+      mention({ at: from, said, jid: person });
       names.introduce(person, name);
       close();
     },
@@ -88,10 +85,19 @@ export function useMentioning(
     grasp({ key, ctrlKey, metaKey, altKey }: KeyboardEvent): void {
       const { selectionStart: caret, selectionEnd } = box.current!;
       if (key !== 'Backspace' || ctrlKey || metaKey || altKey) return;
-      const mention = caret === selectionEnd && endingAt(words.mentions, caret);
-      if (mention) box.current!.setSelectionRange(...mention);
+      const whole = caret === selectionEnd && endingAt(words.mentions, caret);
+      if (whole) box.current!.setSelectionRange(...whole);
     },
   };
+}
+
+/** Where the last change of a text box ended. After an undo its caret does not say. */
+export function changeEnd({
+  target,
+  nativeEvent,
+}: ChangeEvent<HTMLTextAreaElement>): number | null {
+  const { inputType } = nativeEvent as InputEvent;
+  return inputType?.startsWith('history') ? null : target.selectionEnd;
 }
 
 /** Paints, behind the text of the box beside it, who it mentions. */
