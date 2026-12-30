@@ -158,12 +158,21 @@ for (const [command, value, field, expected] of [
           value: expected,
         });
       }
+      const report = object(object(chat.sdkReported)[field]);
+      assert.equal(typeof report.reportedAt, 'number');
+      assert.deepEqual(report, {
+        value: expected,
+        source: 'sdk-local-echo',
+        requestKey: intent.key,
+        reportedAt: report.reportedAt,
+      });
       const compact = object(
         formatResponse(command, { ok: true, data: result }).data,
       );
       assert.deepEqual(compact.feedback, result.feedback);
       assert.deepEqual(compact.request, request);
       assert.deepEqual(object(compact.localChat).pending ?? {}, chat.pending);
+      assert.deepEqual(object(compact.localChat).sdkReported, chat.sdkReported);
       assert.deepEqual(object(compact.localChat)[basisField], chat[basisField]);
       assert.doesNotMatch(
         JSON.stringify([
@@ -188,6 +197,10 @@ for (const [command, value, field, expected] of [
       );
       const replay = object(await offline.execute(intent));
       assert.deepEqual(replay.request, request);
+      assert.equal(
+        object(object(object(replay.localChat).sdkReported)[field]).value,
+        expected,
+      );
       assert.deepEqual(replay.feedback, {
         serverResponse: 'version-matched',
         stateObservation:
@@ -297,7 +310,6 @@ test('a late response updates its own request without undoing newer intent or co
       ).status,
       'version-matched',
     );
-    assert.equal('sdkReported' in object(replay.localChat), false);
     // The newer one was still waiting when another device did the same.
     assert.partialDeepStrictEqual(
       await f.runtime.execute({ command: 'request', key: 'new' }),

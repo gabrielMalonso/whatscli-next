@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -18,7 +18,6 @@ type Json = Record<string, unknown>;
 /** Create a private temporary directory and automatically clean it up when the test finishes. */
 export function tempDir(t: TestContext, prefix = 'whatscli-test-'): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
-  chmodSync(dir, 0o700);
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }

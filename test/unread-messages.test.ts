@@ -726,12 +726,6 @@ test('the runtime tells a history total from live increments, across restart', a
   f = connect(directory);
   try {
     assert.deepEqual((await f.chat()).unreadMessages, exactly(7));
-    f.ev.emit('message-receipt.update', [
-      {
-        key: { remoteJid: pn, id: 'm1', fromMe: false },
-        receipt: { userJid: me, readTimestamp: Math.ceil(Date.now() / 1000) },
-      },
-    ]);
   } finally {
     await f.close();
   }

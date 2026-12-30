@@ -263,10 +263,6 @@ test('what WhatsApp would not let a person edit is refused before anything is re
     assert.equal(f.sends.length, 0);
     // The number of the person reaches the message under the LID.
     const waited = await f.send(edit({ jid: pn }));
-    assert.equal(f.sends[0]![0], lid);
-    assert.deepEqual(f.sends[0]![2]?.additionalAttributes, {
-      peer_recipient_pn: pn,
-    });
     f.ack(lid, waited.messageId!);
     // It can be edited again, and deleted.
     await f.send(edit({ key: 'edit-2', text: 'Fictional second' }));

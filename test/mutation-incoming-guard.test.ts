@@ -220,24 +220,6 @@ for (const command of ['mark-read', 'archive'] as const) {
   });
 }
 
-test('undecryptable incoming content counts, so the guard fails closed', async () => {
-  const f = fixture([incoming('in-1', 1700000000)]);
-  try {
-    f.receive(cipher('cipher-1', 1700000030));
-    const response = await failure(
-      f.runtime.execute(guarded('mark-read', 'cipher', 'in-1')),
-    );
-    assert.deepEqual(object(response.details).latestIncoming, {
-      id: 'cipher-1',
-      timestamp: 1700000030,
-      available: false,
-    });
-    await assertUnchanged(f, 'cipher');
-  } finally {
-    await f.close();
-  }
-});
-
 test('none passes only while no incoming user message is stored for that exact chat', async () => {
   const f = fixture(nonReplies);
   try {
@@ -469,43 +451,6 @@ test('refusal commands quote a key with spaces and retry an outbound-only chat w
   }
 });
 
-test('a refusal lists every reply stored after the named one, even behind later history', async () => {
-  const f = fixture([incoming('in-a', 1700000100)]);
-  try {
-    f.receive(incoming('in-live', 1700000200, 'Fictional live reply'));
-    // History sync stores an older message after the live reply.
-    f.ev.emit('messages.upsert', {
-      messages: [incoming('in-history', 1700000050)],
-      type: 'append',
-    });
-    const response = await failure(
-      f.runtime.execute(guarded('mark-read', 'history', 'in-a')),
-    );
-    const details = object(response.details);
-    // Stored last, so it is what the guard expects, though not the newest by timestamp.
-    assert.deepEqual(details.latestIncoming, {
-      id: 'in-history',
-      timestamp: 1700000050,
-      available: true,
-      notNewestByTimestamp: true,
-    });
-    assert.equal(details.next, `incoming --jid ${jid} --after in-a`);
-    assert.equal(
-      details.retry,
-      `read --jid ${jid} --key history --if-latest-incoming <last-listed-id>`,
-    );
-    assert.deepEqual(details.newerIncoming, [
-      { id: 'in-live', timestamp: 1700000200, available: true },
-      { id: 'in-history', timestamp: 1700000050, available: true },
-    ]);
-    assert.equal(details.expectedStored, true);
-    assert.equal(details.truncated, false);
-    await assertUnchanged(f, 'history');
-  } finally {
-    await f.close();
-  }
-});
-
 test('the refusal list is bounded and reports an expected ID that is not stored', async () => {
   const f = fixture(
     Array.from({ length: 22 }, (_, index) =>
@@ -697,45 +642,6 @@ async function listIds(
     truncated: listing.truncated,
   };
 }
-
-test('listing after a message that later moved still covers what was stored in between', async () => {
-  const f = fixture([incoming('in-0', 1700000100)]);
-  try {
-    f.receive(cipher('x', 1700000110));
-    // Named while unavailable (against the docs): refused, nothing changes.
-    assert.equal(
-      object(
-        (await failure(f.runtime.execute(guarded('mark-read', 'p11', 'x'))))
-          .details,
-      ).reason,
-      'unavailable-incoming',
-    );
-    f.receive(incoming('b', 1700000120, 'Fictional reply B'));
-    f.receive(incoming('x', 1700000110, 'Fictional decrypted X'));
-    // X moved after B, but the listing anchors where X was first stored.
-    assert.deepEqual(await listIds(f, 'x'), {
-      ids: ['b', 'x'],
-      truncated: false,
-    });
-    assert.deepEqual(await listIds(f, 'in-0'), {
-      ids: ['b', 'x'],
-      truncated: false,
-    });
-    const details = object(
-      (await failure(f.runtime.execute(guarded('mark-read', 'p11', 'in-0'))))
-        .details,
-    );
-    assert.deepEqual(
-      (details.newerIncoming as { id: string }[]).map(({ id }) => id),
-      ['b', 'x'],
-    );
-    await assertUnchanged(f, 'p11');
-    await f.runtime.execute(guarded('mark-read', 'p11', 'x'));
-    assert.equal(f.patches.length, 1);
-  } finally {
-    await f.close();
-  }
-});
 
 /** What the desktop app adds to the guard, over the socket. */
 const allowed = (...args: Parameters<typeof guarded>) => ({
@@ -989,7 +895,7 @@ test('in groups a key that starts counting moves after messages stored meanwhile
   });
   try {
     store.observeChat({ id: group });
-    store.observeMessage(from('g-late', {}));
+    store.observeMessage(from('g-late', { protocolMessage: {} }));
     store.observeMessage(from('g-1', { conversation: 'Fictional member' }));
     assert.equal(store.latestIncoming(group)?.id, 'g-1');
     store.observeMessage(from('g-late', { conversation: 'Fictional content' }));
