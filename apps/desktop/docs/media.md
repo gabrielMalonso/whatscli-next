@@ -30,20 +30,27 @@ Chosen by the owner in a sample on 2026-12-30, after WhatsApp Web; the owner has
 
 ## An open photo
 
-Chosen by the owner in a sample on 2026-12-29; the owner has not reviewed this text yet. A video opened from the list has the same bar.
+A photo, a video or a PDF opens over all of the app, which waits behind it out of focus. The owner chose this look in samples on 2026-12-30, with as little around it as possible, and has not reviewed this text yet. `src/viewer` has it: `Frame.tsx` is what is around each kind, over the [same window](plan.md#a-new-window) as the others, and `Viewer.tsx` a photo or a video.
 
-- **At the top**: the picture and the name of who sent it, as the conversation says them, and when. Then three icons: "Ver na conversa", which goes to the message, "Baixar" and "Fechar". The words of the message are below the photo.
+- **At the top**: who sent it and when, in the middle, away from the buttons of macOS. A file has its name there. Then three icons: "Ver na conversa", which goes to the message, "Baixar" and "Fechar". The words of the message are below the photo.
+- **Behind it** is the app, blurred, in the theme of the app. In the light theme it is a little darker than the app, so that the photo stands out. Behind a file it is almost all covered, so that nothing is in the way of reading.
+- **The others** are in a row at the foot: the photos and videos that are loaded in this chat, or in the list that it was opened from, from the few pixels that came with them, so nothing is brought for it. A click goes to one, as the arrows beside the photo and those of the keyboard do. A window that is too low has no such row.
+- **While the mouse rests**, for some two seconds, all of that goes but the photo and its words. It comes back when the mouse moves, or with Tab.
+- **A photo that was sent as a document**, a JPEG, PNG, WebP or GIF, opens there too, among the others and with its name. Its first bytes decide, not its name: a HEIC or a file that only says that it is a photo does not open, and says so.
 - **Until the file is here**, its few pixels stand blurred where the photo will be, in the size that the sender declared, and the photo then shows over them. Without a declared size, they take the room there is. A photo that the conversation already has is there at once.
 - **"Baixar"** is the same as [for a document](#a-saved-file). A photo and a video have no name, so the app gives them one with when they were sent, such as `Foto 2026-12-29 16.34.12.jpg`. The file is brought again, whole, straight to its place. A [toast](#a-saved-file) says how it ended, over the photo. Closing the photo does not stop it.
 - **What can be seen only once** never opens here and is never saved: `inPlace` and `Saves` refuse it, and so does the runtime.
 
+All of `src/viewer` is in a file of its own, which the app brings just after it draws the first chat (`ready.ts`): the app starts with less, and a click still opens at once.
+
 ## An enlarged photo
 
-Asked for by the owner on 2026-12-29; the owner has not reviewed this text yet. `src/media/enlarge.ts` does it, only for a photo open over the window: a video, a PDF and a photo in the conversation stay as they are.
+Asked for by the owner on 2026-12-29, and its buttons on 2026-12-30; the owner has not reviewed this text yet. `src/viewer/enlarge.ts` does it, only for an open photo: a video, a PDF and a photo in the conversation stay as they are.
 
+- **The buttons** below the photo make it smaller and larger, around the middle, and between them is how large it is. A click on that goes back to the size that fits, which is 100%.
 - **⌘ and the wheel** (Ctrl on Linux; a Mac takes both, because there Ctrl can be of the system's own zoom), or **a pinch** on the trackpad of a Mac, enlarge around the pointer. **Two clicks** take it to 2.5 times around that point, and back. **⌘+, ⌘− and ⌘0** go around the middle.
-- It goes from the size that fits, which is 100%, to five times that, or to all the pixels of the file when they are more. The percentage shows for a moment. It is drawn from the whole file that is already here, never from the small preview.
-- Enlarged, a drag, the wheel or two fingers move it. Its edges stop at the room between the buttons, so nothing of it can only be seen behind them; who sent it and the caption give their place meanwhile.
+- It goes from the size that fits to five times that, or to all the pixels of the file when they are more. It is drawn from the whole file that is already here, never from the small preview.
+- Enlarged, a drag, the wheel or two fingers move it. Its edges stop at the room between the buttons, so nothing of it can only be seen behind them; who sent it, its words and the row of the others give their place meanwhile.
 - **Esc** goes back to the size that fits, and the next one closes. Another photo starts at the size that fits. A closed one goes back to the conversation from the size it had. A drag is not a click, so it closes nothing.
 - The keys are heard on the window before anything else, with `preventDefault`, so another zoom only has to leave what was already taken.
 - **On Linux a pinch is not of the photo.** WebKitGTK sends the page no event of it, and enlarges the whole window by itself, as it did before. The wheel, the two clicks and the keys work there.
@@ -55,6 +62,7 @@ Asked for by the owner on 2026-12-29; the owner has not reviewed this text yet. 
 - **A small page** at the start: its first page, when the message brought a thumbnail, or a drawn one with a band in the color of its type. Both have the same size. The kinds are PDF, text, sheet, slides, archive, image and other (`paperOf` in `look.ts`).
 - **The name**, in up to two lines, and whole under the mouse. The band says how the name ends, because a saved file opens as that, not as the type that the sender declared. The name leaves its end out only when the app knows it, the declared type agrees, and what is left does not end as another file: `conta.pdf.exe` stays whole. A PDF with its first page has no band; anything else with a thumbnail keeps it, because a picture proves nothing about a file.
 - **Pages and size**, and nothing else.
+- **A click on it** opens a PDF or [a photo](#an-open-photo), and downloads the rest.
 - **At its end**, the arrow, and in its place a ring while the file comes or goes. A click on the ring cancels. A tick stays for two seconds.
 - **Two buttons**, side by side, never one inside the other: the card and the arrow. Their names have the whole name of the file. When both save, Tab stops only at the arrow.
 
@@ -172,7 +180,7 @@ Assumed, to be compared with WhatsApp Web:
 
 - the speeds 1×, 1.5× and 2×, and that a speed stays for the next voice message;
 - that the voice message right after one that ended plays by itself also when it is from someone else;
-- that arrows in an open photo go through the chat's photos, left to the older one;
+- that arrows in an open photo go through the chat's photos and videos, left to the older one;
 - that a click beside an open photo closes it;
 - that a GIF waits for a click, as the videos do: in WhatsApp it may play by itself;
 - that a video message recorded as a circle shows as any other video, with its own proportions, which are a square, and the usual controls;

@@ -1,4 +1,4 @@
-/* Every window over the app, but an open photo or file, which takes all of it: see grow.css. */
+/* Every window over the app. An open photo or file takes all of it: see src/viewer. */
 .modal {
   margin: auto;
   border: var(--separator) solid var(--line);
@@ -13,7 +13,7 @@
   }
 
   /* Below the buttons of macOS. The search window is already below the strip. */
-  &:modal:not(.finder) {
+  &:modal:not(.finder, .viewer) {
     top: var(--buttons-height);
   }
 
@@ -28,7 +28,7 @@
   }
 }
 
-:root.window-buttons .modal:modal:not(.finder) {
+:root.window-buttons .modal:modal:not(.finder, .viewer) {
   max-height: calc(100% - var(--buttons-height) - 2 * var(--space-large));
 }
 

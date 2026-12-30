@@ -2,7 +2,6 @@
 
 /* Apart from the photo, which moves while this one only shows. */
 .viewer::backdrop {
-  background: var(--background);
   animation: motion-show var(--time-photo) ease-out;
 }
 
@@ -42,14 +41,12 @@
   position: fixed;
   inset: 0;
   z-index: 1;
-  /* As the open photo was. */
-  color-scheme: dark;
   overflow: hidden;
   pointer-events: none;
 
   > div {
     height: 100%;
-    background: var(--background);
+    background: var(--veil-photo);
     animation: motion-gone var(--time-photo-back) ease-out forwards;
   }
 

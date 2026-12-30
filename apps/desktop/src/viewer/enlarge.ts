@@ -86,15 +86,21 @@ const slack = 3;
 /** The wheel goes on by itself for a while: this long without it, in ms, starts another turn. */
 const pauseMs = 60;
 
+export type Zoom = {
+  /** So many times as large, around the middle; 0 is the size that fits. */
+  by: (factor: number) => void;
+  end: () => void;
+};
+
 /**
- * Lets the person enlarge an open photo, and move it then, until the returned function runs. It
- * draws straight on the photo, so nothing is rendered while it moves. `grow.ts` takes it back to
- * the conversation from wherever it is.
+ * Lets the person enlarge an open photo, and move it then, until its `end`. It draws straight on
+ * the photo, and writes in `percent` how large it is, so nothing is rendered while it moves.
+ * `grow.ts` takes it back to the conversation from wherever it is.
  */
-export function enlarge(photo: HTMLImageElement): () => void {
+export function enlarge(photo: HTMLImageElement, percent: HTMLElement): Zoom {
   const listening = new AbortController();
   const { signal } = listening;
-  const enlarged = new Enlarged(photo);
+  const enlarged = new Enlarged(photo, percent);
   const viewer = photo.closest('dialog')!;
   const now = { signal, passive: false, capture: true };
 
@@ -150,10 +156,13 @@ export function enlarge(photo: HTMLImageElement): () => void {
   followMouse(photo, viewer, enlarged, signal);
   const observer = new ResizeObserver(() => enlarged.move(0, 0, true));
   observer.observe(photo.parentElement!);
-  return () => {
-    listening.abort();
-    observer.disconnect();
-    enlarged.end();
+  return {
+    by: (factor) => enlarged.zoomBy(factor),
+    end: () => {
+      listening.abort();
+      observer.disconnect();
+      enlarged.end();
+    },
   };
 }
 
@@ -175,7 +184,8 @@ function followMouse(
     from = null;
     dragged = false;
     if (button !== 0 || ctrlKey) return;
-    if ((target as Element).closest('button, header, .toasts')) return;
+    if ((target as Element).closest('button, header, .bar, .others, .toasts'))
+      return;
     from = last = { x, y };
     if (detail === 1) wasClicked = target === photo;
     if (!enlarged.isOn) return;
@@ -222,14 +232,16 @@ class Enlarged {
   /** Around the photo, between the buttons: what is behind those can always come from there. */
   private readonly frame: HTMLElement;
   private readonly viewer: HTMLElement;
+  private readonly percent: HTMLElement;
   /** On screen, and where that goes. */
   private drawn = fitted;
   private wanted = fitted;
   private next = 0;
   private before = 0;
 
-  constructor(photo: HTMLImageElement) {
+  constructor(photo: HTMLImageElement, percent: HTMLElement) {
     this.photo = photo;
+    this.percent = percent;
     this.frame = photo.parentElement!;
     this.viewer = photo.closest('dialog')!;
   }
@@ -251,7 +263,6 @@ class Enlarged {
       ? { x: at.clientX - left, y: at.clientY - top }
       : { x: frame.clientWidth / 2, y: frame.clientHeight / 2 };
     this.go(zoomed(this.stage(), this.wanted, scale, point), atOnce);
-    this.say();
   }
 
   /** As a scroll: the photo goes the other way. */
@@ -291,6 +302,7 @@ class Enlarged {
 
   private go(view: View, atOnce: boolean): void {
     this.wanted = view;
+    this.percent.textContent = `${Math.round(view.scale * 100)}%`;
     if (atOnce || matchMedia('(prefers-reduced-motion: reduce)').matches) {
       cancelAnimationFrame(this.next);
       this.next = 0;
@@ -334,15 +346,5 @@ class Enlarged {
     this.photo.style.transform =
       view === fitted ? '' : `translate(${x}px, ${y}px) scale(${scale})`;
     this.viewer.toggleAttribute('data-enlarged', view !== fitted);
-  }
-
-  /** How large, for a moment. */
-  private say(): void {
-    const percent = this.frame.querySelector('.percent')!;
-    percent.textContent = `${Math.round(this.wanted.scale * 100)}%`;
-    for (const fade of percent.getAnimations()) {
-      fade.currentTime = 0;
-      fade.play();
-    }
   }
 }

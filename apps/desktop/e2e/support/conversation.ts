@@ -292,13 +292,13 @@ export async function onOneLine(
   assert.deepEqual([...new Set(lines)], [1], `${words} is broken`);
 }
 
-/** Nothing that is drawn goes past the right edge of the window. */
+/** Nothing goes past the right edge of the window, but in the row of photos, which scrolls. */
 export async function fits(page: Page): Promise<void> {
   const past = () =>
     page.run(() =>
       [
         ...document.querySelectorAll<HTMLElement>(
-          '[role=region][aria-label="Mensagens"], [data-key], h1, h2, header, button, textarea, [role=option]',
+          '[role=region][aria-label="Mensagens"], [data-key], h1, h2, header, button:not(.others > *), textarea, [role=option]',
         ),
       ]
         .filter((element) => element.checkVisibility())

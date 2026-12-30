@@ -1,4 +1,4 @@
-import { boxOf } from './look.ts';
+import { boxOf } from '../media/look.ts';
 
 /** Who hides each photo of the conversation now: the last one that asked says when it shows. */
 const hiders = new WeakMap<HTMLElement, object>();

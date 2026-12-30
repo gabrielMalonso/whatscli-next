@@ -5,7 +5,7 @@ import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
-/** How light what is behind everything is, or behind an open photo: from 0 to 255. */
+/** How light what is behind everything is, or over it behind an open photo: from 0 to 255. */
 const behind = (page: Page, photo = false): Promise<number> =>
   page.run((photo) => {
     const element = document.querySelector(photo ? '.viewer' : 'body')!;
@@ -13,11 +13,13 @@ const behind = (page: Page, photo = false): Promise<number> =>
       element,
       photo ? '::backdrop' : null,
     );
-    return Math.min(...backgroundColor.match(/\d+/g)!.map(Number));
+    // WebKit gives a mixed color as parts of 1.
+    const [red] = backgroundColor.match(/[\d.]+/g)!.map(Number);
+    return backgroundColor.startsWith('color(srgb') ? red! * 255 : red!;
   }, photo);
 
 scenario(
-  'the app is as light as the desktop, also when it changes, and an open photo is always dark',
+  'the app is as light as the desktop, also when it changes, and so is what is behind an open photo',
   async (world) => {
     writeFileSync(world.preferences, '{ "theme": "auto" }', { mode: 0o600 });
     world.desktop('prefer-light');
@@ -27,11 +29,13 @@ scenario(
     const row = await goTo(page, 'Mostruário de Mensagens', 'Uma foto com');
     await page.click('button', 'Abrir a foto', row);
     await page.find('dialog', 'Foto');
-    assert.ok((await behind(page, true)) < 50);
-    await page.press('Escape');
+    // A little darker than the app, so that the photo stands out.
+    const light = await behind(page, true);
+    assert.ok(light > 180 && light < (await behind(page)) - 20, `${light}`);
 
     world.desktop('prefer-dark');
     await until('the dark app', async () => (await behind(page)) < 50);
+    assert.ok((await behind(page, true)) < 50);
   },
 );
 

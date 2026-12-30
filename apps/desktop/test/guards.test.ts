@@ -179,12 +179,13 @@ test('no rule with `:has()` hides what it matches, because WebKit may not show i
   assert.deepEqual(found, []);
 });
 
-test('every window over the app is made of the same one, but an open photo or file', () => {
-  for (const name of globSync('src/**/*.tsx')) {
-    if (name.endsWith('Modal.tsx')) continue;
-    for (const [dialog] of readFileSync(name, 'utf8').matchAll(/<dialog[^>]*/g))
-      assert.match(dialog, /className="viewer/, `${name}: see src/modal`);
-  }
+test('every window over the app is made of the same one', () => {
+  assert.deepEqual(
+    globSync('src/**/*.tsx').filter((name) =>
+      readFileSync(name, 'utf8').includes('<dialog'),
+    ),
+    ['src/modal/Modal.tsx'],
+  );
 });
 
 test('the Rust side knows one address outside the runtimes, and one file talks to it', () => {

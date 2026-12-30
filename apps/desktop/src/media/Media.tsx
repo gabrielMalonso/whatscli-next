@@ -1,40 +1,21 @@
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { History } from '../conversation/history.ts';
-import { whenLabel } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
-import { PeopleContext, Text } from '../conversation/Text.tsx';
-import { Avatar } from '../list/Avatar.tsx';
-import { IconButton } from '../list/IconButton.tsx';
-import { Icon } from '../list/icons.tsx';
-import { ownJid } from '../list/pictures.ts';
 import { recordings } from '../recording/all.ts';
 import { soundKey, useSounding } from '../stickers/sounding.ts';
 import { Speaker, speakerWords } from '../stickers/Speaker.tsx';
-import { Document, DocumentViewer, SaveFile } from './Document.tsx';
-import { enlarge } from './enlarge.ts';
+import { useViewer } from '../viewer/ready.ts';
+import { Document } from './Document.tsx';
 import { requestOf } from './files.ts';
 import { followIn } from './following.ts';
-import { goBack, growFrom } from './grow.ts';
-import { inPlace, ratioOf } from './look.ts';
+import { useImage } from './image.tsx';
+import { inPlace, isPdf, ratioOf } from './look.ts';
 import {
-  Pending,
   SceneContext,
   Thumbnail,
-  Unplayable,
-  closeOver,
   openFiles,
-  useFile,
   useNear,
   useScene,
 } from './scene.tsx';
@@ -44,7 +25,6 @@ import { Transcript } from './Transcript.tsx';
 import { Video } from './Video.tsx';
 import './media.css';
 import './audio.css';
-import './grow.css';
 
 /** The files of the open chat for the rows inside, and what is opened from them. */
 export function MediaScene({
@@ -156,39 +136,17 @@ function Over({
   opened: Message | null;
   onClose: () => void;
 }) {
+  const viewer = useViewer();
   // It hides that the microphone is open.
   useEffect(() => {
     if (opened) recordings.pause();
   }, [opened]);
-  if (!opened) return null;
-  return inPlace(opened) === 'document' ? (
-    <DocumentViewer message={opened} onClose={onClose} />
+  if (!opened || !viewer) return null;
+  return isPdf(opened.media!) ? (
+    <viewer.Reading message={opened} onClose={onClose} />
   ) : (
-    <Viewer first={opened.key} onClose={onClose} />
+    <viewer.Viewer first={opened.key} onClose={onClose} />
   );
-}
-
-/** The image once it is here, or null; and what to show instead. */
-function useImage(message: Message, wanted: boolean) {
-  const { files } = useScene();
-  const file = useFile(message, 'image', wanted);
-  const [broken, setBroken] = useState<string | null>(null);
-  // Not held while unwanted, so its address may stop working.
-  const url = wanted && file?.state === 'ready' ? file.url : null;
-  const failed = url !== null && url === broken;
-  return {
-    url: failed ? null : url,
-    onError: () => setBroken(url),
-    // Nothing turns out of sight: far rows would keep the processor busy.
-    pending: !wanted ? null : failed ? (
-      <Unplayable />
-    ) : (
-      <Pending
-        file={file}
-        onRetry={(reupload) => files.retry(message.key, reupload)}
-      />
-    ),
-  };
 }
 
 function Photo({ message }: { message: Message }) {
@@ -299,214 +257,4 @@ export function Media({ message }: { message: Message }) {
     default:
       return null;
   }
-}
-
-/** Who sent it, and when. */
-function From({ message }: { message: Message }) {
-  const { account, title } = useScene();
-  const people = useContext(PeopleContext)!;
-  useSyncExternalStore(people.subscribe, people.snapshot);
-  const { fromMe, participant, jid, timestamp } = message;
-  const author = fromMe ? ownJid(account) : (participant ?? jid);
-  const said = participant ? null : title();
-  useEffect(() => {
-    if (!fromMe) people.want([author]);
-  }, [people, fromMe, author]);
-  return (
-    <div className="from">
-      <Avatar
-        account={account}
-        jid={author}
-        name={fromMe ? null : people.known(author, said)}
-      />
-      <bdi>{fromMe ? 'Você' : people.name(author, said)}</bdi>
-      {timestamp && <time>{whenLabel(timestamp * 1000, new Date())}</time>}
-    </div>
-  );
-}
-
-/** One photo over the window, and the others that are loaded in this chat; in a list, also its videos. */
-function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
-  const { messages, go, apart } = useScene();
-  const [key, setKey] = useState(first);
-  /** The click that opened it starts a video, and only that one. */
-  const [moved, setMoved] = useState<'older' | 'newer' | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    dialog.current!.showModal();
-    // Not on what leaves for the conversation, which comes first.
-    close.current!.focus();
-    growFrom(dialog.current!, first, apart);
-  }, [first, apart]);
-  const photos = messages().filter((message) => {
-    const shows = inPlace(message);
-    return shows === 'photo' || (apart && shows === 'video');
-  });
-  const at = photos.findIndex((message) => message.key === key);
-  const message = photos[at];
-  const name = message && inPlace(message) === 'video' ? 'Vídeo' : 'Foto';
-  // Newest first, so the one before is further on.
-  const before = photos[at + 1]?.key;
-  const after = photos[at - 1]?.key;
-  const goTo = (to: 'older' | 'newer') => {
-    const next = to === 'older' ? before : after;
-    if (next === undefined) return;
-    setKey(next);
-    setMoved(to);
-  };
-  const turn = useEffectEvent(goTo);
-  const leave = () => goBack(dialog.current!, key, apart);
-  // On the window: a click on a photo or a button can take the focus out of the dialog.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      // They are of its controls there.
-      if (event.target instanceof HTMLVideoElement) return;
-      if (event.key === 'ArrowLeft') turn('older');
-      else if (event.key === 'ArrowRight') turn('newer');
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-  return (
-    <dialog
-      ref={dialog}
-      className="viewer"
-      aria-label={name}
-      // Esc. The buttons and a click beside the photo say it themselves.
-      onCancel={leave}
-      onClose={onClose}
-      onClick={(event) => {
-        // Beside the photo, wherever that is.
-        const target = event.target as Element;
-        const taken =
-          'img, .photo, .frame, .from, figcaption, button, .trouble';
-        if (!target.closest(taken)) {
-          leave();
-          closeOver(event);
-        }
-      }}
-    >
-      <header>
-        {message && (
-          <>
-            <From message={message} />
-            <IconButton
-              name="Ver na conversa"
-              icon="chat"
-              onClick={(event) => {
-                // The conversation moves to the message, so there is nowhere to go back to.
-                goBack(dialog.current!, undefined, apart);
-                closeOver(event);
-                go(message.id!);
-              }}
-            />
-            <SaveFile message={message} />
-          </>
-        )}
-        <IconButton
-          ref={close}
-          name="Fechar"
-          icon="close"
-          onClick={(event) => {
-            leave();
-            closeOver(event);
-          }}
-        />
-      </header>
-      <button
-        type="button"
-        className="before only-icon"
-        aria-label={apart ? 'Anterior' : 'Foto anterior'}
-        disabled={before === undefined}
-        onClick={() => goTo('older')}
-      >
-        <Icon name="back" />
-      </button>
-      {message ? (
-        <figure key={key} data-moved={moved}>
-          {name === 'Vídeo' ? (
-            <Video message={message} start={!moved} />
-          ) : (
-            <Large message={message} />
-          )}
-          {message.text && (
-            <figcaption>
-              <Text text={message.text} mentions={message.mentions} />
-            </figcaption>
-          )}
-        </figure>
-      ) : (
-        <p className="trouble">Não está mais na conversa.</p>
-      )}
-      <button
-        type="button"
-        className="after only-icon"
-        aria-label={apart ? 'Próxima' : 'Próxima foto'}
-        disabled={after === undefined}
-        onClick={() => goTo('newer')}
-      >
-        <Icon name="forward" />
-      </button>
-    </dialog>
-  );
-}
-
-/** The photo, and until it is drawn its few pixels, blurred, in the place that it will have. */
-function Large({ message }: { message: Message }) {
-  const { url, onError, pending } = useImage(message, true);
-  const photo = useRef<HTMLImageElement>(null);
-  const frame = useRef<HTMLDivElement>(null);
-  /** One that was already here is there at once. */
-  const [shows, setShows] = useState<'later' | 'now' | 'whole'>(
-    url ? 'whole' : 'later',
-  );
-  useEffect(() => (url ? enlarge(photo.current!) : undefined), [url]);
-  const { thumbnail, width, height } = message.media!;
-  const size =
-    width && height
-      ? ({ '--wide': `${width}px`, '--ratio': width / height } as CSSProperties)
-      : undefined;
-  const onLoad = () => {
-    // Its place is where the preview ends, which can still be growing.
-    const moves = frame.current?.getAnimations() ?? [];
-    void Promise.allSettled(moves.map(({ finished }) => finished)).then(() =>
-      setShows((before) => (before === 'later' ? 'now' : before)),
-    );
-  };
-  return (
-    <>
-      {(!url || shows !== 'whole') && (
-        <div className="room">
-          <div
-            ref={frame}
-            className={size ? 'frame sized' : 'frame'}
-            style={size}
-          >
-            {thumbnail && (
-              <>
-                <Thumbnail base64={thumbnail} />
-                <Thumbnail base64={thumbnail} />
-              </>
-            )}
-          </div>
-          {!url && pending}
-        </div>
-      )}
-      {url && (
-        <>
-          <img
-            ref={photo}
-            src={url}
-            alt="Foto"
-            data-shows={shows}
-            onLoad={onLoad}
-            onAnimationEnd={() => setShows('whole')}
-            onError={onError}
-          />
-          <span className="percent" aria-hidden />
-        </>
-      )}
-    </>
-  );
 }

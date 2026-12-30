@@ -63,6 +63,19 @@ export const isPdf = ({ mimetype, fileName }: MediaInfo): boolean =>
   /^application\/pdf\b/i.test(mimetype ?? '') ||
   /\.pdf\s*$/i.test(fileName ?? '');
 
+/** Whether it says it is a photo of a type that opens here. Its first bytes decide, as well. */
+export const isPicture = (media: MediaInfo): boolean =>
+  !isPdf(media) &&
+  (/^image\/(jpeg|png|webp|gif)\b/i.test(media.mimetype ?? '') ||
+    /\.(jpe?g|png|webp|gif)\s*$/i.test(media.fileName ?? ''));
+
+/** What opens over the app as a photo or a video, also a photo that was sent as a document. */
+export function sightOf(message: Message): 'photo' | 'video' | null {
+  const shows = inPlace(message);
+  if (shows === 'document') return isPicture(message.media!) ? 'photo' : null;
+  return shows === 'photo' || shows === 'video' ? shows : null;
+}
+
 const kinds = {
   pdf: 'pdf',
   text: 'doc docx odt rtf txt md pages',

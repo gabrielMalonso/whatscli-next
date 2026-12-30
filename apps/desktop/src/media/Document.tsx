@@ -1,13 +1,11 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { openDocument } from '../bridge.ts';
+import { useSyncExternalStore } from 'react';
 import type { Message } from '../conversation/message.ts';
-import { Icon } from '../list/icons.tsx';
 import { Card, End } from './Card.tsx';
 import type { Press } from './Card.tsx';
 import { canRetry } from './files.ts';
-import { fileNameOf, inPlace, isPdf } from './look.ts';
+import { fileNameOf, inPlace, isPdf, isPicture } from './look.ts';
 import { downloads, saves } from './downloading.ts';
-import { Arriving, Failure, closeOver, useFile, useScene } from './scene.tsx';
+import { useScene } from './scene.tsx';
 
 function useSave(message: Message) {
   const { account, connected } = useScene();
@@ -76,7 +74,7 @@ export function SaveFile({ message }: { message: Message }) {
   );
 }
 
-/** What it is. A click opens a PDF and downloads the rest: nothing comes before it. */
+/** What it is. A click opens a PDF or a photo and downloads the rest: nothing comes before it. */
 export function Document({
   message,
   about,
@@ -88,7 +86,7 @@ export function Document({
   const { open } = useScene();
   const { onClick, able } = useSave(message);
   const media = message.media!;
-  const opens = isPdf(media);
+  const opens = isPdf(media) || isPicture(media);
   return (
     <Card
       media={media}
@@ -102,65 +100,5 @@ export function Document({
     >
       <SaveFile message={message} />
     </Card>
-  );
-}
-
-/** A PDF over the window, in the system's own viewer. */
-export function DocumentViewer({
-  message,
-  onClose,
-}: {
-  message: Message;
-  onClose: () => void;
-}) {
-  const { files } = useScene();
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current!.showModal(), []);
-  const file = useFile(message, 'pdf', true);
-  const url = file?.state === 'ready' ? file.url : null;
-  /** The address that the Rust side lets the frame go to. */
-  const [allowed, allow] = useState<string | null>(null);
-  useEffect(() => {
-    if (!url) return;
-    void openDocument(url).then(() => allow(url));
-    return () => void openDocument(null);
-  }, [url]);
-  const name = fileNameOf(message.media!);
-  return (
-    <dialog
-      ref={dialog}
-      className="viewer reading"
-      aria-label={name}
-      onClose={onClose}
-    >
-      <header>
-        <span className="file" dir="auto">
-          {name}
-        </span>
-        <SaveFile message={message} />
-        <button
-          type="button"
-          className="only-icon"
-          aria-label="Fechar"
-          onClick={closeOver}
-        >
-          <Icon name="close" />
-        </button>
-      </header>
-      {file?.state === 'failed' ? (
-        <Failure
-          failed={file}
-          onRetry={(reupload) => files.retry(message.key, reupload)}
-        />
-      ) : url && url === allowed ? (
-        <iframe src={url} title={name} />
-      ) : (
-        <Arriving
-          arrived={file?.state === 'waiting' ? file.arrived : 0}
-          message={message}
-          onCancel={() => dialog.current!.close()}
-        />
-      )}
-    </dialog>
   );
 }
