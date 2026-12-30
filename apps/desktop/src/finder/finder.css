@@ -129,8 +129,25 @@
     color: var(--text-soft);
   }
 
-  .avatar {
+  .avatar,
+  .tile {
     flex: none;
+  }
+
+  /* An account under a number: smaller than who a chat is with, under the middle of them. */
+  .result > .tile {
+    width: var(--avatar-tiny);
+    height: var(--avatar-tiny);
+    margin: 0 calc((var(--avatar-small) - var(--avatar-tiny)) / 2);
+    padding: 0;
+    font-size: var(--font-size-small);
+  }
+
+  /* What the text did not say, and why a number did not open. */
+  mark,
+  .wrong {
+    background: none;
+    color: var(--waiting);
   }
 
   .about {
@@ -174,6 +191,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .finder .turning {
+    animation: media-loading 1s linear infinite;
+  }
+
   @keyframes finder-drop {
     from {
       transform: translateY(calc(-1 * var(--space))) scale(0.97);

@@ -212,3 +212,71 @@ scenario(
   },
   { actions: ['mark-read', 'archive'] },
 );
+
+/** Nobody of the invented accounts has it. */
+const stranger = '+1 202 555-0188';
+
+scenario(
+  'a number that was typed is shown as it was understood, and WhatsApp is asked only once it is chosen',
+  async (world) => {
+    const [account] = world.accounts;
+    const page = await world.open();
+    await openChat(page, 'Dona Marmota');
+    await page.type('Vou ver');
+    let window = await search(page, 'fala com o +1 (202) 555 0188, da escada');
+    await page.find('option', stranger, window);
+    await chosen(page, stranger);
+
+    // What is not confirmed opens nothing.
+    await account.order('refuse');
+    await page.press('Enter');
+    await page.see('O WhatsApp não confirmou este número.', window);
+    await account.order('normal');
+
+    // Closed before the answer, nothing opens.
+    const release = account.holdAnswersTo('resolve');
+    await page.press('Enter');
+    await page.see('Procurando…', window);
+    await until('the question', () => account.actions.length === 2);
+    await page.press('Escape');
+    await page.gone('dialog', name);
+    release();
+    await until('the answer', () => account.pending.length === 0);
+    await page.drawn();
+    await inConversation(page, 'Dona Marmota');
+    assert.equal(await draft(page), 'Vou ver');
+
+    window = await search(page, stranger);
+    await page.click('option', stranger, window);
+    await page.gone('dialog', name);
+    await inConversation(page, stranger);
+    await page.see('Diga oi');
+    await page.type('oi');
+    assert.equal(await draft(page), 'oi');
+    assert.deepEqual(
+      account.actions.map(({ command, phone }) => [command, phone]),
+      Array.from({ length: 3 }, () => ['resolve', '+12025550188']),
+    );
+  },
+  { actions: ['resolve'] },
+);
+
+scenario(
+  'with all accounts, only the one that was chosen asks about a number',
+  async (world) => {
+    const [first, second] = world.accounts;
+    const page = await world.open();
+    await chooseAccount(page, 'Todas as contas');
+    const window = await search(page, stranger);
+    const group = await page.find('group', `Conversar com ${stranger}`, window);
+    await page.find('option', first.name, group);
+    await page.click('option', second.name, group);
+    await inConversation(page, stranger);
+    assert.deepEqual(first.actions, []);
+    assert.deepEqual(
+      second.actions.map(({ command, phone }) => [command, phone]),
+      [['resolve', '+12025550188']],
+    );
+  },
+  { actions: ['resolve'] },
+);

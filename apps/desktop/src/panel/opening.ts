@@ -11,6 +11,7 @@ function whyNot(error: unknown): string {
   const failure = record(error);
   const code = text(failure?.code);
   if (code === 'PRECONDITION_FAILED') return 'Sem conexão com o WhatsApp.';
+  if (code === 'NO_ANSWER') return 'Não deu para saber agora.';
   if (code === 'INVALID_ARGUMENT') return 'Atualize o runtime desta conta.';
   return (code && text(failure?.message)) || 'Não deu para abrir a conversa.';
 }
@@ -18,11 +19,11 @@ function whyNot(error: unknown): string {
 /**
  * What "Conversar" does, wherever it is: goes to the chat that is there, or begins one once
  * WhatsApp confirms the number. One question at a time. `key` tells which button it was, where
- * there are several.
+ * there are several, and `by` which account asks, where that is not always the same.
  */
 export function useOpening(
-  { account, status, online }: AccountView,
-  onChat: (jid: string) => void,
+  account: AccountView,
+  onChat: (jid: string, account: string) => void,
 ) {
   const [asking, setAsking] = useState<string | null>(null);
   const [problem, setProblem] = useState<{ key: string; why: string } | null>(
@@ -31,7 +32,7 @@ export function useOpening(
   /** Takes back the click that still waits for its answer, which then opens nothing. */
   const giveUp = useRef<(() => void) | null>(null);
   useEffect(() => () => giveUp.current?.(), []);
-  const open = async (whom: Reached, key = '') => {
+  const open = async (whom: Reached, key = '', by = account) => {
     if (asking !== null) return;
     // The answer can take long, and who does something else meanwhile stays where they are.
     let wanted = true;
@@ -44,11 +45,12 @@ export function useOpening(
     };
     const onOther = (event: Event) => {
       const { target } = event;
-      // Pressed again, the same button changes nothing. Any other key there is something else.
+      // Pressed again, what is busy with it changes nothing. Any other key there is something else.
       const presses =
         !(event instanceof KeyboardEvent) || ['Enter', ' '].includes(event.key);
-      const button = target instanceof Element && target.closest('button');
-      if (!presses || !button || button.ariaBusy !== 'true') end();
+      const same =
+        target instanceof Element && target.closest('[aria-busy="true"]');
+      if (!presses || !same) end();
     };
     const listening = { capture: true, signal: stop.signal };
     window.addEventListener('pointerdown', onOther, listening);
@@ -57,14 +59,14 @@ export function useOpening(
     setAsking(key);
     setProblem(null);
     try {
-      const connected = status === 'connected' && !!online;
-      const jid = await reach(call, account, whom, {
+      const connected = by.status === 'connected' && !!by.online;
+      const jid = await reach(call, by.account, whom, {
         connected,
         wanted: () => wanted,
       });
       if (!wanted) return;
       end();
-      if (jid) onChat(jid);
+      if (jid) onChat(jid, by.account);
       else setProblem({ key, why: 'O WhatsApp não confirmou este número.' });
     } catch (error) {
       if (!wanted) return;

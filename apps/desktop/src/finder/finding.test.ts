@@ -151,3 +151,34 @@ test('the arrows go around, and what is gone leaves them at the start', () => {
   assert.equal(at('gone')?.key, 'a');
   assert.equal(besides(findingOf([], '', []), undefined, 1), null);
 });
+
+test('a number stands after its chats and before the messages, and Enter takes the first of them', () => {
+  const dial = (account: string) => ({
+    key: `dial:${account}`,
+    account,
+    phone: '+5511987654321',
+  });
+  const at = (items: Item[], several = false) =>
+    findingOf(
+      items,
+      '11987654321',
+      [],
+      fewest,
+      [dial('1'), dial('2')],
+      several,
+    );
+  const finding = at([chat('a', 1), found('m')]);
+  assert.deepEqual(keys(finding), [
+    ['chats', 'a'],
+    ['number', 'dial:1', 'dial:2'],
+    ['found', 'm'],
+  ]);
+  assert.equal(chosenIn(finding, null)?.key, 'a');
+  assert.equal(chosenIn(at([found('m')]), null)?.key, 'dial:1');
+  assert.deepEqual(
+    at([], true).sections.map(({ name }) => name),
+    ['Conversar com +55 11 98765-4321'],
+  );
+  // The chat with it can still come.
+  assert.deepEqual(keys(at([note('chats', true)])), [['chats']]);
+});

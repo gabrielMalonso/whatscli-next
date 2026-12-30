@@ -6,8 +6,8 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { KeyboardEvent, Ref, RefObject } from 'react';
-import { describe, partOf, Whose } from '../account.tsx';
+import type { ClipboardEvent, KeyboardEvent, Ref, RefObject } from 'react';
+import { describe, initialsOf, partOf, Whose } from '../account.tsx';
 import type { Part } from '../account.tsx';
 import { composing } from '../conversation/typing.ts';
 import { isTyping } from '../keyboard.ts';
@@ -19,11 +19,14 @@ import { Icon } from '../list/icons.tsx';
 import type { ListModel } from '../list/model.ts';
 import { underName } from '../list/rows.ts';
 import type { ChatRow } from '../list/rows.ts';
-import { listTime } from '../list/text.ts';
+import { formatPhone, hue, listTime } from '../list/text.ts';
 import { Muting } from '../muting/Muting.tsx';
 import { leaveOpen } from '../motion.ts';
+import { useOpening } from '../panel/opening.ts';
 import { recordings } from '../recording/all.ts';
 import { tinted } from '../tint.tsx';
+import { dialsOf } from './dialing.ts';
+import type { Dial } from './dialing.ts';
 import { besides, chosenIn, fewest, findingOf, withMore } from './finding.ts';
 import type { Action, Group, Hit, Most, Row } from './finding.ts';
 import './finder.css';
@@ -198,7 +201,12 @@ function Window({
       ],
     },
   ];
-  const finding = findingOf(finder.items, query, groups, most);
+  const dials = dialsOf(
+    query,
+    parts.map(({ account }) => account.account),
+    finder.items,
+  );
+  const finding = findingOf(finder.items, query, groups, most, dials, several);
   const reading = parts.map((part) => ({
     ...part,
     model: finder.of(part.account.account)!,
@@ -230,7 +238,40 @@ function Window({
     close(dialog.current!);
     then();
   };
+  const { open, asking, problem } = useOpening(
+    parts[0]!.account,
+    (jid, account) => {
+      const { title } = finder.of(account)!.chatOf(jid);
+      leave(() => onChat(account, jid, null, title));
+    },
+  );
+  /** The only thing in this window that asks WhatsApp about a number. */
+  const dial = ({ key, account, phone }: Dial) => {
+    const addresses = [`${phone.slice(1)}@s.whatsapp.net`];
+    const by = partOf(parts, { account })!.account;
+    void open({ addresses, number: phone }, key, by);
+  };
+  const search = (text: string) => {
+    setCursor(null);
+    setMost(fewest);
+    onLast(null);
+    finder.search(text);
+  };
+  /** The box has one line, and would join the words of two: a number would lose its end. */
+  const onPaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    const text = event.clipboardData.getData('text');
+    if (!/[\r\n]/.test(text.trim())) return;
+    event.preventDefault();
+    const box = event.currentTarget;
+    const [from, to] = [box.selectionStart ?? 0, box.selectionEnd ?? 0];
+    box.setRangeText(text.trim().replace(/\s+/g, ' '), from, to, 'end');
+    search(box.value);
+  };
   const choose = (row: Row) => {
+    if ('dial' in row) {
+      setCursor(row.key);
+      return dial(row.dial);
+    }
     if ('more' in row) {
       setMost(withMore(most, row.more));
       setCursor(row.next);
@@ -306,12 +347,10 @@ function Window({
           autoComplete="off"
           spellCheck={false}
           value={query}
-          onChange={(event) => {
-            setCursor(null);
-            setMost(fewest);
-            onLast(null);
-            finder.search(event.target.value);
-          }}
+          onChange={(event) => search(event.target.value)}
+          onPaste={onPaste}
+          // Enter again is for the same number, and asks nothing more.
+          aria-busy={asking !== null}
           onKeyDown={onKeyDown}
         />
         {!several && <Whose part={parts[0]!} />}
@@ -345,10 +384,19 @@ function Window({
                 className="result"
                 role="option"
                 aria-selected={row.key === active?.key}
+                aria-busy={asking === row.key}
                 onClick={() => choose(row)}
               >
                 {row.hit ? (
                   <Result hit={row.hit} parts={reading} />
+                ) : 'dial' in row ? (
+                  <Dialed
+                    dial={row.dial}
+                    part={partOf(parts, row.dial)!}
+                    several={several}
+                    waiting={asking === row.key}
+                    problem={problem?.key === row.key ? problem.why : null}
+                  />
                 ) : 'more' in row ? (
                   <>
                     <Icon name="menu" />
@@ -371,6 +419,9 @@ function Window({
         ))}
         {!finding.sections.length && <p className="none">Nada encontrado</p>}
       </div>
+      <p className="told" role="status">
+        {asking === null ? problem?.why : 'Procurando…'}
+      </p>
     </dialog>
   );
 }
@@ -407,6 +458,68 @@ function Incomplete({
         </button>
       )}
     </div>
+  );
+}
+
+const isOnline = ({ account }: Part): boolean =>
+  account.status === 'connected' && !!account.online;
+
+/** A number as it was understood, or, under it, an account to talk to it with. */
+function Dialed({
+  dial: { phone, added },
+  part,
+  several,
+  waiting,
+  problem,
+}: {
+  dial: Dial;
+  part: Part;
+  several: boolean;
+  waiting: boolean;
+  problem: string | null;
+}) {
+  const { account, color } = part;
+  const why =
+    problem ?? (isOnline(part) ? null : 'Sem conexão com o WhatsApp.');
+  const said = waiting ? 'Procurando…' : (why ?? (added && 'DDD da conta'));
+  const before = '+55 '.length;
+  const shown = formatPhone(phone);
+  return (
+    <>
+      {several ? (
+        <span {...tinted(color, 'tile')} aria-hidden="true">
+          {initialsOf(account)}
+        </span>
+      ) : (
+        <span
+          className={`avatar tone-${hue(`${phone.slice(1)}@s.whatsapp.net`)}`}
+          aria-hidden="true"
+        >
+          <Icon name="person" />
+        </span>
+      )}
+      <span className="about">
+        <bdi className="title">
+          {several ? (
+            account.name
+          ) : added ? (
+            <>
+              {shown.slice(0, before)}
+              <mark>{added}</mark>
+              {shown.slice(before + added.length)}
+            </>
+          ) : (
+            shown
+          )}
+        </bdi>{' '}
+        {said && (
+          <span className={why && !waiting ? 'under wrong' : 'under'}>
+            {said}
+          </span>
+        )}
+      </span>
+      {waiting && <Icon name="busy" tone="turning" />}
+    </>
   );
 }
 
