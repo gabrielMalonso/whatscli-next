@@ -1,5 +1,4 @@
 import { memo, useMemo, useState } from 'react';
-import type { KeyboardEvent, MouseEvent } from 'react';
 import type { Change } from '../actions/doing.ts';
 import { below, opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
@@ -29,6 +28,7 @@ import {
 } from './message.ts';
 import type { Item, Message, Quote, Sender } from './message.ts';
 import { tickOf } from './people.ts';
+import { pressed } from './pressed.ts';
 import { quotedOf } from './quoted.ts';
 import { Reactions } from './Reactions.tsx';
 import { Text, inline, useNames } from './Text.tsx';
@@ -92,21 +92,6 @@ function Ticks({
 }
 
 export type Author = { name: string; tone: number | null };
-
-/** For what is pressed as a button and is not one of HTML, whose words nobody can select. */
-const pressed = (onPress: (event: MouseEvent<HTMLElement>) => void) => ({
-  role: 'button',
-  tabIndex: 0,
-  onClick: (event: MouseEvent<HTMLElement>) => {
-    // The end of a selection is no click. A key has no detail.
-    if (!event.detail || getSelection()?.isCollapsed !== false) onPress(event);
-  },
-  onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    if (!event.repeat) event.currentTarget.click();
-  },
-});
 
 export function QuoteBox({
   quote,

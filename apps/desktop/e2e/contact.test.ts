@@ -315,6 +315,18 @@ scenario(
     await page.see('O WhatsApp não confirmou este número.');
     await inConversation(page, showcase);
     await account.order('normal');
+    // Who goes on writing here is not taken away by a late answer.
+    const release = account.holdAnswersTo('resolve');
+    await page.click('button', 'Conversar: +1 202 555 0196');
+    await until('the question', () => account.actions.length === 2);
+    await page.click('textbox', 'Mensagem');
+    await page.type('Só um');
+    release();
+    await until('the answer', () => account.pending.length === 0);
+    await page.drawn();
+    await inConversation(page, showcase);
+    await page.type(' minuto');
+    assert.equal(await draft(page), 'Só um minuto');
     await page.click('button', 'Conversar: +1 202 555 0196');
     await page.see('Diga oi');
     await page.type('Oi, capitã');
@@ -325,6 +337,7 @@ scenario(
       [
         ['resolve', '+12025550196'],
         ['resolve', '+12025550196'],
+        ['resolve', '+12025550196'],
         ['send', '12025550196@s.whatsapp.net'],
       ],
     );
@@ -333,7 +346,7 @@ scenario(
     await page.click('button', 'Ver mais 2');
     await page.click('button', 'Conversar: +1 202 555 0196');
     await seesLast(page, 'Oi, capitã');
-    assert.equal(account.actions.length, 3);
+    assert.equal(account.actions.length, 4);
   },
   { actions: ['resolve', 'send'] },
 );

@@ -49,7 +49,13 @@
     width: 100%;
   }
 
+  .saved {
+    order: 1;
+    flex-basis: 100%;
+  }
+
   .problem {
+    order: 1;
     flex-basis: 100%;
     color: var(--text);
     font-size: var(--font-size-small);
@@ -60,21 +66,18 @@
     text-align: center;
   }
 
-  :is(.phone, .person, .face, .talk, .others) {
+  :is(.phone, .face, .talk, .others) {
     border-width: 0;
     background: none;
   }
 
-  :is(.person, .face, .talk:not(.others)) {
+  :is(.face, .talk:not(.others)) {
     padding: 0;
     border-radius: 0;
   }
 
-  .face {
-    border-radius: var(--radius-full);
-  }
-
   .person {
+    cursor: pointer;
     font-weight: var(--font-weight-strong);
     text-align: start;
     overflow-wrap: anywhere;

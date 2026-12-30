@@ -28,31 +28,45 @@ export function useOpening(
   const [problem, setProblem] = useState<{ key: string; why: string } | null>(
     null,
   );
-  /** Closed meanwhile, an answer opens nothing. */
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
+  /** Takes back the click that still waits for its answer, which then opens nothing. */
+  const giveUp = useRef<(() => void) | null>(null);
+  useEffect(() => () => giveUp.current?.(), []);
   const open = async (whom: Reached, key = '') => {
     if (asking !== null) return;
+    // The answer can take long, and who does something else meanwhile stays where they are.
+    let wanted = true;
+    const stop = new AbortController();
+    const end = () => {
+      wanted = false;
+      stop.abort();
+      giveUp.current = null;
+      setAsking(null);
+    };
+    const onOther = ({ target }: Event) => {
+      const pressed = target instanceof Element && target.closest('button');
+      if (!pressed || pressed.ariaBusy !== 'true') end();
+    };
+    const listening = { capture: true, signal: stop.signal };
+    window.addEventListener('pointerdown', onOther, listening);
+    window.addEventListener('keydown', onOther, listening);
+    giveUp.current = end;
     setAsking(key);
     setProblem(null);
     try {
       const connected = status === 'connected' && !!online;
       const jid = await reach(call, account, whom, {
         connected,
-        wanted: () => here.current,
+        wanted: () => wanted,
       });
-      if (!here.current) return;
+      if (!wanted) return;
+      end();
       if (jid) onChat(jid);
       else setProblem({ key, why: 'O WhatsApp não confirmou este número.' });
     } catch (error) {
+      if (!wanted) return;
+      end();
       setProblem({ key, why: whyNot(error) });
     }
-    setAsking(null);
   };
   return { open, asking, problem };
 }

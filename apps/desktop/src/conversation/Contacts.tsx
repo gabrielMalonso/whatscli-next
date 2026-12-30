@@ -15,6 +15,7 @@ import { numberOf, someoneOf } from '../panel/someone.ts';
 import { pnOf } from './contacts.ts';
 import type { SharedContact } from './contacts.ts';
 import { HoldContext } from './Scroller.tsx';
+import { pressed } from './pressed.ts';
 import { LinkContext, PeopleContext } from './Text.tsx';
 import './contacts.css';
 
@@ -44,6 +45,19 @@ function Phone({ phone }: { phone: string }) {
     >
       {phone} <Icon name="copy" />
     </button>
+  );
+}
+
+/** The name that this account has for a number, when the card says another. */
+function Saved({ phone, name }: { phone: string; name: string | null }) {
+  const people = useContext(PeopleContext)!;
+  const pn = pnOf(phone);
+  const saved = pn && people.saved(pn);
+  if (!saved || saved === name) return null;
+  return (
+    <span className="size saved" dir="auto">
+      Salvo como {saved}
+    </span>
   );
 }
 
@@ -101,8 +115,7 @@ export function Contacts({ contacts }: { contacts: readonly SharedContact[] }) {
     <div className="contacts">
       <ul>
         {shown.map(({ name, phones }, index) => {
-          const pn = phones.map(pnOf).find((address) => address !== null);
-          const saved = pn ? people.saved(pn) : null;
+          const [pn, another] = phones.flatMap((phone) => pnOf(phone) ?? []);
           const title = name ?? 'Contato sem nome';
           const picture = (jid: string) => (
             <Avatar account={account.account} jid={jid} name={name} />
@@ -121,37 +134,35 @@ export function Contacts({ contacts }: { contacts: readonly SharedContact[] }) {
                     onPerson(pn, below(currentTarget), name)
                   }
                 >
-                  {picture(pn)}
+                  {/* Of two numbers, the picture of one would vouch for the other. */}
+                  {picture(another ? '' : pn)}
                 </button>
               ) : (
                 picture('')
               )}
               <div>
                 {pn ? (
-                  <button
-                    type="button"
+                  <div
                     className="person"
                     dir="auto"
+                    {...pressed((event) => {
+                      // Who came with the keyboard goes back to the name.
+                      if (!event.detail) event.stopPropagation();
+                      onPerson(pn, below(event.currentTarget), name);
+                    })}
                     {...opens('dialog')}
-                    onClick={({ currentTarget }) =>
-                      onPerson(pn, below(currentTarget), name)
-                    }
                   >
-                    {title}
-                  </button>
+                    <span className="selectable">{title}</span>
+                  </div>
                 ) : (
                   <strong dir="auto">
                     <span className="selectable">{title}</span>
                   </strong>
                 )}
-                {saved && saved !== name && (
-                  <span className="size" dir="auto">
-                    Salvo como {saved}
-                  </span>
-                )}
                 {phones.map((phone) => (
                   <div key={phone} className="number">
                     <Phone phone={phone} />
+                    <Saved phone={phone} name={name} />
                     {!alone && (
                       <Talk
                         phone={phone}
