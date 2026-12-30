@@ -7,7 +7,7 @@
 "Adicionar conta", in [the settings](settings.md), shows the QR for the phone to read, or a code to type in it when the person prefers to give the number. Once the phone confirms, the app shows the number that WhatsApp gave, asks for a name, and the account comes [over the list](../README.md#the-accounts).
 
 - **It is an account of the CLI**, of this computer, with a name of its own: `app-1`, `app-2` and so on, the first that is free. Agents use it with `--account app-1`.
-- **Until it has a name it is in no list.** Given up before the phone confirms, its runtime stops, and the next one to be added takes its directory: nothing is erased. Once the phone has confirmed, only the name is missing, also when the app ended there: "+" then goes straight to it.
+- **Until it has a name it is in no list.** Given up before the phone confirms, its runtime stops, and the next one to be added takes its directory: nothing is erased. Once the phone has confirmed, only the name is missing, also when the app ended there: "Adicionar conta" then goes straight to it.
 - **The number is the one of WhatsApp**, never the one that was typed.
 - **An account that the app already has** is not added twice: the new link leaves the phone, and the one that was there stays. The window says which one it is, and "Abrir conta" shows it.
 - **The QR and the code link the account to whoever has them.** They come through the private socket, are only on screen, and are in no file, log or diagnostic. An older whatscli-next would write the QR to a private file, once: the app then asks to update it.

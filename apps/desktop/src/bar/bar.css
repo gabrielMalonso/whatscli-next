@@ -54,7 +54,6 @@
 
 /* Its picture. The one on screen says its name too, which opens beside it as a drawer. */
 .account {
-  position: relative;
   display: flex;
   flex: none;
   align-items: center;

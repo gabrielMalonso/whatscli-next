@@ -2,8 +2,7 @@
 .toasts {
   /* 1 from the foot of the window, -1 from its top. */
   --way: 1;
-  /* Of the list, or of the window where it has all of it. */
-  --room: var(--column);
+  --room: var(--list-width);
   --wide: min(var(--toast-width), var(--room) - 2 * var(--space-large));
 
   position: fixed;
@@ -40,6 +39,12 @@
   --room: 100%;
 
   top: calc(var(--clear) + var(--space));
+}
+
+@media (max-width: 760px) {
+  .toasts {
+    --room: 100%;
+  }
 }
 
 /*

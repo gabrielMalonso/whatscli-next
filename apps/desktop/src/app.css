@@ -377,6 +377,11 @@ textarea + scroll-bar > i {
   margin-top: calc(var(--strip) + var(--separator));
 }
 
+/* An account that shows no chats has the place of the conversation, or all below its sign. */
+.chats > .details {
+  border-left: var(--separator) solid var(--line);
+}
+
 .reading-pane {
   position: relative;
   overflow: clip;
@@ -505,11 +510,6 @@ textarea + scroll-bar > i {
       var(--avatar-small) + 2 * var(--space) + var(--buttons-width)
     );
   }
-}
-
-/* An account that shows no chats has the place of the conversation, or all below its sign. */
-.chats > .details {
-  border-left: var(--separator) solid var(--line);
 }
 
 @media (max-width: 760px) {
