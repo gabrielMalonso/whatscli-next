@@ -27,6 +27,15 @@ export const lengthOf = (packets: readonly Uint8Array[]): number =>
   Math.max(0, packets.reduce((sum, one) => sum + samplesOf(one), 0) - lead) /
   rate;
 
+/**
+ * 20 ms of silence, for where one encoder ends and another begins. Whoever plays the file does not
+ * know of it, and the first packets of the other would be heard with what is left of the sound before
+ * them, at times as loud as a file can be. This silence is of another kind (CELT only), and leaves
+ * nothing to the hybrid packets that the encoders of the web views begin with. Before others of its
+ * own kind, the sound would come up from it in some 60 ms.
+ */
+export const silence = Uint8Array.of(0xf8, 0xff, 0xfe);
+
 const table = Uint32Array.from({ length: 256 }, (_, index) => {
   let rest = index << 24;
   for (let bit = 0; bit < 8; bit++)

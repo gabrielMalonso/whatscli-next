@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { samplesOf } from './ogg.ts';
+import { samplesOf, silence } from './ogg.ts';
 import type { Open } from './microphone.ts';
 import { Recordings, longest } from './recordings.ts';
 import type { Voice } from './recordings.ts';
@@ -102,7 +102,11 @@ test('it is recorded, paused, continued and handed over once, with its end', asy
   const [voice] = taken as [Voice];
   assert.equal(taken.length, 1);
   assert.equal(samplesOf(Uint8Array.of(248)), 960);
-  assert.equal(await packetsIn(voice), 152);
+  assert.equal(await packetsIn(voice), 153);
+  // Silence between the two encoders, once, so that nothing of the first is heard in the second.
+  assert.equal(samplesOf(silence), 960);
+  const bytes = new Uint8Array(await voice.blob.arrayBuffer()).join();
+  assert.equal(bytes.split([248, 1, ...silence, 248, 2].join()).length, 2);
   assert.equal(voice.seconds, 3);
   assert.deepEqual(
     [...atob(voice.waveform)].map((byte) => byte.charCodeAt(0)),
