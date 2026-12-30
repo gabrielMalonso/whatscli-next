@@ -2,9 +2,10 @@ import { useRef } from 'react';
 import type { MouseEvent } from 'react';
 import { deletable } from '../actions/doing.ts';
 import type { Doing } from '../actions/doing.ts';
-import { Asking, Which, shut } from '../asking/Asking.tsx';
+import { Asking, Which } from '../asking/Asking.tsx';
 import type { ChatAddress } from '../conversation/address.ts';
 import type { Message } from '../conversation/message.ts';
+import { shut } from '../modal/Modal.tsx';
 import { lineOf } from '../pinning/PinnedBar.tsx';
 
 /**

@@ -4,7 +4,6 @@
 
   width: calc(var(--square) + 6 * var(--space-large));
   max-width: calc(100% - 2 * var(--space-large));
-  margin: auto;
   padding: calc(var(--space-large) * 1.5) var(--space-large);
   text-align: center;
 

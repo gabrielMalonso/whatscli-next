@@ -13,14 +13,9 @@
     finder-drop var(--time-finder) var(--ease),
     motion-show calc(var(--time-finder) * 0.7) ease-out;
 
-  /* A picture of the closed one, with the shade that was behind it: see src/motion.ts. */
-  &.leaving {
-    position: fixed;
+  &.modal.leaving {
     z-index: 1;
-    margin: 0;
     max-height: none;
-    box-shadow: 0 0 0 100vmax var(--veil);
-    pointer-events: none;
     animation: motion-gone var(--time-gone) ease-out forwards;
   }
 

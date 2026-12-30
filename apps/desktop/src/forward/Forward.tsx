@@ -15,6 +15,7 @@ import { Check } from '../select/Check.tsx';
 import { mostChats } from './forwarding.ts';
 import type { Forwarding, Source } from './forwarding.ts';
 import { Recipients } from './recipients.ts';
+import { Modal, shut } from '../modal/Modal.tsx';
 import './forward.css';
 
 const same = (one: ChatRow, other: ChatRow) =>
@@ -37,7 +38,6 @@ export function Forward({
   onClose: (sent: boolean) => void;
 }) {
   const id = account.account;
-  const dialog = useRef<HTMLDialogElement>(null);
   const sent = useRef(false);
   const [recipients] = useState(
     () => new Recipients((command) => call(id, command)),
@@ -48,7 +48,6 @@ export function Forward({
   const search = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    dialog.current!.showModal();
     search.current!.focus();
   }, []);
   const { rows, more } = recipients.found;
@@ -68,7 +67,7 @@ export function Forward({
     if (sent.current || !chosen.length || !online) return;
     sent.current = true;
     forwarding.send(sources, chosen, text);
-    dialog.current?.close();
+    shut(search.current!);
   };
   const keys = useTextBox(box, send);
   /** The arrows go from the search to the chats, and among them. */
@@ -76,33 +75,25 @@ export function Forward({
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (!step || composing(event.nativeEvent)) return;
     const stops = [
-      ...dialog.current!.querySelectorAll<HTMLInputElement>(
-        '.search input, .recipients input:enabled',
-      ),
+      ...search
+        .current!.closest('dialog')!
+        .querySelectorAll<HTMLInputElement>(
+          '.search input, .recipients input:enabled',
+        ),
     ];
     const next = stops[stops.indexOf(event.target as HTMLInputElement) + step];
     event.preventDefault();
     next?.focus();
   };
   return (
-    <dialog
-      ref={dialog}
+    <Modal
+      name="Encaminhar"
+      size="medium"
       className="forward"
-      aria-labelledby="forward-title"
+      beside={whose && <Whose part={whose} />}
+      stays
       onClose={() => onClose(sent.current)}
     >
-      <header>
-        <button
-          type="button"
-          className="only-icon"
-          aria-label="Fechar"
-          onClick={() => dialog.current?.close()}
-        >
-          <Icon name="close" />
-        </button>
-        <h2 id="forward-title">Encaminhar</h2>
-        {whose && <Whose part={whose} />}
-      </header>
       <div className="search" onKeyDown={onArrow}>
         <Icon name="search" />
         <input
@@ -229,6 +220,6 @@ export function Forward({
           </button>
         </footer>
       )}
-    </dialog>
+    </Modal>
   );
 }

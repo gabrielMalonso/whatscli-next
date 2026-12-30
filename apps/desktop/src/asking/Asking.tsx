@@ -3,16 +3,8 @@ import type { ReactNode } from 'react';
 import type { Color } from '../bridge.ts';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
-import { leaveOpen } from '../motion.ts';
-import { tinted } from '../tint.tsx';
+import { Modal, shut } from '../modal/Modal.tsx';
 import './asking.css';
-
-/** Closes the window that a button is in. It is gone at once, and only a picture of it fades. */
-export function shut(within: Element): void {
-  const dialog = within.closest('dialog')!;
-  leaveOpen(dialog, 'asking');
-  dialog.close();
-}
 
 /**
  * A window that asks one thing before it is done: a short title, what it is about, and the
@@ -48,25 +40,24 @@ export function Asking({
   children?: ReactNode;
 }) {
   const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    dialog.current!.showModal();
-    const chosen = dialog.current!.querySelector<HTMLElement>(
+    const chosen = cancel.current!.form!.querySelector<HTMLElement>(
       'input[type="radio"]:checked',
     );
     (careful ? cancel.current : chosen)?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Only as it opens.
   }, []);
   return (
-    <dialog
-      ref={dialog}
-      {...(color ? tinted(color, 'asking') : { className: 'asking' })}
-      aria-labelledby={`${id}title`}
-      aria-describedby={said && `${id}said`}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) shut(event.currentTarget);
+    <Modal
+      name={title}
+      size="small"
+      className="asking"
+      color={color}
+      stays
+      aria-describedby={said && id}
+      onLeave={(dialog) => {
+        if (!busy) shut(dialog);
       }}
       onClose={onClose}
       onKeyDown={(event) => {
@@ -83,8 +74,8 @@ export function Asking({
           onAnswer?.(() => shut(form));
         }}
       >
-        <h2 id={`${id}title`}>{title}</h2>
-        {said && <p id={`${id}said`}>{said}</p>}
+        <h2>{title}</h2>
+        {said && <p id={id}>{said}</p>}
         {children}
         <footer>
           <button
@@ -98,7 +89,7 @@ export function Asking({
           {answers}
         </footer>
       </form>
-    </dialog>
+    </Modal>
   );
 }
 

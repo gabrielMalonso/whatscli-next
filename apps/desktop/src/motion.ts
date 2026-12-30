@@ -78,8 +78,8 @@ export function leave(
 }
 
 /** The same for a dialog, just before it closes: after that it is not drawn. */
-export function leaveOpen(dialog: HTMLDialogElement, className: string): void {
-  const picture = pictureOf(dialog, className);
+export function leaveOpen(dialog: HTMLDialogElement): void {
+  const picture = pictureOf(dialog, dialog.className);
   hold(picture, dialog);
   show(picture, scrolledIn(dialog));
 }

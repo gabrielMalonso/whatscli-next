@@ -24,6 +24,7 @@ import { usePreferences } from '../settings/context.ts';
 import { Trouble } from '../settings/controls.tsx';
 import { colorOf } from '../settings/preferences.ts';
 import { tinted } from '../tint.tsx';
+import { Modal } from '../modal/Modal.tsx';
 import { useChanging } from './changing.ts';
 import './managing.css';
 import './adding.css';
@@ -65,14 +66,13 @@ function Adding({
   onAdded: (account: string) => void;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const inside = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<PairingStep>({ step: 'waiting' });
   const [failure, setFailure] = useState<Failure | null>(null);
   const [byNumber, setByNumber] = useState(false);
   /** One more when the code that is on screen is no longer good. */
   const [over, setOver] = useState(0);
   const [turn, setTurn] = useState(0);
-  useEffect(() => dialog.current!.showModal(), []);
   useEffect(() => {
     let here = true;
     pair((next) => {
@@ -93,26 +93,27 @@ function Adding({
   };
   const linked = step.step === 'linked';
   const here = step.step === 'already-here';
+  // Without a picture of it that fades: no copy is made of the QR or of the code.
+  const end = () => inside.current?.closest('dialog')!.close();
   const close = useCallback(async () => {
     // At this very moment the phone can have confirmed: then the account waits for its name.
-    if (await stopPairing().catch(() => true)) dialog.current?.close();
+    if (await stopPairing().catch(() => true)) end();
   }, []);
   const show = (account: string) => {
     onAdded(account);
-    dialog.current!.close();
+    end();
   };
   return (
-    <dialog
-      ref={dialog}
+    <Modal
+      name="Adicionar conta"
       className="adding"
-      aria-label="Adicionar conta"
-      onCancel={(event) => {
-        event.preventDefault();
+      stays
+      onLeave={() => {
         if (!linked) void close();
       }}
       onClose={onClose}
     >
-      <div className="step">
+      <div ref={inside} className="step">
         {!linked && (failure || step.step !== 'linking') && (
           <IconButton
             className="leave only-icon"
@@ -155,7 +156,7 @@ function Adding({
           </button>
         )}
       </div>
-    </dialog>
+    </Modal>
   );
 }
 

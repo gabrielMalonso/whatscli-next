@@ -12,9 +12,9 @@ import type { Named } from '../account.tsx';
 import { isOn } from '../accounts.ts';
 import { dayLabel } from '../conversation/message.ts';
 import { IconButton } from '../list/IconButton.tsx';
-import { LargeWindow } from '../LargeWindow.tsx';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
+import { Modal } from '../modal/Modal.tsx';
 import { missing, rowsAtOnce } from './agents.ts';
 import type { Agents, Place } from './agents.ts';
 import { Card } from './Card.tsx';
@@ -259,7 +259,7 @@ export function Page({
   };
 
   return (
-    <LargeWindow label="Agentes" playing={playing} onClose={onClose}>
+    <Modal name="Agentes" size="large" onClose={onClose}>
       <div className="agents">
         <header>
           <h1>Agentes</h1>
@@ -354,7 +354,8 @@ export function Page({
           )}
         </div>
       </div>
-    </LargeWindow>
+      {playing}
+    </Modal>
   );
 }
 

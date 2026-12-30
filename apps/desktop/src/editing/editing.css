@@ -1,14 +1,8 @@
 /* The box and its button are those of the conversation: composer.css. */
 .editing {
-  width: min(var(--reading-width), 100% - 2 * var(--space-large));
   max-height: calc(100% - 2 * var(--space-large));
   /* Of a short message, the people to mention stand higher than the window. */
   overflow: visible;
-
-  > header button {
-    display: flex;
-    padding: var(--space);
-  }
 
   /* A long message scrolls, and the box stays. */
   .before {

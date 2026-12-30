@@ -1,4 +1,4 @@
-.large:has(> .agents) {
+.modal:has(> .agents) {
   --large-width: var(--agents-width);
 }
 
