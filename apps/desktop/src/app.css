@@ -473,7 +473,6 @@ textarea + scroll-bar > i {
   align-content: safe center;
   justify-content: center;
   grid-template-columns: min(100%, var(--welcome-width));
-  min-height: 0;
   padding: var(--space-page);
   overflow: hidden auto;
 

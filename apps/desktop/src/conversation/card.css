@@ -47,10 +47,6 @@
     padding: calc(var(--space) / 2) var(--space);
   }
 
-  .card > .card-words > * {
-    overflow-wrap: anywhere;
-  }
-
   /* Not the site, which is always whole: its end says whose it is. */
   .card > .card-words > :not(.size) {
     display: -webkit-box;
@@ -68,7 +64,6 @@
   .poll {
     display: grid;
     gap: calc(var(--space) / 2);
-    overflow-wrap: anywhere;
   }
 
   .poll ul {

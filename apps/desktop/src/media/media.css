@@ -4,7 +4,6 @@
   .bubble.video-in,
   .bubble.document-in,
   .bubble.sticker-in {
-    position: relative;
     width: min-content;
   }
 
@@ -296,7 +295,6 @@
     gap: var(--space);
     align-items: center;
     justify-content: flex-end;
-    padding-left: var(--buttons-width);
     color: var(--text-soft);
   }
 
@@ -359,7 +357,6 @@
     place-items: center;
     height: 100%;
     min-height: 0;
-    margin: 0;
   }
 
   .viewer figure > :is(img, .room) {
@@ -513,10 +510,6 @@
   .viewer.reading {
     grid-template-columns: minmax(0, 1fr);
     justify-items: center;
-  }
-
-  .viewer.reading header {
-    width: 100%;
   }
 
   .viewer.reading header .file {
