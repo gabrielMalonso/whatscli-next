@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -114,6 +115,8 @@ export function Page({
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const sight = useRef<IntersectionObserver>(null);
+  /** Where the page itself scrolled to, until the person scrolls. */
+  const own = useRef<number | null>(null);
   const change = (some: Partial<Place>) => {
     agents.keep(some);
     setPlace(agents.place);
@@ -170,8 +173,18 @@ export function Page({
   useEffect(() => agents.show(near));
   useEffect(() => () => agents.show(null), [agents]);
 
+  const keepPlace = useCallback(() => {
+    const isBack = restore(box.current!, list.current!, agents.place.anchor);
+    own.current = isBack ? box.current!.scrollTop : null;
+  }, [agents]);
   const look = () => {
-    const anchor = anchorIn(box.current!, list.current!);
+    // It also hears of the page's own scroll, and a row can have come above since: that is not
+    // where the person went, and `keepPlace` is about to put it right.
+    const isOwn = box.current!.scrollTop === own.current;
+    if (!isOwn) own.current = null;
+    const anchor = isOwn
+      ? agents.place.anchor
+      : anchorIn(box.current!, list.current!);
     agents.keep({ anchor });
     if (!anchor !== !onTop) change({ onTop: anchor && above });
     const row = drawn.find((one) => keyOf(one) === anchor?.key);
@@ -180,10 +193,9 @@ export function Page({
 
   // Back where the person was, or at the top of what they chose to see.
   useLayoutEffect(() => {
-    if (agents.place.anchor)
-      restore(box.current!, list.current!, agents.place.anchor);
+    if (agents.place.anchor) keepPlace();
     else box.current!.scrollTop = 0;
-  }, [agents, filter, hour]);
+  }, [agents, filter, hour, keepPlace]);
   useLayoutEffect(() => {
     const back = agents.place.opened?.key;
     const field =
@@ -197,9 +209,7 @@ export function Page({
   useEffect(() => {
     const element = box.current!;
     // Before it is drawn: nothing that comes, or grows, above moves what is being read.
-    const steady = new ResizeObserver(() =>
-      restore(element, list.current!, agents.place.anchor),
-    );
+    const steady = new ResizeObserver(keepPlace);
     steady.observe(list.current!);
     const observer = new IntersectionObserver(
       (entries) => {
@@ -231,7 +241,7 @@ export function Page({
       steady.disconnect();
       observer.disconnect();
     };
-  }, [agents]);
+  }, [agents, keepPlace]);
   useEffect(() => {
     for (const row of list.current!.children) sight.current!.observe(row);
   });

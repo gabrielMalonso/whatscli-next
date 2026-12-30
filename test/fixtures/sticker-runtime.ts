@@ -481,6 +481,8 @@ export function stickerRuntime(
           kind: 'stickers',
         })) as { data: Record<string, unknown> }[]
       ).map(({ data }) => data),
+    /** Something started now to wait for this long. */
+    waits: (ms: number) => [...later].some(({ at }) => at === state.now + ms),
     advance(ms: number) {
       state.now += ms;
       for (const entry of [...later])

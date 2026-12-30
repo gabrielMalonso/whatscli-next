@@ -887,10 +887,11 @@ test('--with-messages reads the messages of the chats up to its page, and no mor
 
     assert.deepEqual(list(5), expected.slice(0, 5));
     assert.equal(read, 5);
+    // With nothing written since, a page goes on from where the last one ended.
     assert.deepEqual(list(5, 10), expected.slice(10, 15));
-    assert.equal(read, 15);
+    assert.equal(read, 10);
     assert.deepEqual(list(5, 28), expected.slice(28));
-    assert.equal(read, 41);
+    assert.equal(read, 26);
     assert.deepEqual(list(5, 31), []);
     assert.deepEqual(
       list(100, 0, { archived: true, unread: false }),

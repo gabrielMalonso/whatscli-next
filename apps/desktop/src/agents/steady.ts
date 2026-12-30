@@ -24,18 +24,20 @@ export function anchorIn(box: HTMLElement, list: HTMLElement): Anchor | null {
     : null;
 }
 
-/** Puts that row back where it was, whatever came or grew above it. */
+/** Puts that row back where it was, whatever came or grew above it. Says whether it is there now. */
 export function restore(
   box: HTMLElement,
   list: HTMLElement,
   anchor: Anchor | null,
-): void {
-  if (!anchor) return;
+): boolean {
+  if (!anchor) return false;
   const row = list.querySelector(`[data-key="${CSS.escape(anchor.key)}"]`);
-  if (!row) return;
-  const off =
+  if (!row) return false;
+  const off = () =>
     row.getBoundingClientRect().top -
     box.getBoundingClientRect().top -
     anchor.top;
-  if (Math.abs(off) >= 1) box.scrollTop += off;
+  if (Math.abs(off()) >= 1) box.scrollTop += off();
+  // With another zoom WebKit rounds where it scrolls to, by up to 3 pixels.
+  return Math.abs(off()) < 4;
 }
