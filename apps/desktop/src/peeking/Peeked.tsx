@@ -10,6 +10,7 @@ import {
   mediaKind,
   onceNotice,
 } from '../conversation/message.ts';
+import { namesOf } from '../conversation/contacts.ts';
 import type { Message, Sender } from '../conversation/message.ts';
 import type { People } from '../conversation/people.ts';
 import { originals } from '../conversation/quoted.ts';
@@ -106,7 +107,7 @@ function Sound({ account, message }: { account: string; message: Message }) {
 
 /** What a message has besides its text. Nothing here answers a click or brings a file. */
 function Carried({ account, message }: { account: string; message: Message }) {
-  const { card, media, contentType, cards } = message;
+  const { card, media, contentType, contacts } = message;
   if (card) {
     const { kind } = card;
     return kind === 'poll' ? (
@@ -146,7 +147,7 @@ function Carried({ account, message }: { account: string; message: Message }) {
   return (
     <Line
       icon={icon}
-      words={oneLine(media?.fileName ?? cards.join(', ')) || label}
+      words={oneLine(media?.fileName ?? '') || namesOf(contacts) || label}
       sound={media?.sound ?? false}
     />
   );

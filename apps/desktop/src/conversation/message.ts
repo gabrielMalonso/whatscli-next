@@ -6,6 +6,8 @@ import { list, mentionsOf, number, text as string } from '../list/rows.ts';
 import { dayNumber, pinType, safeText } from '../list/text.ts';
 import { cardOf } from './card.ts';
 import type { Card } from './card.ts';
+import { contactsOf } from './contacts.ts';
+import type { SharedContact } from './contacts.ts';
 
 export type Fields = Record<string, unknown>;
 
@@ -94,8 +96,7 @@ export type Message = {
   /** The runtime has this edit but not the original message. */
   edit: boolean;
   quote: Quote | null;
-  /** Names in shared contact cards. They prove nobody's identity. */
-  cards: string[];
+  contacts: SharedContact[];
   card: Card | null;
   media: MediaInfo | null;
   /** To be seen once, on the phone. Its content may not have come, and then neither did its type. */
@@ -229,10 +230,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
       edited: !deletion && (row.edited === true || fields(row.editOf) !== null),
       edit: fields(row.editOf) !== null,
       quote: quoteOf(row.quote),
-      cards: list(fields(row.contacts)?.cards).flatMap(
-        (card) =>
-          string(fields(card)?.displayName) ?? string(fields(card)?.name) ?? [],
-      ),
+      contacts: contactsOf(row),
       card: deletion === null ? cardOf(row) : null,
       media: media && {
         mimetype: string(media.mimetype),
