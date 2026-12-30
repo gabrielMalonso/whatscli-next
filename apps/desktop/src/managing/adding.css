@@ -8,11 +8,6 @@
   padding: calc(var(--space-large) * 1.5) var(--space-large);
   text-align: center;
 
-  &::backdrop {
-    background: var(--veil);
-    animation: motion-show var(--time-menu) ease-out;
-  }
-
   /* Not the dialog itself, which WebKit then stretches to the whole window. */
   .step,
   form {

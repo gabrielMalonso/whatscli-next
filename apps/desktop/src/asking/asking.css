@@ -8,11 +8,6 @@
     menu-grow var(--time-menu) var(--ease),
     motion-show calc(var(--time-menu) * 0.7) ease-out;
 
-  &::backdrop {
-    background: var(--veil);
-    animation: motion-show var(--time-menu) ease-out;
-  }
-
   /* A picture of the closed one, with the shade that was behind it: see src/motion.ts. */
   &.leaving {
     position: fixed;

@@ -30,11 +30,6 @@
     flex-direction: column;
   }
 
-  &::backdrop {
-    background: var(--veil);
-    animation: motion-show var(--time-finder) ease-out;
-  }
-
   /* As in the list, but part of the window. */
   &:is([open], .leaving) .search {
     height: var(--writing);
