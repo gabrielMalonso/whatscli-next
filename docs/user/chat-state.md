@@ -32,7 +32,7 @@ Counts: any `fromMe: false` message in the chat, **except** own messages, protoc
 1. **`PRECONDITION_FAILED`**: nothing changed and `--key` stays unused. Inspect `details.reason` (`newer-incoming` or `unavailable-incoming`); `details.next` and `details.retry` spell out the commands:
    - `newer-incoming`: run `details.next` (`incoming --jid JID --after <id-you-named>`, or `none`) and read every listed message.
    - Repeat with `--after <last-listed-id>` while `truncated: true`.
-   - Wait if any message has `available: false`; otherwise decide again and run `details.retry` (the same command, key and JID) with `<last-listed-id>` replaced by the last ID the loop listed. Never copy `details.latestIncoming.id` blindly, as history sync can store an older message after a live reply.
+   - Wait if any message has `available: false`, except one with `viewOnce: true`; otherwise decide again and run `details.retry` (the same command, key and JID) with `<last-listed-id>` replaced by the last ID the loop listed. Never copy `details.latestIncoming.id` blindly, as history sync can store an older message after a live reply.
    - `unavailable-incoming`: no `details.next`; unless the message has `viewOnce: true`, wait for the content, then run `details.retry` (same guard). Once the content arrives the message moves to the newest storage position, and the retry reports it as `newer-incoming`.
 2. **Success with `feedback.latestIncomingChanged: true`**: a reply arrived during or after the mutation and was not covered by the patch. Run the same `incoming --after` loop from the guarded ID and decide whether to follow up (e.g. `unread` with a new key). Do not repeat the original command.
 
