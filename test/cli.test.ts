@@ -16,12 +16,9 @@ import { Store } from '../src/store.js';
 import type { WAMessage } from 'baileys';
 import { publicResponse, uncertain } from './fixtures/responses.js';
 import { contactCard } from '../src/contact-card.js';
-import { fakeDaemon, runCli, runProbe, temporary } from './helpers.js';
+import { cli, fakeDaemon, runCli, runProbe, temporary } from './helpers.js';
 
 const jid = '12025550101@s.whatsapp.net';
-
-const cli = async (directory: string, ...args: string[]) =>
-  (await runCli(directory, args)).result;
 
 test('CLI/socket and JSONL expose server response and pending queue membership in normal and observed-only queries', async (t) => {
   const directory = temporary();

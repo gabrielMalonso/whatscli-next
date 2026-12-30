@@ -151,6 +151,10 @@ export async function runCli(
   }
 }
 
+/** The JSON line of one CLI command, for tests that do not read the exit code. */
+export const cli = async (directory: string, ...args: string[]) =>
+  (await runCli(directory, args)).result;
+
 /** Run JSONL requests (objects or raw lines) through the offline probe. */
 export function runProbe(
   directory: string,
@@ -226,16 +230,16 @@ export async function fakeDaemon(
   return { requests, connections: () => connections };
 }
 
-/** Spawn an offline daemon whose runtime a test/fixtures hook replaces. */
+/** Spawn an offline daemon with the runtime of a test/fixtures file. */
 export function spawnDaemon(
   directory: string,
-  hooks: 'backup' | 'daemon' | 'error' | 'events',
+  runtime: 'backup' | 'delayed' | 'error' | 'events',
 ) {
   const child = spawn(
     process.execPath,
     [
       '--import',
-      `./dist/test/fixtures/${hooks}-hooks.js`,
+      `./dist/test/fixtures/runtime-hooks.js?runtime=${runtime}`,
       'dist/src/daemon.js',
       '--offline',
       '--data-dir',

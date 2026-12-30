@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { proto } from 'baileys';
-import { CommandError } from '../src/errors.js';
 import { Store } from '../src/store.js';
 import {
   envelopes,
@@ -18,6 +17,7 @@ import {
 } from './fixtures/message-range.js';
 import type { Entry, Range } from './fixtures/message-range.js';
 import { temporary } from './helpers.js';
+import { refusal } from './fixtures/send-runtime.js';
 
 // read/unread cite the range WhatsApp Web sends (constructMessageRange), and
 // archive one that encloses it, or WhatsApp Web discards the change. All chats,
@@ -178,10 +178,7 @@ test('a group incoming message without a recorded author is refused before any i
         jid: group,
         key: 'fictional-anonymous',
       }),
-      (error) =>
-        error instanceof CommandError &&
-        error.code === 'PRECONDITION_FAILED' &&
-        error.details?.reason === 'incomplete-message-key',
+      refusal('incomplete-message-key'),
     );
     assert.equal(f.sent.length, 0);
     assert.equal(
@@ -524,10 +521,7 @@ test('archive names a history-sync author too, and refuses an unusable one befor
     try {
       await assert.rejects(
         anonymous.mark('archive', true),
-        (error) =>
-          error instanceof CommandError &&
-          error.code === 'PRECONDITION_FAILED' &&
-          error.details?.reason === 'incomplete-message-key',
+        refusal('incomplete-message-key'),
       );
       assert.equal(anonymous.sent.length, 0);
       assert.equal(

@@ -117,7 +117,7 @@ export async function daemon(ids: string[], others: WAMessage[] = []) {
     process.execPath,
     [
       '--import',
-      './dist/test/fixtures/media-hooks.js',
+      './dist/test/fixtures/runtime-hooks.js?runtime=media',
       'dist/src/daemon.js',
       '--data-dir',
       directory,
@@ -208,6 +208,13 @@ export function client(directory: string, command: object) {
   return {
     socket,
     line,
+    /** The first line that is not about a phase. */
+    async answer() {
+      let said;
+      do said = await line();
+      while (said.phase);
+      return said;
+    },
     /** The other side closed, with nothing more to say. */
     ended: async () => !(await more()) && held.length === 0,
     async rest() {
