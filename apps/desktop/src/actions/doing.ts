@@ -558,13 +558,21 @@ export class Doing {
     reread: (key: string) => Promise<void>,
   ): Promise<void> {
     const { key, jid } = message;
-    if (this.changes.has(key)) return;
+    const change = this.changes.get(key);
+    // The same edit, pressed twice.
+    if (change === 'Editando…') return;
     const uncertain = this.unsaved(message)?.uncertain ?? false;
     const keep = (draft: Unsaved) =>
       this.drafts.set(key, { ...draft, over: message.text });
     if (!online) {
       keep({ text, uncertain });
       return this.fail('Não deu para editar: sem conexão com o WhatsApp.');
+    }
+    if (change) {
+      keep({ text, uncertain });
+      return this.fail(
+        'Não deu para editar: esta mensagem ainda está sendo mudada.',
+      );
     }
     this.setChange([key], 'Editando…');
     const unconfirmed = unsure('editar');
