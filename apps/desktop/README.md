@@ -101,6 +101,7 @@ Ctrl+K, or Cmd+K on a Mac, `/` or the magnifying glass of the list opens a windo
 - Empty, it shows the 8 chats with the newest activity, pinned or not, and then the actions.
 - It finds chats by name or number, without regard to accents, whatever the filter of the list, also the archived ones and those put off, and says so on them. From two characters on, it also finds messages through the runtime's [`search`](../../docs/user/history.md), where accents count. Choosing a message opens its chat at that message.
 - It looks in the accounts on screen: one, or all of them in Todas, where each result says its account. An account that does not answer and a search that failed are named.
+- The first search reads every chat row of the account, page by page. They stay in memory for the next one, which shows them at once. If something changed in the account since, it reads all of them again behind what shows, because a new name of an old chat is seen in no other way; until then, "Procurando…" stands where nothing was found, and no action goes by an old row. If nothing changed, it reads only the first page. An account that is turned off or removed leaves this memory; one without a connection shows what was there, and is named.
 - First it shows 8 chats and 20 messages. "Mais conversas" and "Mais mensagens", a row at their end, show 50 more, and from then on others come as they are scrolled. It is a row, and not the scroll alone, so that the actions below stay near.
 - While the message that was found is the one on screen, the window opens with the same search, at that message, to go on to the next one, until something else is typed there. Otherwise it opens empty.
 - "Ações em" has what the menu of the open chat has: archive, pin, mute, mark as read or unread, copy the number. "Ir para" leads to "Mensagens favoritas", to the page of the agents, to the settings and to the other accounts. It never sends or deletes a message.
@@ -110,7 +111,7 @@ Known limits, both from the order the runtime gives:
 
 - A message sent through the CLI does not count as activity, so its chat can stand lower than in WhatsApp Web, at the very end if it had no activity before.
 - An answer that WhatsApp refused still counts as one in "Esperando você": a row of the list does not say that it failed, only the mark on it.
-- Searching, opening the starred messages, choosing "Do agente", or scrolling to the end, reads every chat row, also the hidden ones, because such a chat can stand among them.
+- Searching or opening the starred messages after something changed, choosing "Do agente", or scrolling to the end, reads every chat row, also the hidden ones, because such a chat can stand among them.
 
 ## Develop
 

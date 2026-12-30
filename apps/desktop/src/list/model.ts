@@ -15,6 +15,7 @@ import { isOpen, opening, settled } from './opened.ts';
 import type { Opened } from './opened.ts';
 import { nothing } from './empty.ts';
 import type { Note } from './empty.ts';
+import { EveryChat } from './every.ts';
 import { Pages, reason } from './pages.ts';
 import { Pending } from './pending.ts';
 import type { Preview, Saying } from './previews.ts';
@@ -95,6 +96,12 @@ export class ListModel {
   private readonly unread: Pages;
   /** Every chat, only while searching or for the names of the starred messages. */
   private pool: Pages | null = null;
+  private readonly every: EveryChat;
+  /** This list, for `every`. */
+  private readonly viewer = {
+    wanted: () => this.viewers > 0,
+    changed: () => this.emit(),
+  };
   /** Every chat too, while one that the others do not have is looked for. */
   private sought: Pages | null = null;
   /** Keeps the open chat in "Não lidas". */
@@ -127,9 +134,11 @@ export class ListModel {
     clock: () => number = Date.now,
     away?: Away,
     pending = new Pending(),
+    every = new EveryChat(call, pending),
   ) {
     this.away = away;
     this.pending = pending;
+    this.every = every;
     this.pages = this.open(queries.all);
     this.pinned = this.open({ pinned: true });
     this.unread = this.open(queries.unread);
@@ -185,19 +194,20 @@ export class ListModel {
     // It can be another one by now.
     this.texts.textless = false;
     this.change();
+    // It can have been asked for before the list was on screen.
+    this.pool?.look(new Set(), Infinity);
     this.emit();
     return () => {
       if (--this.viewers) return;
-      // They hold every chat, so they do not outlive the screen.
+      // It can hold every chat, so it does not outlive the screen.
       this.sought = null;
       if (this.query || this.starred) this.search('');
     };
   };
 
-  /** The account changed. Hidden, it only remembers that. */
+  /** The account changed. Hidden, it only remembers that. `EveryChat` hears of it by itself. */
   change(): void {
     this.lines.change();
-    this.pool?.touch();
     // First, so that a chat with a new message does not stand in its day for a moment.
     this.unread.touch();
     this.pages.touch();
@@ -309,14 +319,14 @@ export class ListModel {
       this.emit,
     );
     this.stars = stars;
-    this.pool = this.open({});
-    this.pool.look(new Set(), Infinity);
+    this.pool = this.every.open(this.viewer);
     stars.touch();
     this.go(0);
   }
 
   private leave(): void {
     this.pool = null;
+    this.every.close(this.viewer);
     for (const pages of this.shown) pages.retry();
     this.go(this.scrollBefore);
   }
@@ -341,10 +351,7 @@ export class ListModel {
     this.searching = 'short';
     if (!wanted) return this.leave();
     if (!before) this.scrollBefore = this.scroll;
-    if (!this.pool) {
-      this.pool = this.open({});
-      this.pool.look(new Set(), Infinity);
-    }
+    this.pool ??= this.every.open(this.viewer);
     if (graphemes(wanted).length >= searchMinimum) {
       this.searching = 'waiting';
       this.timer = setTimeout(() => {
@@ -690,7 +697,7 @@ export class ListModel {
     const { opened } = this;
     const wanted = opened?.jids.includes(jid) ? opened.jids : [jid];
     return [
-      ...(this.pool?.rows ?? []),
+      ...(this.pool?.isReturning ? [] : (this.pool?.rows ?? [])),
       // Elsewhere they are not read again.
       ...(withPins(this.filter) ? this.pinned.rows : []),
       ...this.pages.rows,
