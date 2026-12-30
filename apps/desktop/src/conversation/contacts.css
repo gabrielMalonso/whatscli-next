@@ -1,4 +1,4 @@
-.bubble:has(> .contacts) {
+.entry > .bubble:has(> .contacts) {
   /* No more than a bubble can have, which leaves room for its menu. */
   width: min(var(--photo-size), 86% - var(--faces));
 }
