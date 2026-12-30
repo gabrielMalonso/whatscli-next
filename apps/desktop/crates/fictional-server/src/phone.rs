@@ -162,7 +162,7 @@ impl World {
         let Some(index) = self.chats.iter().position(|chat| chat.jid == jid) else {
             return;
         };
-        self.receive_in(index, None);
+        self.receive_in(index, None, None);
         self.journal.pop();
         let message = &mut self.chats[index].messages[0];
         for (field, value) in content.as_object().into_iter().flatten() {

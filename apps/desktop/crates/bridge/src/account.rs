@@ -22,7 +22,7 @@ use crate::media::{Media, MediaRequest, fetch};
 use crate::power::Power;
 use crate::private::socket_path;
 use crate::protocol::{
-    Answer, Fault, Include, ReadCommand, act, exchange, prepare, prepare_action,
+    Answer, Fault, Include, ReadCommand, act, exchange, prepare, prepare_action, within,
 };
 use crate::settings::{AccountSettings, Detail, Place, RemoteDirectory};
 use crate::tunnel::{Tunnel, remote_directory};
@@ -390,8 +390,8 @@ impl Account {
     }
 
     /// Tells a runtime too old for the app. It ignores options it does not know, and `include`
-    /// is the newest one used here (whatscli-next #56, after `expectAccount` and `tail`), so
-    /// a row without its fields proves it. With no chat stored, it cannot be told.
+    /// came after `expectAccount` and `tail` (whatscli-next #56), so a row without its fields
+    /// proves it. With no chat stored, it cannot be told.
     async fn check_version(&self, socket: &Path) -> Result<(), Fault> {
         let command = ReadCommand::Chats {
             limit: 1,
@@ -519,9 +519,7 @@ impl Account {
         };
         let limit = self.options.timeout + wait.unwrap_or_default();
         let answer = exchange(&link.socket, &command, Some(&self.settings.number));
-        let answer = timeout(limit, answer)
-            .await
-            .unwrap_or(Err(Fault::Timeout))?;
+        let answer = within(limit, answer).await?;
         if answer.pid != link.pid {
             return Err(Fault::Restarted);
         }
@@ -540,9 +538,7 @@ impl Account {
         command: &ReadCommand,
         expect: Option<&str>,
     ) -> Result<Answer, Fault> {
-        timeout(self.options.timeout, exchange(socket, command, expect))
-            .await
-            .unwrap_or(Err(Fault::Timeout))
+        within(self.options.timeout, exchange(socket, command, expect)).await
     }
 
     /// One read for the interface. The time limit includes the wait for a turn.
@@ -559,9 +555,7 @@ impl Account {
             self.doubt(&link, &fault);
             Err(fault)
         };
-        timeout(self.options.timeout, work)
-            .await
-            .unwrap_or(Err(Fault::Timeout))
+        within(self.options.timeout, work).await
     }
 
     /// One file for the interface, which decides how many come at once.
@@ -621,9 +615,8 @@ impl Account {
             let ready = prepare_action(&link.socket, command, &self.settings.number).await?;
             Ok((turn, link, ready))
         };
-        let (_turn, link, ready) = timeout(self.options.timeout, before)
+        let (_turn, link, ready) = within(self.options.timeout, before)
             .await
-            .unwrap_or(Err(Fault::Timeout))
             .map_err(Failed::unsent)?;
         let answer = timeout(self.options.action_timeout, act(ready))
             .await
@@ -645,9 +638,8 @@ impl Account {
                 .link()
                 .ok_or_else(|| Failed::unsent(Fault::NotConnected))?;
             let ready = prepare_action(&link.socket, command, &self.settings.number);
-            let ready = timeout(self.options.timeout, ready)
+            let ready = within(self.options.timeout, ready)
                 .await
-                .unwrap_or(Err(Fault::Timeout))
                 .map_err(Failed::unsent)?;
             let answer = timeout(self.options.upload_wait, act(ready))
                 .await
@@ -700,9 +692,8 @@ impl Account {
                     .ok_or_else(|| Failed::unsent(Fault::NotConnected))?;
                 let command = upload.command();
                 let ready = prepare(&link.socket, &command, Some(&self.settings.number));
-                let ready = timeout(self.options.timeout, ready)
+                let ready = within(self.options.timeout, ready)
                     .await
-                    .unwrap_or(Err(Fault::Timeout))
                     .map_err(Failed::unsent)?;
                 match upload.offer(ready, self.options.media_wait, &tell).await {
                     // Another client of the runtime is sending. It took nothing of this one.

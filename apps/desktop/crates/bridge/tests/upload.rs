@@ -6,9 +6,9 @@ mod support;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fictional_server::{Mood, Shared, World, listen, serve};
+use fictional_server::{Mood, Shared, listen};
 use serde_json::{Value, json};
-use support::{App, Directory, local, options, runtime};
+use support::{App, Directory, key, local, options, runtime, serve, until, with};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use whatscli_bridge::{Failed, Progress, Sent, Status};
 
@@ -16,20 +16,11 @@ const ONE: &str = "12025550100";
 const JID: &str = "12025550101@s.whatsapp.net";
 const PHOTO: &[u8] = b"\xff\xd8\xff\xe0 fictional photo";
 
-fn key(last: u32) -> String {
-    format!("whatscli-desktop-00000000-0000-4000-8000-{last:012}")
-}
-
 fn photo(last: u32) -> Value {
     json!({
         "key": key(last), "jid": JID, "kind": "image", "caption": "A mesa",
         "thumbnail": "/9j/", "width": 1600, "height": 1200,
     })
-}
-
-fn with(mut request: Value, field: &str, value: Value) -> Value {
-    request[field] = value;
-    request
 }
 
 async fn send(app: &App, request: Value, bytes: &[u8]) -> (Result<Value, Failed>, Vec<Progress>) {
@@ -45,10 +36,7 @@ async fn send(app: &App, request: Value, bytes: &[u8]) -> (Result<Value, Failed>
 
 async fn start(directory: &Directory) -> (App, Shared) {
     let path = directory.account("a");
-    let [world, _] = World::pair();
-    let world = Arc::new(Mutex::new(world));
-    let listener = listen(&path.join("control.sock")).unwrap();
-    tokio::spawn(serve(listener, world.clone()));
+    let world = serve(&path);
     let mut app = App::start(vec![local(ONE, &path)], options());
     app.until_status(ONE, Status::Connected).await;
     (app, world)
@@ -272,12 +260,7 @@ async fn an_old_runtime_and_a_change_of_mind_send_nothing() {
         .await;
     let failed = result.unwrap_err();
     assert_eq!((failed.fault.code(), failed.sent), ("CANCELLED", Sent::No));
-    for _ in 0..100 {
-        if ended.lock().unwrap().is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    until("the end of the file", || ended.lock().unwrap().is_some()).await;
     assert_eq!(*ended.lock().unwrap(), Some(false));
 }
 

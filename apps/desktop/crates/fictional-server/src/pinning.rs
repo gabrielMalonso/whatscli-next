@@ -130,11 +130,6 @@ impl World {
         let operation = json!({
             "kind": "pin-message", "jid": jid, "target": target, "value": value,
         });
-        let mut record = self.record(request, &operation, None);
-        if certain {
-            record["acceptance"] = json!("server-ack");
-            self.log("operation-sdk-returned", json!({ "key": request["key"] }));
-        }
-        self.reply_with(request, record)
+        self.finish(request, &operation, "acceptance", json!("server-ack"))
     }
 }

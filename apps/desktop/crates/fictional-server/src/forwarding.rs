@@ -40,13 +40,7 @@ impl World {
         let file = !taken["media"].is_null();
         match self.mood {
             Mood::Uncertain => {}
-            Mood::NotUploaded if file => {
-                record["attempt"] = json!("uncertain");
-                record["notSent"] = json!("upload-failed");
-                if let Some(kept) = self.requests.last_mut() {
-                    *kept = record.clone();
-                }
-            }
+            Mood::NotUploaded if file => self.not_uploaded(&mut record),
             _ => {
                 let source = &request["source"]["id"];
                 let bytes = self.sent.iter().find(|(known, _)| source == known);
@@ -63,11 +57,7 @@ impl World {
     /// What goes of the message, or why nothing does. The quote never goes.
     fn taken(&self, source: &Value) -> Result<Value, Value> {
         let row = self
-            .chats
-            .iter()
-            .filter(|chat| source["jid"] == chat.jid.as_str())
-            .flat_map(|chat| &chat.messages)
-            .find(|row| row["id"] == source["id"] && row["fromMe"] == source["fromMe"])
+            .wanted(&source["jid"], &source["id"], &source["fromMe"])
             .ok_or(Value::Null)?;
         if !row["deletion"]["source"].is_null() {
             return Err(Value::Null);

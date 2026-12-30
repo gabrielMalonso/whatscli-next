@@ -89,7 +89,7 @@ pub enum Pace {
 
 /// How large the window draws everything, in hundredths: one of the steps of `src/zoom.ts`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "u8", into = "u8")]
+#[serde(try_from = "u8")]
 pub struct Zoom(u8);
 
 impl Zoom {
@@ -111,15 +111,9 @@ impl TryFrom<u8> for Zoom {
     }
 }
 
-impl From<Zoom> for u8 {
-    fn from(zoom: Zoom) -> Self {
-        zoom.0
-    }
-}
-
 /// An hour of the day, from 0 to 23.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "u8", into = "u8")]
+#[serde(try_from = "u8")]
 pub struct Hour(u8);
 
 impl TryFrom<u8> for Hour {
@@ -131,12 +125,6 @@ impl TryFrom<u8> for Hour {
         } else {
             Err("not an hour")
         }
-    }
-}
-
-impl From<Hour> for u8 {
-    fn from(hour: Hour) -> Self {
-        hour.0
     }
 }
 
@@ -161,7 +149,7 @@ pub enum PhotoQuality {
 
 /// What the system calls a microphone, or nothing for the one that the system uses.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
+#[serde(try_from = "String")]
 pub struct Microphone(String);
 
 impl TryFrom<String> for Microphone {
@@ -176,15 +164,9 @@ impl TryFrom<String> for Microphone {
     }
 }
 
-impl From<Microphone> for String {
-    fn from(microphone: Microphone) -> Self {
-        microphone.0
-    }
-}
-
 /// The emoji used of late, the last one first. The page draws only those that it knows.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<String>", into = "Vec<String>")]
+#[serde(try_from = "Vec<String>")]
 pub struct Emoji(Vec<String>);
 
 impl TryFrom<Vec<String>> for Emoji {
@@ -199,12 +181,6 @@ impl TryFrom<Vec<String>> for Emoji {
     }
 }
 
-impl From<Emoji> for Vec<String> {
-    fn from(emoji: Emoji) -> Self {
-        emoji.0
-    }
-}
-
 /// Only its size: which ones there are is for the page to know.
 fn is_emoji(text: &str) -> bool {
     !text.is_empty() && text.len() <= 64 && !text.contains(char::is_control)
@@ -212,7 +188,7 @@ fn is_emoji(text: &str) -> bool {
 
 /// The reactions that the person chose, in their order: a row of the menu, each one once.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<String>", into = "Vec<String>")]
+#[serde(try_from = "Vec<String>")]
 pub struct Own(Vec<String>);
 
 impl Default for Own {
@@ -237,18 +213,9 @@ impl TryFrom<Vec<String>> for Own {
     }
 }
 
-impl From<Own> for Vec<String> {
-    fn from(own: Own) -> Self {
-        own.0
-    }
-}
-
 /// The skins chosen for an emoji: `1` to `5`, one for each person in it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    try_from = "BTreeMap<String, String>",
-    into = "BTreeMap<String, String>"
-)]
+#[serde(try_from = "BTreeMap<String, String>")]
 pub struct Tones(BTreeMap<String, String>);
 
 impl TryFrom<BTreeMap<String, String>> for Tones {
@@ -271,15 +238,9 @@ impl TryFrom<BTreeMap<String, String>> for Tones {
     }
 }
 
-impl From<Tones> for BTreeMap<String, String> {
-    fn from(tones: Tones) -> Self {
-        tones.0
-    }
-}
-
 /// The IDs of messages, which are random letters and digits, and when each was sent.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "BTreeMap<String, u64>", into = "BTreeMap<String, u64>")]
+#[serde(try_from = "BTreeMap<String, u64>")]
 pub struct Sends(BTreeMap<String, u64>);
 
 impl TryFrom<BTreeMap<String, u64>> for Sends {
@@ -297,12 +258,6 @@ impl TryFrom<BTreeMap<String, u64>> for Sends {
         } else {
             Err("not a few sends")
         }
-    }
-}
-
-impl From<Sends> for BTreeMap<String, u64> {
-    fn from(sends: Sends) -> Self {
-        sends.0
     }
 }
 

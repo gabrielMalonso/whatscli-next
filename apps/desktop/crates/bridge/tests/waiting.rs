@@ -2,28 +2,17 @@
 
 mod support;
 
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use fictional_server::{MAX_WAITS, Mood, World};
+use fictional_server::{MAX_WAITS, Mood, Shared, World};
 use serde_json::{Value, json};
-use support::{App, Directory, answer, line, local, options, remote, runtime, until};
+use support::{App, Directory, answer, line, local, options, remote, runtime, serve, until};
 use tokio::time::{sleep, timeout};
 use whatscli_bridge::{Change, Event, Options, Status};
 
 const ONE: &str = "12025550100";
-type Shared = Arc<Mutex<World>>;
-
-fn serve(directory: &Path) -> Shared {
-    let [world, _] = World::pair();
-    let world = Arc::new(Mutex::new(world));
-    let listener = fictional_server::listen(&directory.join("control.sock")).unwrap();
-    tokio::spawn(fictional_server::serve(listener, world.clone()));
-    world
-}
-
 fn with<T>(world: &Shared, act: impl FnOnce(&mut World) -> T) -> T {
     act(&mut world.lock().unwrap_or_else(PoisonError::into_inner))
 }

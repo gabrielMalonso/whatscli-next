@@ -723,25 +723,20 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn what_came_during_a_long_gap_is_counted_and_not_told() {
         use crate::Options;
+        use crate::private::TemporaryDirectory;
         use crate::settings::{AccountSettings, Place};
         use std::sync::atomic::AtomicBool;
 
-        let directory = std::env::temp_dir()
-            .canonicalize()
-            .unwrap()
-            .join(format!("wn-gap-{}", std::process::id()));
-        std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700)
-            .create(&directory)
-            .unwrap();
+        let directory = TemporaryDirectory::new().unwrap();
         let [world, _] = fictional_server::World::pair();
         let world = Arc::new(Mutex::new(world));
-        let listener = fictional_server::listen(&directory.join("control.sock")).unwrap();
+        let listener = fictional_server::listen(&directory.path().join("control.sock")).unwrap();
         tokio::spawn(fictional_server::serve(listener, world.clone()));
         let settings = AccountSettings {
             name: "A".to_owned(),
             number: ONE.to_owned(),
             account: None,
-            place: Place::Local(directory.clone()),
+            place: Place::Local(directory.path().to_owned()),
             notifications: Detail::Text,
             active: true,
             keep_running: false,
@@ -795,6 +790,5 @@ mod tests {
             until(&|| room.is_counted(ONE)).await;
         }
         assert_eq!(bodies(), ["heard"]);
-        std::fs::remove_dir_all(&directory).unwrap();
     }
 }

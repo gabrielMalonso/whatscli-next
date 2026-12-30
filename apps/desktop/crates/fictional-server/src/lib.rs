@@ -302,13 +302,10 @@ impl World {
         // Two photos that wait for an answer.
         media::photos(&mut world.chats[7].messages[..2]);
         world.log("connection", json!({ "connection": "open" }));
-        // Sent by an agent: an old message, and one that is the last of its chat.
-        for (person, index) in [(2, 1), (3, 4)] {
-            let jid = pn(base + person);
-            let id = message_id(&jid, index);
-            let key = format!("agente-ficticio-{base}-{person}");
-            world.log_send(&key, &jid, id);
-        }
+        // Sent by an agent: an old message, with a text.
+        let jid = pn(base + 2);
+        let key = format!("agente-ficticio-{base}-2");
+        world.log_send(&key, &jid, message_id(&jid, 1));
         world.log_agents();
         world
     }
@@ -692,13 +689,13 @@ impl World {
     /// A message arrives now, as a runtime stores and journals a live one. Returns its chat.
     pub fn receive(&mut self, text: Option<&str>) -> String {
         // The fourth person first: that chat is already unread; the next ones are not.
-        self.receive_in(3 + self.received % 9, text)
+        self.receive_in(3 + self.received % 9, None, text)
     }
 
     /// The same in the newest chat with `name` in its name or JID; an empty one fits all.
     pub fn receive_from(&mut self, name: &str, text: Option<&str>) -> Option<String> {
         let index = self.chat_named(name)?;
-        Some(self.receive_in(index, text))
+        Some(self.receive_in(index, None, text))
     }
 
     fn chat_named(&self, name: &str) -> Option<usize> {
@@ -724,28 +721,23 @@ impl World {
         Some(*index)
     }
 
-    fn receive_in(&mut self, index: usize, text: Option<&str>) -> String {
+    /// In a group it is of `author`, or of the first person.
+    fn receive_in(&mut self, index: usize, author: Option<String>, text: Option<&str>) -> String {
         self.received += 1;
         let id = format!("nova-{}", self.received);
         let text = text.unwrap_or("Mensagem nova, inventada agora mesmo.");
-        let person = pn(self.base + 1);
+        let person = author.unwrap_or_else(|| pn(self.base + 1));
         let chat = &mut self.chats[index];
         let author = chat.jid.ends_with("@g.us").then_some(person);
         let content = json!({ "text": text });
         let message = message(&chat.jid, &id, false, author, now(), content);
-        let key = json!({
-            "remoteJid": chat.jid, "id": message["id"], "fromMe": false,
-            "participant": message["participant"],
-        });
+        let id = message["id"].as_str().unwrap_or_default().to_owned();
         chat.messages.insert(0, message);
         chat.unread = Some(true);
         chat.by_hand = false;
         chat.through = None;
         let jid = chat.jid.clone();
-        self.log(
-            "messages.upsert",
-            json!({ "type": "notify", "keys": [key] }),
-        );
+        self.announce(&jid, &id, false, "notify");
         jid
     }
 

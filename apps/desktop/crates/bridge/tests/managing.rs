@@ -64,14 +64,7 @@ async fn the_app_turns_off_only_the_runtimes_that_it_turned_on() {
     until("start", || starts(&off) == 1 && starts(&kept) == 1).await;
     let own = runtime(&off, Arc::new(|request| answer(request, ONE, 1)));
     let on_and_on = runtime(&kept, Arc::new(|request| answer(request, "12025550199", 1)));
-    while app
-        .bridge
-        .states()
-        .iter()
-        .any(|state| state.status != Status::Connected)
-    {
-        app.until(|_| true).await;
-    }
+    app.until_all_connected().await;
     let outside: Vec<bool> = app
         .bridge
         .states()
@@ -281,15 +274,7 @@ async fn another_order_of_the_accounts_touches_no_runtime_and_stays_in_the_file(
     let two = runtime(&second, Arc::new(|request| answer(request, TWO, 2)));
     let accounts = vec![local(ONE, &first), local(TWO, &second)];
     let mut app = App::start(accounts.clone(), with_file(&root, &accounts));
-    app.until_status(ONE, Status::Connected).await;
-    while app
-        .bridge
-        .states()
-        .iter()
-        .any(|state| state.status != Status::Connected)
-    {
-        app.until(|_| true).await;
-    }
+    app.until_all_connected().await;
     let order = |app: &App| -> Vec<String> {
         let states = app.bridge.states();
         states.into_iter().map(|state| state.account).collect()

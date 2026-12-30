@@ -2,13 +2,12 @@
 
 mod support;
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fictional_server::{World, listen, serve};
 use serde_json::{Value, json};
-use support::{App, Directory, answer, line, local, options, runtime};
+use support::{App, Directory, answer, line, local, options, runtime, serve};
 use whatscli_bridge::{Media, Status};
 
 const ONE: &str = "12025550100";
@@ -32,9 +31,7 @@ fn request(message: &Value, show: &str) -> Value {
 async fn brings_each_kind_whole_and_tells_why_one_does_not_come() {
     let root = Directory::new();
     let directory = root.account("a");
-    let [world, _] = World::pair();
-    let listener = listen(&directory.join("control.sock")).unwrap();
-    tokio::spawn(serve(listener, Arc::new(Mutex::new(world))));
+    serve(&directory);
     let mut app = App::start(vec![local(ONE, &directory)], options());
     app.until_status(ONE, Status::Connected).await;
     let samples = "12025550123@s.whatsapp.net";

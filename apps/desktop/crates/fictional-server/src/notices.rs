@@ -47,15 +47,10 @@ impl World {
             "pin": { "value": value, "target": target },
         });
         let message = message(&chat.jid, &id, own, author, now(), content);
-        let key = json!({
-            "remoteJid": chat.jid, "id": message["id"], "fromMe": own,
-            "participant": message["participant"],
-        });
+        let id = message["id"].as_str().unwrap_or_default().to_owned();
         chat.messages.insert(0, message);
-        self.log(
-            "messages.upsert",
-            json!({ "type": "notify", "keys": [key] }),
-        );
+        let jid = chat.jid.clone();
+        self.announce(&jid, &id, own, "notify");
         true
     }
 }

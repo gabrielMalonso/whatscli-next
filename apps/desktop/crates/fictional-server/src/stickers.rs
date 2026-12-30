@@ -46,7 +46,7 @@ enum Sounds {
     Refused,
 }
 
-fn hash_of(bytes: &[u8]) -> String {
+pub(crate) fn hash_of(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .fold(String::new(), |mut hash, byte| {
@@ -309,11 +309,7 @@ impl World {
                 .ok_or("sticker-not-kept")
         } else {
             let (jid, target) = (&request["jid"], &request["target"]);
-            self.chats
-                .iter()
-                .filter(|chat| *jid == chat.jid.as_str())
-                .flat_map(|chat| &chat.messages)
-                .find(|row| row["id"] == target["id"] && row["fromMe"] == target["fromMe"])
+            self.wanted(jid, &target["id"], &target["fromMe"])
                 .and_then(|row| self.sticker_of(row))
                 .ok_or("not-a-sticker")
         };
@@ -405,13 +401,7 @@ impl World {
         let mut record = self.record(request, &operation, Some(&id));
         match self.mood {
             Mood::Uncertain => {}
-            Mood::NotUploaded => {
-                record["attempt"] = json!("uncertain");
-                record["notSent"] = json!("upload-failed");
-                if let Some(kept) = self.requests.last_mut() {
-                    *kept = record.clone();
-                }
-            }
+            Mood::NotUploaded => self.not_uploaded(&mut record),
             _ => {
                 let mut content = media::sticker();
                 content["media"]["bytes"] = json!(bytes.len());

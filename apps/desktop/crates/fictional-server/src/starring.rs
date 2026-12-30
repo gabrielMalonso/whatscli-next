@@ -15,17 +15,13 @@ impl World {
         let (jid, target) = (&request["jid"], &request["target"]);
         let certain = self.mood != Mood::Uncertain;
         let found = self
-            .chats
-            .iter_mut()
-            .filter(|chat| *jid == chat.jid.as_str())
-            .flat_map(|chat| &mut chat.messages)
-            .find(|row| {
-                row["id"] == target["id"]
-                    && row["fromMe"] == target["fromMe"]
+            .stored(jid.as_str().unwrap_or_default(), target)
+            .filter(|row| {
+                row["deletion"]["source"].is_null()
                     && (target["participant"].is_null()
                         || row["participant"] == target["participant"])
             });
-        let Some(row) = found.filter(|row| row["deletion"]["source"].is_null()) else {
+        let Some(row) = found else {
             return refuse("PRECONDITION_FAILED", Value::Null);
         };
         if row["contentType"].is_null() {
@@ -43,11 +39,7 @@ impl World {
             }
         }
         let operation = json!({ "kind": "star", "jid": jid, "value": request["value"] });
-        let mut record = self.record(request, &operation, None);
-        if certain {
-            record["appStateResponse"] = json!({ "status": "version-matched" });
-            self.log("operation-sdk-returned", json!({ "key": request["key"] }));
-        }
-        self.reply_with(request, record)
+        let evidence = json!({ "status": "version-matched" });
+        self.finish(request, &operation, "appStateResponse", evidence)
     }
 }

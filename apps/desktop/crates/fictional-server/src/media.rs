@@ -310,7 +310,7 @@ pub fn preview(message: &mut Value) {
         // Base64 of words, not of an image.
         message["media"]["thumbnail"] = json!("bmFkYQ==");
     } else if is(message, "audioMessage") && message["media"]["voice"] == true {
-        // Base64 of 64 levels from 0 to 63, which rise and fall.
+        // Base64 of 63 levels from 0 to 59, which rise and fall.
         let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let level = |at: usize| (f64::from(at as u32) * 0.35).sin().abs() * 60.0;
         let levels: Vec<u8> = (0..63).map(|at| level(at) as u8).collect();
@@ -365,15 +365,11 @@ impl World {
             .or_else(|| stickers::by_size(message))
     }
 
-    /// The message a download names.
-    fn wanted(&self, request: &Value) -> Option<&Value> {
-        self.chats
-            .iter()
-            .filter(|chat| request["jid"] == chat.jid)
-            .flat_map(|chat| &chat.messages)
-            .find(|message| {
-                message["id"] == request["messageId"] && message["fromMe"] == request["fromMe"]
-            })
+    /// The stored message that a request names.
+    pub(crate) fn wanted(&self, jid: &Value, id: &Value, own: &Value) -> Option<&Value> {
+        let chat = self.chats.iter().find(|chat| *jid == chat.jid)?;
+        let mut rows = chat.messages.iter();
+        rows.find(|row| row["id"] == *id && row["fromMe"] == *own)
     }
 
     /// The first line of a streamed answer, or the `code` and `details.reason` of a refusal.
@@ -382,7 +378,8 @@ impl World {
             return self.brought(hash, request);
         }
         let none = ("PRECONDITION_FAILED", "no-media");
-        let message = self.wanted(request).ok_or(none)?;
+        let named = self.wanted(&request["jid"], &request["messageId"], &request["fromMe"]);
+        let message = named.ok_or(none)?;
         if request["stream"] == "sound" {
             return self.sound_brought(self.sound_in(message), request);
         }
@@ -417,7 +414,7 @@ impl World {
                 trouble: None,
             });
         }
-        let message = self.wanted(&request)?;
+        let message = self.wanted(&request["jid"], &request["messageId"], &request["fromMe"])?;
         (request["command"] == "download").then_some(File {
             bytes: if sound {
                 self.sound_in(message)?

@@ -147,6 +147,15 @@ impl World {
         record
     }
 
+    /// The file of what was just recorded did not get to WhatsApp.
+    pub(crate) fn not_uploaded(&mut self, record: &mut Value) {
+        record["attempt"] = json!("uncertain");
+        record["notSent"] = json!("upload-failed");
+        if let Some(kept) = self.requests.last_mut() {
+            *kept = record.clone();
+        }
+    }
+
     pub(crate) fn reply_with(&self, request: &Value, data: Value) -> Option<Value> {
         if self.mood == Mood::Lost {
             return None;
@@ -155,6 +164,29 @@ impl World {
         let mut answer = self.answer(&status.to_string());
         answer["data"] = data;
         Some(answer)
+    }
+
+    /// The end of an action that is done at once, with the evidence of it.
+    pub(crate) fn finish(
+        &mut self,
+        request: &Value,
+        operation: &Value,
+        field: &str,
+        evidence: Value,
+    ) -> Option<Value> {
+        let mut record = self.record(request, operation, None);
+        if self.mood != Mood::Uncertain {
+            record[field] = evidence;
+            self.log("operation-sdk-returned", json!({ "key": request["key"] }));
+        }
+        self.reply_with(request, record)
+    }
+
+    /// The stored message that an action names.
+    pub(crate) fn stored(&mut self, jid: &str, target: &Value) -> Option<&mut Value> {
+        let chat = self.chats.iter_mut().find(|chat| chat.jid == jid)?;
+        let mut rows = chat.messages.iter_mut();
+        rows.find(|row| row["id"] == target["id"] && row["fromMe"] == target["fromMe"])
     }
 
     /// One reaction of the account to one stored message, which shows it once accepted.
@@ -170,13 +202,7 @@ impl World {
         }
         let target = &request["target"];
         let certain = self.mood != Mood::Uncertain;
-        let found = self
-            .chats
-            .iter_mut()
-            .filter(|chat| chat.jid == jid)
-            .flat_map(|chat| &mut chat.messages)
-            .find(|row| row["id"] == target["id"] && row["fromMe"] == target["fromMe"]);
-        let Some(row) = found else {
+        let Some(row) = self.stored(&jid, target) else {
             return refuse(request, "PRECONDITION_FAILED", &Value::Null);
         };
         if certain && let Some(reactions) = row["reactions"].as_array_mut() {
@@ -188,12 +214,7 @@ impl World {
             }
         }
         let operation = json!({ "kind": "react", "jid": jid });
-        let mut record = self.record(request, &operation, None);
-        if certain {
-            record["acceptance"] = json!("server-ack");
-            self.log("operation-sdk-returned", json!({ "key": request["key"] }));
-        }
-        self.reply_with(request, record)
+        self.finish(request, &operation, "acceptance", json!("server-ack"))
     }
 
     /// Deletes one stored message, for everyone or only for the account, which shows it once
@@ -209,18 +230,11 @@ impl World {
             return refuse(request, "PRECONDITION_FAILED", &json!("cross-domain-route"));
         }
         let certain = self.mood != Mood::Uncertain;
-        let found = self
-            .chats
-            .iter_mut()
-            .filter(|chat| *jid == chat.jid.as_str())
-            .flat_map(|chat| &mut chat.messages)
-            .find(|row| {
-                row["id"] == target["id"]
-                    && row["fromMe"] == target["fromMe"]
-                    && (target["participant"].is_null()
-                        || row["participant"] == target["participant"])
-            });
-        let Some(row) = found.filter(|row| row["deletion"]["source"].is_null()) else {
+        let found = self.stored(named, target).filter(|row| {
+            row["deletion"]["source"].is_null()
+                && (target["participant"].is_null() || row["participant"] == target["participant"])
+        });
+        let Some(row) = found else {
             return refuse(request, "PRECONDITION_FAILED", &Value::Null);
         };
         let age = now().saturating_sub(row["timestamp"].as_u64().unwrap_or(0));
@@ -251,16 +265,12 @@ impl World {
         }
         let kind = if everyone { "delete" } else { "delete-for-me" };
         let operation = json!({ "kind": kind, "jid": jid });
-        let mut record = self.record(request, &operation, None);
-        if certain {
-            if everyone {
-                record["acceptance"] = json!("server-ack");
-            } else {
-                record["appStateResponse"] = json!({ "status": "version-matched" });
-            }
-            self.log("operation-sdk-returned", json!({ "key": request["key"] }));
-        }
-        self.reply_with(request, record)
+        let (field, evidence) = if everyone {
+            ("acceptance", json!("server-ack"))
+        } else {
+            ("appStateResponse", json!({ "status": "version-matched" }))
+        };
+        self.finish(request, &operation, field, evidence)
     }
 
     /// Changes the text or the caption of an own message, which shows it once accepted.
@@ -280,12 +290,7 @@ impl World {
                 && record["attempt"] == "uncertain"
         });
         let certain = self.mood != Mood::Uncertain;
-        let found = self
-            .chats
-            .iter_mut()
-            .filter(|chat| *jid == chat.jid.as_str())
-            .flat_map(|chat| &mut chat.messages)
-            .find(|row| row["id"] == target["id"] && row["fromMe"] == target["fromMe"]);
+        let found = self.stored(named, target);
         let Some(row) = found.filter(|row| row["deletion"]["source"].is_null()) else {
             return refuse(request, "PRECONDITION_FAILED", &Value::Null);
         };
@@ -323,12 +328,7 @@ impl World {
         let operation = json!({
             "kind": "edit", "jid": jid, "target": target, "text": request["text"],
         });
-        let mut record = self.record(request, &operation, None);
-        if certain {
-            record["acceptance"] = json!("server-ack");
-            self.log("operation-sdk-returned", json!({ "key": request["key"] }));
-        }
-        self.reply_with(request, record)
+        self.finish(request, &operation, "acceptance", json!("server-ack"))
     }
 
     /// `archive` or `mark-read`, for both halves of a person, unless something arrived after

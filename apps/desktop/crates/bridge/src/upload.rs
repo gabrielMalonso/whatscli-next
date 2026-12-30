@@ -12,7 +12,7 @@ use tokio::net::UnixStream;
 use tokio::time::{Instant, timeout};
 
 use crate::action::{Failed, MAX_TEXT, Selector, Sent, valid_chat, valid_key};
-use crate::protocol::{Answer, Fault, Ready, Response, read_bytes, send};
+use crate::protocol::{Answer, Fault, Ready, Response, read_bytes, read_line, send, within};
 
 /// The runtime's own limits.
 const MAX_FILE: usize = 64 * 1024 * 1024;
@@ -286,7 +286,7 @@ impl Upload {
         tell: &impl Fn(Progress),
     ) -> Result<Offered, Failed> {
         let (id, mut stream) = send(ready).await.map_err(Failed::unsent)?;
-        let first = within(wait, response(&mut stream, &id)).await;
+        let first = within(wait, read_line(&mut stream, &id)).await;
         let first = first.map_err(Failed::unsent)?;
         if !first.ok {
             return Err(refused(&first));
@@ -311,7 +311,7 @@ impl Upload {
                 Err(_) => return Err(Failed::unsent(Fault::Timeout)),
                 // It hung up, perhaps after saying why.
                 Ok(Err(_)) => {
-                    return Err(match within(wait, response(&mut stream, &id)).await {
+                    return Err(match within(wait, read_line(&mut stream, &id)).await {
                         Ok(last) if !last.ok => Failed {
                             sent: Sent::No,
                             ..refused(&last)
@@ -375,17 +375,6 @@ pub(crate) fn settled(answer: Answer) -> Result<Answer, Failed> {
         Some(why) if why == "upload-failed" => Err(Failed::unsent(Fault::NotUploaded)),
         _ => Ok(answer),
     }
-}
-
-async fn within<T>(
-    limit: Duration,
-    work: impl Future<Output = Result<T, Fault>>,
-) -> Result<T, Fault> {
-    timeout(limit, work).await.unwrap_or(Err(Fault::Timeout))
-}
-
-async fn response(stream: &mut BufReader<UnixStream>, id: &str) -> Result<Response, Fault> {
-    Response::parse(&read_bytes(stream).await?, id)
 }
 
 fn refused(response: &Response) -> Failed {

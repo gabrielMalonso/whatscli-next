@@ -1,7 +1,7 @@
 //! What an account's journal recorded since it was last read.
 
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -25,10 +25,9 @@ pub struct Beat {
 
 impl Beat {
     pub fn now(sequence: u64) -> Self {
-        let since = SystemTime::now().duration_since(UNIX_EPOCH);
         Self {
             sequence,
-            at: since.map_or(0, |time| time.as_millis() as i64),
+            at: crate::kept::now(),
         }
     }
 

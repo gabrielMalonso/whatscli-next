@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use fictional_server::World;
 use serde_json::{Value, json};
-use support::{App, Directory, answer, line, local, options, runtime};
+use support::{App, Directory, answer, count, line, local, options, runtime};
 use whatscli_bridge::{Event, Next, Status};
 
 const ONE: &str = "12025550100";
@@ -28,15 +28,7 @@ async fn two_accounts_of_the_fictional_server_stay_apart() {
         tokio::spawn(fictional_server::serve(listener, world));
     }
     let mut app = App::start(accounts, options());
-    app.until(|_| true).await;
-    while app
-        .bridge
-        .states()
-        .iter()
-        .any(|state| state.status != Status::Connected)
-    {
-        app.until(|_| true).await;
-    }
+    app.until_all_connected().await;
     let messages =
         |jid: &str| json!({ "command": "messages", "jid": jid, "limit": 100, "offset": 0 });
     let first = app
@@ -299,9 +291,7 @@ async fn a_silent_account_blocks_neither_itself_nor_another() {
             assert_eq!(app.chats(TWO).await, Ok(json!([])));
         }
         // Counted while the first ones are still stuck: once they expire, their turns are free.
-        let seen = seen.lock().unwrap();
-        let reached = seen.iter().filter(|command| *command == "chats").count();
-        (started.elapsed(), reached)
+        (started.elapsed(), count(&seen, "chats"))
     };
     let (stuck, (quick, reached)) = tokio::join!(stuck, quick);
     assert_eq!(stuck.0, Err("TIMEOUT"));
@@ -310,8 +300,7 @@ async fn a_silent_account_blocks_neither_itself_nor_another() {
     // At most four at a time reached the runtime, and its journal was still read meanwhile.
     // One more from confirming the account.
     assert_eq!(reached, 4 + 1);
-    let seen = seen.lock().unwrap();
-    assert!(seen.iter().filter(|command| *command == "events").count() > 3);
+    assert!(count(&seen, "events") > 3);
     assert_eq!(app.bridge.states()[1].status, Status::Offline);
 }
 

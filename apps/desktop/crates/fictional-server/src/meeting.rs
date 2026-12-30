@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::sending::{Mood, refusal_line};
-use crate::{Chat, World, contact, message, now, pn};
+use crate::{Chat, World, contact, now, pn};
 
 impl World {
     /// The chat under an address, also under the number of someone who only has one by LID.
@@ -125,15 +125,7 @@ impl World {
         } else {
             pn(last)
         };
-        self.received += 1;
-        let id = format!("nova-{}", self.received);
-        let chat = &mut self.chats[index];
-        let content = json!({ "text": text });
-        let said = message(&chat.jid, &id, false, Some(author), now(), content);
-        chat.messages.insert(0, said);
-        chat.unread = Some(true);
-        let jid = chat.jid.clone();
-        self.announce(&jid, &id, false, "notify");
+        self.receive_in(index, Some(author), Some(text));
         true
     }
 }
