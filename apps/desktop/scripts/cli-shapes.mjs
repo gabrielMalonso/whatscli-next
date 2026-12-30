@@ -202,7 +202,6 @@ for (const [action, { data }] of samples)
         };
 // src/runtime.ts: linkPeer, beside the data of `chat` and `messages` of a person.
 const linkedPeers = [
-  undefined,
   { mapping: '', jid: null },
   {
     mapping: '',
@@ -273,8 +272,6 @@ for (const name of [...new Set(samples.map(([action]) => action))].sort()) {
       data: { ...data, contacts: [{ ...data.contacts[0], metadata: {} }] },
     });
   }
-  if (name === 'messages')
-    responses.push({ ...responses[0], joined: { jid: '', jids: [''] } });
   if (name === 'chat' || name === 'messages')
     for (const linkedPeer of linkedPeers)
       responses.push({ ...responses[0], linkedPeer });

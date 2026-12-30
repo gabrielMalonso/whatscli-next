@@ -54,7 +54,7 @@ export function chatItems(chat: ChatRow, doing: Doing): MenuItem[] {
   return items;
 }
 
-/** The items for one message of the open chat, given the account's own number. */
+/** The items for one message of the open chat. */
 export function messageItems(
   message: Message,
   chat: ChatRow | null,

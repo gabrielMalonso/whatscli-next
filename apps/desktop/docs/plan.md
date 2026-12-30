@@ -90,17 +90,6 @@ The last two look the same, because a line of words brings some space of its own
 - **Interface** (`src`, React and TypeScript): accounts, chat list and conversation. List rules, guards and wording follow the terminal interface.
 - **Fictional server** (`crates/fictional-server`): answers the same socket commands with invented accounts, for development, tests and screenshots.
 
-## Steps
-
-1. **Base**: project, checks, bridge, fictional server, connection state and unread count of each account.
-2. **Reading**: chat list, filters, conversation, search.
-3. **Acting**: first text, answers and drafts, then reactions, archive, read and unread, with the same guards and wording as the terminal interface.
-4. **Media**: photos in the conversation, audio playing in place, documents and videos opened on a click. Then [sending files](conversation.md#photos-videos-audio-and-documents).
-5. **Audio transcription** on a click.
-6. **[Notifications](notifications.md)**, on macOS, and [the settings](settings.md): the color of the app, the rows of the list, and what notifies.
-
-Memory with two accounts open is measured at each step.
-
 ## Operating systems
 
 macOS and Linux are built and tested in CI. Windows is not supported. It would need:

@@ -12,7 +12,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, normalize, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 /**
@@ -361,12 +360,7 @@ function lines(lowerLimits: boolean): string[] {
       .map((path) => [path, read(path).split('\n').length - 1]),
   );
   const listed = compare(
-    Object.fromEntries(
-      Object.entries(measured).filter(
-        ([path, value]) =>
-          path in current.lines || value > current.newFileLines,
-      ),
-    ),
+    measured,
     current.lines,
     'lines',
     current.newFileLines,
@@ -480,4 +474,4 @@ function main(): void {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();
+if (import.meta.main) main();
