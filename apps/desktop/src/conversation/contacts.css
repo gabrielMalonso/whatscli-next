@@ -30,6 +30,7 @@
 
   li > div {
     display: grid;
+    flex: 1;
     justify-items: start;
     min-width: 0;
   }
@@ -39,10 +40,62 @@
     font-size: var(--font-size-small);
   }
 
-  .phone,
-  .others {
+  .number {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space);
+    align-items: baseline;
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .problem {
+    flex-basis: 100%;
+    color: var(--text);
+    font-size: var(--font-size-small);
+  }
+
+  > .problem {
+    padding: 0 var(--space) var(--space);
+    text-align: center;
+  }
+
+  :is(.phone, .person, .face, .talk, .others) {
     border-width: 0;
     background: none;
+  }
+
+  :is(.person, .face, .talk:not(.others)) {
+    padding: 0;
+    border-radius: 0;
+  }
+
+  .face {
+    border-radius: var(--radius-full);
+  }
+
+  .person {
+    font-weight: var(--font-weight-strong);
+    text-align: start;
+    overflow-wrap: anywhere;
+
+    &:is(:hover, [aria-expanded='true']) {
+      text-decoration: underline;
+    }
+  }
+
+  .talk {
+    color: var(--main-text);
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-strong);
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    &[aria-busy='true'] {
+      opacity: 0.5;
+    }
   }
 
   .phone {
@@ -71,10 +124,12 @@
     border-top-width: var(--separator);
     border-radius: 0;
     color: var(--main-text);
+    font-size: var(--font-size);
     font-weight: var(--font-weight-strong);
 
     &:hover {
       background: var(--hover);
+      text-decoration: none;
     }
   }
 }

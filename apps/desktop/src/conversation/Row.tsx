@@ -176,7 +176,7 @@ function Once({ message }: { message: Message }) {
   );
 }
 
-function Body({ message, account }: { message: Message; account: string }) {
+function Body({ message }: { message: Message }) {
   if (message.deletion)
     return (
       <span className="aside selectable">
@@ -197,7 +197,7 @@ function Body({ message, account }: { message: Message; account: string }) {
       {message.card ? (
         <MessageCard card={message.card} mentions={message.mentions} />
       ) : message.contacts.length > 0 ? (
-        <Contacts contacts={message.contacts} account={account} />
+        <Contacts contacts={message.contacts} />
       ) : (
         <Attachment message={message} />
       )}
@@ -378,7 +378,7 @@ export const Row = memo(function Row(props: RowProps) {
               onOpen={() => props.onQuote(message.quote!)}
             />
           )}
-          <Body message={message} account={props.account} />
+          <Body message={message} />
           <span className="meta">
             {message.edited && <span>Editada</span>}
             {sender === 'agent' && (

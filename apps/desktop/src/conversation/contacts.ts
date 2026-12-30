@@ -28,15 +28,15 @@ export const contactsOf = (row: Record<string, unknown>): SharedContact[] =>
   });
 
 /**
- * The address of a number written with its country, to look for a picture that this account
- * already may see. Nothing is ever sent to it: that takes a number that WhatsApp confirmed.
+ * The address of a number written with its country, or null. It names whom the card says, to look
+ * for what this account knows of them. Something goes there only after WhatsApp confirms it.
  */
-export function pictured(phone: string | undefined): string {
-  const digits = (phone ?? '').replace(/\D/g, '');
+export function pnOf(phone: string): string | null {
+  const digits = phone.replace(/\D/g, '');
   // After a ";" comes an extension, which is no part of the number.
-  return /^\+[^;]+$/.test(phone ?? '') && /^[1-9]\d{7,14}$/.test(digits)
+  return /^\+[^;]+$/.test(phone) && /^[1-9]\d{7,14}$/.test(digits)
     ? `${digits}@s.whatsapp.net`
-    : '';
+    : null;
 }
 
 /** Who they are, in one line, or nothing when there is nobody. */

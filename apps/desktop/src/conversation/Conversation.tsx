@@ -34,6 +34,7 @@ import type { History, Place } from './history.ts';
 import { silent, trimmed } from './mentions.ts';
 import { pinKey } from './message.ts';
 import type { Item, Message } from './message.ts';
+import { SharingContext } from './Contacts.tsx';
 import { peopleOf } from './people.ts';
 import { originals } from './quoted.ts';
 import { useReading } from './reading.ts';
@@ -195,12 +196,19 @@ function Open({
   });
   const { acting, chosen, picks, edited } = acts;
   /** Whose card is open, and where. */
-  const [author, setAuthor] = useState<{ jid: string; at: MenuPlace } | null>(
-    null,
-  );
+  const [author, setAuthor] = useState<{
+    jid: string;
+    at: MenuPlace;
+    called?: string | null;
+  } | null>(null);
   const onAuthor = useCallback(
-    (jid: string, at: MenuPlace) => setAuthor({ jid, at }),
+    (jid: string, at: MenuPlace, called: string | null = null) =>
+      setAuthor({ jid, at, called }),
     [],
+  );
+  const sharing = useMemo(
+    () => ({ account, onChat, onPerson: onAuthor }),
+    [account, onChat, onAuthor],
   );
   const closeAuthor = useCallback(() => setAuthor(null), []);
   const { changing, pinned } = acting;
@@ -492,49 +500,51 @@ function Open({
             onKey={onKey}
           >
             <ShippingContext value={shipping}>
-              <Scroller
-                ref={scroller}
-                items={items}
-                target={view.target}
-                hasOlder={view.hasOlder}
-                top={
-                  <p className="top">
-                    {view.hasOlder
-                      ? connected &&
-                        !view.problem &&
-                        'Carregando mensagens mais antigas…'
-                      : items.length
-                        ? 'Não há mensagens mais antigas guardadas.'
-                        : view.chat &&
-                          'Nenhuma mensagem guardada nesta conversa.'}
-                  </p>
-                }
-                row={row}
-                onOlder={history.older}
-                place={history.place}
-                onPlace={onPlace}
-                onRows={onRows}
-              />
-              {!view.chat && !items.length && (
-                <p className="top new">Diga oi</p>
-              )}
-              {edited && (
-                <Editing
-                  message={edited}
-                  bubble={row({
-                    key: edited.key,
-                    day: null,
-                    joined: true,
-                    message: edited,
-                  })}
-                  chat={chat}
-                  online={online}
-                  doing={doing}
-                  name={people.mentioned}
-                  reread={history.refresh}
-                  onClose={acts.endEditing}
+              <SharingContext value={sharing}>
+                <Scroller
+                  ref={scroller}
+                  items={items}
+                  target={view.target}
+                  hasOlder={view.hasOlder}
+                  top={
+                    <p className="top">
+                      {view.hasOlder
+                        ? connected &&
+                          !view.problem &&
+                          'Carregando mensagens mais antigas…'
+                        : items.length
+                          ? 'Não há mensagens mais antigas guardadas.'
+                          : view.chat &&
+                            'Nenhuma mensagem guardada nesta conversa.'}
+                    </p>
+                  }
+                  row={row}
+                  onOlder={history.older}
+                  place={history.place}
+                  onPlace={onPlace}
+                  onRows={onRows}
                 />
-              )}
+                {!view.chat && !items.length && (
+                  <p className="top new">Diga oi</p>
+                )}
+                {edited && (
+                  <Editing
+                    message={edited}
+                    bubble={row({
+                      key: edited.key,
+                      day: null,
+                      joined: true,
+                      message: edited,
+                    })}
+                    chat={chat}
+                    online={online}
+                    doing={doing}
+                    name={people.mentioned}
+                    reread={history.refresh}
+                    onClose={acts.endEditing}
+                  />
+                )}
+              </SharingContext>
             </ShippingContext>
           </MediaScene>
         ) : (

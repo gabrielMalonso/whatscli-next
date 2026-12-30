@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contactsOf, pictured } from './contacts.ts';
+import { contactsOf, pnOf } from './contacts.ts';
 
 const read = (...cards: unknown[]) => contactsOf({ contacts: { cards } });
 
@@ -35,14 +35,13 @@ test('a contact can lack the name or the numbers, but not both', () => {
   assert.deepEqual(contactsOf({ contacts: null }), []);
 });
 
-test('only a number with its country looks for a picture', () => {
-  assert.equal(pictured('+1 202 555-0199'), '12025550199@s.whatsapp.net');
+test('only a number with its country has an address', () => {
+  assert.equal(pnOf('+1 202 555-0199'), '12025550199@s.whatsapp.net');
   for (const phone of [
-    undefined,
     '3000-0107',
     '12025550199',
     '+12025550199;ext=5',
     '+1 202',
   ])
-    assert.equal(pictured(phone), '');
+    assert.equal(pnOf(phone), null);
 });

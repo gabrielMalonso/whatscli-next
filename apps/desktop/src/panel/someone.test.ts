@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Call, ReadCommand } from '../bridge.ts';
-import { chatWith, newChat, numberOf } from './someone.ts';
+import { calledBy, chatWith, newChat, numberOf, reach } from './someone.ts';
 import type { Someone } from './someone.ts';
 
 const lid = '900000000000001@lid';
@@ -115,4 +115,49 @@ test('a new chat goes only to the number that WhatsApp confirms, asked once', as
   const other = '12025550199@s.whatsapp.net';
   const confirmed = { status: 'confirmed', jid: other };
   assert.equal(await resolve(confirmed, { [other]: [message] }), other);
+});
+
+test('who is reached has a chat, or a number that is asked about only for a click still wanted', async () => {
+  const number = '+12025550101';
+  const go = async (
+    messages: Record<string, object[]>,
+    { connected = true, wanted = true, known = null as string | null } = {},
+  ) => {
+    const resolved = { status: 'confirmed', jid: pn };
+    const { call, asked } = runtime(messages, { resolved });
+    const whom = { known, addresses: [pn], number };
+    const jid = await reach(call, account, whom, {
+      connected,
+      wanted: () => wanted,
+    }).catch((error: unknown) => (error as { code: string }).code);
+    return [jid, asked.some(({ command }) => command === 'resolve')];
+  };
+  assert.deepEqual(await go({}), [pn, true]);
+  // One that is there opens without a question, and without a connection.
+  assert.deepEqual(await go({ [pn]: [message] }, { connected: false }), [
+    pn,
+    false,
+  ]);
+  assert.deepEqual(await go({}, { known: lid }), [lid, false]);
+  assert.deepEqual(await go({}, { connected: false }), [
+    'PRECONDITION_FAILED',
+    false,
+  ]);
+  assert.deepEqual(await go({}, { wanted: false }), [null, false]);
+});
+
+test('the name in a shared contact shows only for who has none here', () => {
+  const someone: Someone = {
+    jid: pn,
+    name: null,
+    title: '+1 202 555-0101',
+    phone: '+1 202 555-0101',
+    conflict: false,
+    addresses: [pn],
+    self: false,
+  };
+  assert.equal(calledBy(someone, 'Robô').title, 'Robô');
+  assert.equal(calledBy(someone, null), someone);
+  const saved = { ...someone, name: 'Dragão', title: 'Dragão' };
+  assert.equal(calledBy(saved, 'Robô'), saved);
 });

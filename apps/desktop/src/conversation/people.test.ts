@@ -320,6 +320,7 @@ test('the names of the newest messages of a group are read first, two at a time,
       written(2, {
         mentions: [person(7)],
         quote: { participant: person(6), mentions: [person(8)] },
+        contacts: [{ name: null, phones: ['+1 202 555 0101', '555-0195'] }],
       }),
       written(9, { fromMe: true }),
       { pin: { participant: person(3), fromMe: false } } as unknown as Item,
@@ -334,5 +335,23 @@ test('the names of the newest messages of a group are read first, two at a time,
     answers.shift()!();
     await settle();
   }
-  assert.deepEqual(asked, [4, 5, 3, 2, 6, 7, 8, 1].map(person));
+  assert.deepEqual(asked, [
+    ...[4, 5, 3, 2, 6, 7, 8].map(person),
+    pn,
+    person(1),
+  ]);
+});
+
+test('the name that the account saved is told from the one a person chose', async () => {
+  const { people, state } = setup();
+  const other = '12025550102@s.whatsapp.net';
+  state.contacts.set(pn, contact({ name: 'Pipa', notify: 'pi' }));
+  state.contacts.set(other, contact({ notify: 'bia' }, { jid: other }));
+  assert.equal(people.saved(pn), null);
+  people.want([pn, other]);
+  await settle();
+  assert.deepEqual(
+    [pn, other].map((jid) => people.saved(jid)),
+    ['Pipa', null],
+  );
 });

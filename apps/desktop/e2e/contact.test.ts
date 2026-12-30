@@ -5,6 +5,7 @@ import {
   inConversation,
   delivered,
   wordsOf,
+  goTo,
   openChat,
   seesLast,
 } from './support/conversation.ts';
@@ -276,4 +277,63 @@ scenario(
     assert.equal(account.actions.length, 4);
   },
   { actions: ['resolve'] },
+);
+
+scenario(
+  'a shared contact begins a chat only with the number that is clicked, once confirmed',
+  async (world) => {
+    const [account] = world.accounts;
+    const page = await world.open();
+    const showcase = 'Mostruário de Mensagens';
+    const toCards = async () => {
+      await goTo(page, showcase, 'Resposta ao convite');
+      // The search does not find them.
+      await page.run(() => {
+        const cards = [...document.querySelectorAll('.contacts')];
+        cards.at(-1)!.scrollIntoView({ block: 'center' });
+      });
+    };
+    await toCards();
+    await page.click('button', 'Ver mais 2');
+    await page.see('Portaria do Castelo');
+    // Without its country, a number begins nothing.
+    assert.deepEqual(await page.all('button', 'Conversar: 555-0195'), []);
+    await page.click('button', 'Ver menos');
+    await page.gone('button', 'Conversar: +1 202 555 0196');
+    await page.click('button', 'Ver mais 2');
+
+    // Who it is, by the name in the card. Nobody was asked for until here.
+    await page.click('button', 'Capitã Pipoca');
+    const card = await page.find('dialog', 'Capitã Pipoca');
+    await page.see('+1 202 555-0196', card);
+    await page.press('Escape');
+    await closed(page);
+    assert.deepEqual(account.actions, []);
+
+    await account.order('refuse');
+    await page.click('button', 'Conversar: +1 202 555 0196');
+    await page.see('O WhatsApp não confirmou este número.');
+    await inConversation(page, showcase);
+    await account.order('normal');
+    await page.click('button', 'Conversar: +1 202 555 0196');
+    await page.see('Diga oi');
+    await page.type('Oi, capitã');
+    await page.press('Enter');
+    await delivered(page, 'Oi, capitã');
+    assert.deepEqual(
+      account.actions.map(({ command, phone, jid }) => [command, phone ?? jid]),
+      [
+        ['resolve', '+12025550196'],
+        ['resolve', '+12025550196'],
+        ['send', '12025550196@s.whatsapp.net'],
+      ],
+    );
+    // Now there is one, which opens without a question.
+    await toCards();
+    await page.click('button', 'Ver mais 2');
+    await page.click('button', 'Conversar: +1 202 555 0196');
+    await seesLast(page, 'Oi, capitã');
+    assert.equal(account.actions.length, 3);
+  },
+  { actions: ['resolve', 'send'] },
 );

@@ -35,6 +35,12 @@ export const someoneOf = (people: People, jid: string): Someone => ({
   self: people.isSelf(jid),
 });
 
+/** The same person, by the name that somebody gave them when this account has none. */
+export const calledBy = (someone: Someone, called: string | null): Someone =>
+  called === null || someone.name !== null
+    ? someone
+    : { ...someone, name: called, title: called };
+
 /** The number that a new chat can go to, as the runtime takes it, or null. */
 export function numberOf({ phone, conflict, self }: Someone): string | null {
   const number = `+${(phone ?? '').replace(/\D/g, '')}`;
@@ -98,4 +104,29 @@ export async function newChat(
   if (answer?.status !== 'confirmed' || !jid || !isPn(jid)) return null;
   // WhatsApp can write the number in another way, under which there is a chat.
   return (await chatWith(call, account, [jid])) ?? jid;
+}
+
+/** Whom to reach: where a chat with them can be, and the number for a new one. */
+export type Reached = {
+  /** The chat, when it was already found. */
+  known?: string | null;
+  addresses: readonly string[];
+  number: string | null;
+};
+
+/**
+ * The chat with someone: the one that is there, also without a connection, or a new one. Null
+ * when WhatsApp does not confirm the number. The only place where it is asked about one: once,
+ * for a click, and not when that click is no longer `wanted`.
+ */
+export async function reach(
+  call: Call,
+  account: string,
+  { known, addresses, number }: Reached,
+  { connected, wanted }: { connected: boolean; wanted: () => boolean },
+): Promise<string | null> {
+  const there = known ?? (await chatWith(call, account, addresses));
+  if (there || !number || !wanted()) return there;
+  if (!connected) throw { code: 'PRECONDITION_FAILED' };
+  return newChat(call, account, number);
 }
