@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -551,6 +553,43 @@ test('media delete-all while a favorite is being written is no trouble with the 
   const answer = await runtime.until(({ items }) => items?.length === 1);
   assert.deepEqual(names(answer.items), [hashOf(sticker('next'))]);
   assert.equal(answer.unavailable, 2);
+});
+
+test('a favorite whose kept file cannot be read waits, and does not hold the others', async (t) => {
+  const other = sticker('other');
+  const files: Record<string, Buffer | number> = { animated, message: still() };
+  const server = collection();
+  await server.add(favorite(animated, 'animated'));
+  const runtime = running(t, { server, files, messages: [hello] });
+  await runtime.until(({ items }) => items?.length === 1);
+  runtime.events.emit('messages.upsert', {
+    type: 'notify',
+    messages: [stickerMessage('message', still(), 1)],
+  });
+  while (!(await runtime.recent()).items[0]?.kept) await delay(5);
+
+  // The disk refuses to open it, which is not the same as a file that is missing.
+  const name = hashOf(still());
+  const kept = join(runtime.directory, 'media', name.slice(0, 2), name);
+  rmSync(kept);
+  symlinkSync(join(runtime.directory, 'nowhere'), kept);
+  files.message = 404;
+  runtime.notify(
+    4,
+    favorite(still(), 'gone'),
+    favorite(other, 'other', { directPath: null, mediaKey: null }),
+  );
+  await runtime.until(() => runtime.phoned.length > 0);
+  assert.deepEqual(runtime.phoned, [[hashOf(other)]]);
+  await delay(20);
+  const { length } = await runtime.journal();
+  await delay(50);
+  assert.equal((await runtime.journal()).length, length);
+
+  // The disk answers again.
+  rmSync(kept);
+  writeFileSync(kept, still());
+  await runtime.until(({ items }) => items?.length === 2);
 });
 
 test('a favorite whose link no longer works is brought by the link of a message, without the phone', async (t) => {

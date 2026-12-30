@@ -590,6 +590,10 @@ export class FavoriteStickers {
     this.store.transaction(() => {
       this.links.gaveUp(sha256, spent);
       this.set(sha256, 'unavailable');
+      // One whose kept file cannot be read is still wanted: not again at once.
+      this.store.db
+        .prepare('UPDATE favorite_stickers SET next_at=? WHERE sha256=?')
+        .run(this.io.now() + HOUR, sha256);
     });
   }
 
