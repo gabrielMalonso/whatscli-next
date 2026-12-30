@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
+import { accountState } from './account.fixture.ts';
 import { Accounts } from './accounts.ts';
-import type { AccountState } from './bridge.ts';
 import { Everyone } from './conversation/people.ts';
 import { Lists } from './list/lists.ts';
 import { Choices, everyAccount, watcher } from './notifications.ts';
@@ -18,19 +18,9 @@ function setup() {
     type: 'accounts',
     muted: [],
     snoozed: [],
-    accounts: [one, two].map((account): AccountState => ({
-      account,
-      name: account,
-      host: null,
-      status: 'offline',
-      online: null,
-      reason: null,
-      command: null,
-      next: null,
-      keepRunning: false,
-      outside: false,
-      addedHere: false,
-    })),
+    accounts: [one, two].map((account) =>
+      accountState(account, { status: 'offline', online: null }),
+    ),
   });
   return { accounts, lists, choices: new Choices(accounts, lists) };
 }

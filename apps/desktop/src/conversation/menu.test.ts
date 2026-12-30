@@ -22,6 +22,19 @@ const [plain, starred, waiting] = readMessages(
   jid,
 ) as [never, never, never];
 
+const nothing = () => {};
+/** What the menu calls, for a test that chooses none of it. */
+const idle = {
+  copied: null,
+  onInfo: nothing,
+  onReact: nothing,
+  onReply: nothing,
+  onForward: nothing,
+  onPin: nothing,
+  onEdit: nothing,
+  onDelete: nothing,
+};
+
 function setup() {
   const asked: ActionCommand[] = [];
   const account = '12025550100';
@@ -46,18 +59,8 @@ function setup() {
 
 test('the star of the menu does the reverse of what the message has', () => {
   const { acting } = setup();
-  const nothing = () => {};
   const labels = (message: never) =>
-    menuOf(message, acting, {
-      copied: 'Oi',
-      onInfo: nothing,
-      onReact: nothing,
-      onReply: nothing,
-      onForward: nothing,
-      onPin: nothing,
-      onEdit: nothing,
-      onDelete: nothing,
-    })
+    menuOf(message, acting, { ...idle, copied: 'Oi' })
       .map(({ label }) => label)
       .slice(8);
   const [answer, copy, forward] = ['Responder', 'Copiar', 'Encaminhar'];
@@ -75,7 +78,6 @@ test('the star of the menu does the reverse of what the message has', () => {
 
 test('an emoji of the person reacts as the first six do, and the one that is there comes off', async () => {
   const { asked, acting } = setup();
-  const nothing = () => {};
   const [message] = readMessages(
     [
       {
@@ -88,16 +90,7 @@ test('an emoji of the person reacts as the first six do, and the one that is the
     ],
     jid,
   );
-  const items = menuOf(message!, acting, {
-    copied: null,
-    onInfo: nothing,
-    onReact: nothing,
-    onReply: nothing,
-    onForward: nothing,
-    onPin: nothing,
-    onEdit: nothing,
-    onDelete: nothing,
-  });
+  const items = menuOf(message!, acting, idle);
   const { own } = items.find((item) => 'own' in item)!;
   for (const [emoji, mine] of [
     ['✅', true],
@@ -163,16 +156,9 @@ test('a pinned message is unpinned from its menu and from the bar, in a group wi
     chat: { ...acting.chat, jids: [group] },
     pinned: new Set([pinKey(one!)]),
   };
-  const nothing = () => {};
   const menu = menuOf(one!, inGroup, {
-    copied: null,
-    onInfo: nothing,
-    onReact: nothing,
-    onReply: nothing,
-    onForward: nothing,
+    ...idle,
     onPin: () => assert.fail('it is pinned already'),
-    onEdit: nothing,
-    onDelete: nothing,
   });
   const bar = pinnedMenu(one!, inGroup, nothing);
   assert.deepEqual(
@@ -213,18 +199,8 @@ test('a message stored twice is pinned in both, and one of the account is anothe
     chat: { ...acting.chat, jids: [jid, lid] },
     pinned: new Set([pinKey(listed!)]),
   };
-  const nothing = () => {};
   const labels = [copy, own].map((message) =>
-    menuOf(message!, inBoth, {
-      copied: null,
-      onInfo: nothing,
-      onReact: nothing,
-      onReply: nothing,
-      onForward: nothing,
-      onPin: nothing,
-      onEdit: nothing,
-      onDelete: nothing,
-    })
+    menuOf(message!, inBoth, idle)
       .map(({ label }) => label)
       .filter((label) => /ixar$/.test(label)),
   );

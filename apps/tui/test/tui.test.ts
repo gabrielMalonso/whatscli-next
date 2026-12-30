@@ -46,6 +46,32 @@ const settle = async () => {
 const searched = () =>
   new Promise((resolve) => setTimeout(resolve, searchDelayMs + 50));
 
+/** A terminal of a test, with what was written and the raw modes that were asked for. */
+function terminal(columns = 120) {
+  let written = '';
+  const modes: boolean[] = [];
+  const input = Object.assign(new EventEmitter(), {
+    isTTY: true,
+    isRaw: false,
+    setRawMode: (raw: boolean) => modes.push(raw),
+    setEncoding() {},
+    resume() {},
+    pause() {},
+  }) as unknown as ReadStream;
+  const output = Object.assign(new EventEmitter(), {
+    isTTY: true,
+    columns,
+    rows: 30,
+    destroyed: false,
+    write(data: string, done?: () => void) {
+      written += data;
+      done?.();
+      return true;
+    },
+  }) as unknown as WriteStream;
+  return { input, output, modes, written: () => written };
+}
+
 async function open(call: TuiCall = demoCall) {
   const commands: TuiCommand[] = [];
   const copied: string[] = [];
@@ -506,43 +532,6 @@ test('an unreachable runtime is explained and recovers', async () => {
   assert.match(screen().canvas.plain().join('\n'), /Marina Duarte/);
 });
 
-test('closing restores the terminal', async () => {
-  let written = '';
-  const modes: boolean[] = [];
-  const input = Object.assign(new EventEmitter(), {
-    isTTY: true,
-    isRaw: false,
-    setRawMode: (raw: boolean) => modes.push(raw),
-    setEncoding() {},
-    resume() {},
-    pause() {},
-  });
-  const output = Object.assign(new EventEmitter(), {
-    isTTY: true,
-    columns: 120,
-    rows: 30,
-    destroyed: false,
-    write(data: string, done?: () => void) {
-      written += data;
-      done?.();
-      return true;
-    },
-  });
-  const running = runTui({
-    call: demoCall,
-    label: 'exemplo',
-    input: input as unknown as ReadStream,
-    output: output as unknown as WriteStream,
-    now: () => demoNow,
-  });
-  await settle();
-  input.emit('data', 'q');
-  await running;
-  assert.ok(written.endsWith(leaveTerminal));
-  assert.deepEqual(modes, [true, false]);
-  assert.equal(input.listenerCount('data'), 0);
-});
-
 test('the SSH tunnel forwards only the private socket and treats the host as a name', () => {
   const args = tunnelArguments('-oProxyCommand=x', '/l/s', '/r/s');
   assert.deepEqual(args.slice(-4), [
@@ -826,6 +815,31 @@ test('a deleted last message is read again, though its chat keeps its time', () 
   );
 });
 
+/** Whether the menu of a message like the first one of a chat, but for `patch`, has this item. */
+async function offers(
+  label: string,
+  cases: [jid: string, patch: Partial<Message>, expected: boolean][],
+): Promise<void> {
+  for (const [jid, patch, expected] of cases) {
+    const { model, labels } = await open();
+    model.act({ do: 'open', jid });
+    await settle();
+    const message = {
+      ...model.messages[0]!,
+      jid,
+      fromMe: false,
+      participant: jid === group ? '12025550107@s.whatsapp.net' : null,
+      ...patch,
+    };
+    model.openMenu({ chat: model.current!, message }, { x: 0, y: 0 });
+    assert.equal(
+      labels()?.includes(label) ?? false,
+      expected,
+      JSON.stringify([jid, patch]),
+    );
+  }
+}
+
 test('a reply is offered only where the runtime can quote', async () => {
   const deleted = { status: 'deleted', source: 'revoke', observedAt: 1 };
   const cases: [string, Partial<Message>, boolean][] = [
@@ -860,24 +874,7 @@ test('a reply is offered only where the runtime can quote', async () => {
     // An own message may carry this device's suffix, which no command takes.
     [group, { fromMe: true, participant: '1:39@s.whatsapp.net' }, true],
   ];
-  for (const [jid, patch, expected] of cases) {
-    const { model, labels } = await open();
-    model.act({ do: 'open', jid });
-    await settle();
-    const message = {
-      ...model.messages[0]!,
-      jid,
-      fromMe: false,
-      participant: jid === group ? '12025550107@s.whatsapp.net' : null,
-      ...patch,
-    };
-    model.openMenu({ chat: model.current!, message }, { x: 0, y: 0 });
-    assert.equal(
-      labels()?.includes('Responder') ?? false,
-      expected,
-      JSON.stringify([jid, patch]),
-    );
-  }
+  await offers('Responder', cases);
 });
 
 test('an open menu takes every key and click, and closes outside, on scroll or with its chat', async () => {
@@ -948,26 +945,7 @@ test('a menu is whole inside the window wherever it opens', async () => {
 
 test('copied text cannot end the clipboard sequence, and pointer motion is asked for only with a menu', async () => {
   const hostile = 'linha um\nlinha dois\x07\x1b]0;tomado\x07\x1b[2J';
-  let written = '';
-  const input = Object.assign(new EventEmitter(), {
-    isTTY: true,
-    isRaw: false,
-    setRawMode() {},
-    setEncoding() {},
-    resume() {},
-    pause() {},
-  });
-  const output = Object.assign(new EventEmitter(), {
-    isTTY: true,
-    columns: 120,
-    rows: 30,
-    destroyed: false,
-    write(data: string, done?: () => void) {
-      written += data;
-      done?.();
-      return true;
-    },
-  });
+  const { input, output, written } = terminal();
   const running = runTui({
     call: async (command) => {
       const response = await demoCall(command);
@@ -984,33 +962,34 @@ test('copied text cannot end the clipboard sequence, and pointer motion is asked
         : response;
     },
     label: 'exemplo',
-    input: input as unknown as ReadStream,
-    output: output as unknown as WriteStream,
+    input,
+    output,
     now: () => demoNow,
   });
   try {
     await settle();
-    assert.ok(!written.includes('\x1b[?1003h'));
+    assert.ok(!written().includes('\x1b[?1003h'));
     // The only bubble ends just above the text box.
     input.emit('data', '\x1b[<2;52;25M');
     await settle();
-    assert.ok(written.includes('\x1b[?1003h'));
+    assert.ok(written().includes('\x1b[?1003h'));
     input.emit('data', '\x1b[A\r');
     await settle();
-    const [, payload] = /\x1b\]52;c;([A-Za-z0-9+/=]+)\x07/.exec(written)!;
+    const [, payload] = /\x1b\]52;c;([A-Za-z0-9+/=]+)\x07/.exec(written())!;
     assert.equal(
       Buffer.from(payload!, 'base64').toString(),
       'linha um\nlinha dois',
     );
     assert.ok(
-      written.lastIndexOf('\x1b[?1000h') > written.lastIndexOf('\x1b[?1003l'),
+      written().lastIndexOf('\x1b[?1000h') >
+        written().lastIndexOf('\x1b[?1003l'),
     );
     input.emit('data', '\x1b[<2;52;25M');
     await settle();
-    written = '';
+    const before = written().length;
     output.emit('resize');
     await settle();
-    assert.ok(written.includes('\x1b[?1003l'));
+    assert.ok(written().slice(before).includes('\x1b[?1003l'));
   } finally {
     input.emit('data', '\x03');
     await running;
@@ -1037,7 +1016,6 @@ async function program(
   } = {},
 ) {
   t.mock.timers.enable({ apis: ['setInterval'] });
-  let written = '';
   let clock = demoNow;
   let sequence = 1000;
   const journal: {
@@ -1048,12 +1026,7 @@ async function program(
   }[] = [];
   const stored = new Map<string, Message[]>();
   const commands: TuiCommand[] = [];
-  const [template] = (await demoCall({
-    command: 'messages',
-    jid: marina,
-    limit: 1,
-    offset: 0,
-  }).then(({ data }) => data)) as Message[];
+  const [template] = await rowsLike('x', 1);
   const call: TuiCall = async (command) => {
     commands.push(command);
     if (fails(command)) throw new CommandError('TIMEOUT', 'x');
@@ -1107,30 +1080,12 @@ async function program(
         }
       : response;
   };
-  const input = Object.assign(new EventEmitter(), {
-    isTTY: true,
-    isRaw: false,
-    setRawMode() {},
-    setEncoding() {},
-    resume() {},
-    pause() {},
-  });
-  const output = Object.assign(new EventEmitter(), {
-    isTTY: true,
-    columns,
-    rows: 30,
-    destroyed: false,
-    write(data: string, done?: () => void) {
-      written += data;
-      done?.();
-      return true;
-    },
-  });
+  const { input, output, modes, written } = terminal(columns);
   const running = runTui({
     call,
     label,
-    input: input as unknown as ReadStream,
-    output: output as unknown as WriteStream,
+    input,
+    output,
     now: () => clock,
     ...(notifications === undefined ? {} : { notifications }),
   });
@@ -1177,11 +1132,12 @@ async function program(
         data: { type: kind, keys: [{ remoteJid: jid, id, fromMe }] },
       });
     },
-    written: () => written,
+    written,
+    modes,
     /** Every notification so far, byte by byte. */
     notified: () =>
-      written.match(/\x1b\](?:9|99|777);[^\x07\x1b]*(?:\x07|\x1b\\)/g) ?? [],
-    titles: () => written.match(/\x1b\][02];[^\x07]*\x07/g) ?? [],
+      written().match(/\x1b\](?:9|99|777);[^\x07\x1b]*(?:\x07|\x1b\\)/g) ?? [],
+    titles: () => written().match(/\x1b\][02];[^\x07]*\x07/g) ?? [],
     async close(how: () => void = () => input.emit('data', '\x03')) {
       how();
       await running;
@@ -1355,8 +1311,8 @@ test('a hostile name stays inside its field of the notification and the title', 
   const names: [string, string][] = [
     ['Ana;Cobrança;x', 'Ana,Cobrança,x'],
     ['Ana\x07\x1b]0;tomado\x07', 'Ana'],
-    ['Ana\x1b\\\x1b]777;notify;a;b\x1b\\', 'Ana'],
-    ['Ana\x9c\x9d52;c;eA==\x9c', 'Ana'],
+    ['Ana\x1b\\\x1b]777;notify;a;b\x1b\\', 'Ana\\'],
+    ['Ana\x9c\x9d52;c;eA==\x9c', 'Ana52,c,eA=='],
     ['4;50\nduas\u2028linhas\u202e', '4,50 duas linhas'],
     ['Ü\u0301'.repeat(3000), `${'Ü\u0301'.repeat(19)}Ü…`],
     ['\u200b\u2060', 'Contato'],
@@ -1371,8 +1327,7 @@ test('a hostile name stays inside its field of the notification and the title', 
     const bytes = app.notified().join('');
     assert.match(bytes, /^\x1b\]777;notify;[^;]*;Nova mensagem\x07$/u);
     assert.doesNotMatch(bytes.slice(1, -1), /[\x00-\x1f\x7f-\x9f]/);
-    if (!name.includes('\x9d') && !name.includes('\x1b'))
-      assert.equal(bytes, told(shown));
+    assert.equal(bytes, told(shown));
     assert.doesNotMatch(app.titles()[0]!.slice(1, -1), /[\x00-\x1f\x7f-\x9f]/);
     assert.ok(Buffer.byteLength(app.titles()[0]!) < 256);
     await app.close();
@@ -1437,6 +1392,8 @@ test('every way out restores the title and stops focus reports', async (t) => {
     await app.pass(1);
     await app.close(() => way(app.input));
     assert.ok(app.written().endsWith(leaveTerminal));
+    assert.deepEqual(app.modes, [true, false]);
+    assert.equal(app.input.listenerCount('data'), 0);
     await app.pass(3);
     assert.ok(app.written().endsWith(leaveTerminal));
     t.mock.timers.reset();
@@ -1892,24 +1849,7 @@ test('a reaction is offered only where the runtime could accept it', async () =>
     [group, { fromMe: true, status: 1 }, true],
     ['status@broadcast', {}, false],
   ];
-  for (const [jid, patch, expected] of cases) {
-    const { model, labels } = await open();
-    model.act({ do: 'open', jid });
-    await settle();
-    const message = {
-      ...model.messages[0]!,
-      jid,
-      fromMe: false,
-      participant: jid === group ? '12025550107@s.whatsapp.net' : null,
-      ...patch,
-    };
-    model.openMenu({ chat: model.current!, message }, { x: 0, y: 0 });
-    assert.equal(
-      labels()?.includes('👍') ?? false,
-      expected,
-      JSON.stringify([jid, patch]),
-    );
-  }
+  await offers('👍', cases);
 });
 
 test('opening the menu, moving over the emoji or closing it sends no reaction', async () => {
