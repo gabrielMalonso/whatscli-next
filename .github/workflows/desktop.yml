@@ -38,6 +38,7 @@ jobs:
     timeout-minutes: 30
     # One machine does the checks, and each of the others an eighth of the end-to-end tests, which
     # are most of the time. Each builds the app: to wait for another machine's build takes longer.
+    # The `/8` of WHATSCLI_E2E_PART goes with this list: a shorter list alone leaves tests out.
     strategy:
       fail-fast: false
       matrix:
@@ -105,8 +106,15 @@ jobs:
           enableCrossOsArchive: true
 
       - name: Lint, format, types, tests and app lint
-        if: matrix.part == 'checks' || runner.os == 'macOS'
+        if: matrix.part == 'checks'
         run: pnpm verify
+
+      # ESLint, Prettier, knip, tsc and the size of the bundle say the same on every system, and
+      # Linux asks them on the pull request. When only Markdown changes, Linux does not run, and
+      # `pnpm format:check` of the CLI's checks reads it.
+      - name: Tests and Rust lint, which can differ on macOS
+        if: runner.os == 'macOS'
+        run: pnpm test && pnpm build && pnpm verify:bridge && pnpm verify:app
 
       # The checks need no built app, but on main that machine keeps the cache, with everything in it.
       - name: Build the app
