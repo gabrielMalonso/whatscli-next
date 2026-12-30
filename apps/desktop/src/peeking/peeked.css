@@ -3,7 +3,6 @@
   position: fixed;
   /* As a menu: over the lines of `.layout`. */
   z-index: 3;
-  box-sizing: border-box;
   width: var(--peeked-width);
   max-height: min(
     var(--peeked-height),
@@ -39,7 +38,6 @@
 
   > ol {
     display: flow-root;
-    margin: 0;
     padding: 0;
     list-style: none;
     /* It is all one thing to click. */
@@ -118,7 +116,6 @@
   }
 
   li :is(ul, ol) {
-    margin: 0;
     padding-left: calc(var(--space) * 3);
   }
 
@@ -155,7 +152,6 @@
   }
 
   :is(code, pre) {
-    margin: 0;
     background: var(--shade);
     font: var(--font-size-small) / var(--line-height) var(--font-code);
     white-space: pre-wrap;
@@ -248,9 +244,5 @@
     max-height: var(--still);
     border-radius: var(--radius-small);
     object-fit: cover;
-  }
-
-  strong {
-    font-weight: var(--font-weight-strong);
   }
 }

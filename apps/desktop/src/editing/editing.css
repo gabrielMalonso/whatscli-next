@@ -31,8 +31,6 @@
 
   /* A long message scrolls, and the box stays. */
   .before {
-    flex: 0 1 auto;
-    min-height: 0;
     overflow: hidden auto;
     padding-top: var(--space-large);
     background: var(--background);

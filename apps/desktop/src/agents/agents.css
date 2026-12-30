@@ -135,7 +135,6 @@
 
   .area {
     flex: 1;
-    min-height: 0;
     overflow: hidden auto;
     /* `steady.ts` holds the place, which not every web view does. */
     overflow-anchor: none;
