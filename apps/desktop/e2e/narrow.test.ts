@@ -125,3 +125,56 @@ scenario(
     assert.deepEqual(account.actions, []);
   },
 );
+
+/** Goes back to the list, and tells every place its rows had in the frames that showed it. */
+async function backToList(page: Page): Promise<string[]> {
+  await page.run(() => {
+    const frames: string[] = [];
+    Object.assign(window, { frames });
+    const look = () => {
+      const list = document.querySelector('#chats')!;
+      if (getComputedStyle(list).visibility === 'visible')
+        frames.push(
+          [...list.querySelectorAll('.row')]
+            .map((row) => {
+              const { top } = row.getBoundingClientRect();
+              return `${row.querySelector('.title')?.textContent} ${Math.round(top)}`;
+            })
+            .join(', '),
+        );
+      if (frames.length < 40) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await page.click('button', 'Voltar');
+  const all = () =>
+    page.run(() => (window as unknown as { frames: string[] }).frames);
+  await until('40 frames of the list', async () => (await all()).length === 40);
+  return [...new Set(await all())];
+}
+
+scenario(
+  'in a narrow window, going back to the list leaves the chat, and no row moves under the finger',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(480, 700);
+    // One on screen with the top of the list, and one that the list scrolls to.
+    for (const [name, text] of [
+      ['Baronesa Abacate', 'Guarde um'],
+      ['Princesa Parafuso', 'Guarde dois'],
+    ] as const) {
+      await openChat(page, name);
+      await page.type(text);
+      assert.equal((await backToList(page)).length, 1, name);
+      await page.run(() => {
+        document.querySelector('#chats')!.scrollTop = 0;
+      });
+      await page.find(
+        'option',
+        new RegExp(`^${name}.*Rascunho:.*${text}`),
+        await page.find('group', /^Esperando você/),
+      );
+    }
+    assert.deepEqual(world.accounts[0].actions, []);
+  },
+);

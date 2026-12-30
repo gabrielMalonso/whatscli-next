@@ -20,14 +20,14 @@ import { Left } from './left.ts';
 import { Pages } from './pages.ts';
 import { Pending } from './pending.ts';
 import type { Preview } from './previews.ts';
-import { foundKey, withPage } from './results.ts';
+import { authorOf, foundKey, withPage } from './results.ts';
 import type { Found } from './results.ts';
 import { reasonOf } from './rows.ts';
 import type { ChatRow } from './rows.ts';
 import { Texts } from './sayings.ts';
 import { Stars } from './stars.ts';
 import { Unsent } from './unsent.ts';
-import { addressPhone, firstName, graphemes, unnamed } from './text.ts';
+import { addressPhone, graphemes, unnamed } from './text.ts';
 
 export type Filter = 'all' | 'unread' | 'agent' | 'archived';
 
@@ -766,6 +766,15 @@ export class ListModel extends Listeners {
     if (this.left.goOn(before, to, timestamp)) this.built = null;
   }
 
+  /** The list has the place of the open chat, as in a narrow window: the person left it. */
+  get aside(): boolean {
+    return this.left.aside;
+  }
+
+  setAside(aside: boolean): void {
+    if (this.left.setAside(aside)) this.emit();
+  }
+
   /** The item the keyboard acts on: where the arrows left it, else the open chat of a list. */
   get active(): number {
     return activeIn(this);
@@ -781,12 +790,8 @@ export class ListModel extends Listeners {
   }
 
   /** Who wrote a starred message, before its text. A person's own chat already says it. */
-  authorOf({ jid, brief }: Found): string {
-    if (!this.starred) return '';
-    if (brief.fromMe) return 'Você: ';
-    return jid.endsWith('@g.us') && brief.participant
-      ? `${firstName(this.people.mentioned(brief.participant))}: `
-      : '';
+  authorOf(found: Found): string {
+    return this.starred ? authorOf(found, this.people) : '';
   }
 
   previewOf(chat: ChatRow): Preview {

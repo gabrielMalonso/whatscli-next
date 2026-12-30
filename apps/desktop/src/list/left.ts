@@ -28,6 +28,8 @@ export class Left {
    * person goes on, or until something else moves it: nothing slides because of what is written.
    */
   private stood: { left: number; timestamp: number | null } | null = null;
+  /** The list has the place of the open chat, so it is one that the person left. */
+  aside = false;
   private readonly unsent: Unsent;
   private readonly pending: Pending;
   private readonly around: Around;
@@ -43,6 +45,21 @@ export class Left {
     this.pending = pending;
     this.around = around;
     this.far = every(() => around.shown() && this.missing.length > 0);
+  }
+
+  private get opened(): Opened | null {
+    return this.aside ? null : this.around.opened();
+  }
+
+  /** True when it was not so before. */
+  setAside(aside: boolean): boolean {
+    if (aside === this.aside) return false;
+    const opened = this.around.opened();
+    const timestamp = (opened && this.near(opened.jid)?.timestamp) ?? null;
+    if (aside) this.goOn(opened, null, null);
+    this.aside = aside;
+    if (!aside) this.goOn(null, opened, timestamp);
+    return true;
   }
 
   /** What a list that is read says of a chat, or else what it was. */
@@ -63,7 +80,7 @@ export class Left {
 
   /** The addresses of the ones left, with the open one while it still stands there. */
   private get wanted(): readonly string[] {
-    const open = this.stood && this.around.opened();
+    const open = this.stood && this.opened;
     return [...this.unsent.jids, ...(open ? [open.jid] : [])];
   }
 
@@ -99,7 +116,7 @@ export class Left {
 
   private at(chat: ChatRow): number | null {
     const left = this.unsent.of(chat.jids);
-    if (!isOpen(chat, this.around.opened())) return left;
+    if (!isOpen(chat, this.opened)) return left;
     const { stood } = this;
     return stood && (left !== null || chat.timestamp === stood.timestamp)
       ? stood.left
@@ -128,7 +145,7 @@ export class Left {
     to: Opened | null,
     timestamp: number | null,
   ): boolean {
-    if (from && to && isOpen(to, from)) return false;
+    if (this.aside || (from && to && isOpen(to, from))) return false;
     const { stood } = this;
     const left = to && this.unsent.of(to.jids);
     this.stood = left === null ? null : { left, timestamp };

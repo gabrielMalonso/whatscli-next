@@ -349,3 +349,29 @@ test('the order of the ones left is the same after the app opens again, also bet
     'b2',
   ]);
 });
+
+test('with the list in the place of the open chat, that one was left', async () => {
+  const { model, writing } = account([
+    { jid: '1@lid', at: ago(0.1) },
+    { jid: '2@lid', at: ago(20) },
+  ]);
+  model.show();
+  // In a narrow window the list is there first.
+  model.setAside(true);
+  model.openChat('2@lid');
+  model.setAside(false);
+  writing.write('2@lid', 'Oi');
+  const before = ['# Hoje', '1', '# Mais antigas', '2'];
+  assert.deepEqual(await shown(model), before);
+  model.setAside(true);
+  const there = ['# Esperando você', '2', '# Hoje', '1'];
+  // At once, before the list is drawn.
+  assert.deepEqual(names(model), there);
+  assert.equal(model.opened?.jid, '2@lid');
+  // Back there, it stays until the person leaves it again.
+  model.setAside(false);
+  writing.write('2@lid', '');
+  assert.deepEqual(await shown(model), there);
+  model.setAside(true);
+  assert.deepEqual(names(model), before);
+});
