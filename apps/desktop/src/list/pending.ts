@@ -38,7 +38,7 @@ const hides = ({ kind, value }: PendingChange): boolean =>
   kind === 'archived' ? value : kind === 'unread' && !value;
 
 function changed(chat: ChatRow, change: PendingChange): ChatRow {
-  const { kind, value, at, overtaken } = change;
+  const { kind, value, at, overtaken, incoming } = change;
   switch (kind) {
     case 'archived':
       // WhatsApp unpins what it archives, and it comes back without its pin.
@@ -52,6 +52,7 @@ function changed(chat: ChatRow, change: PendingChange): ChatRow {
         ...chat,
         unread: value,
         unreadMessages: value ? chat.unreadMessages : null,
+        ...(value ? {} : { readUpTo: incoming }),
       };
     case 'pinned':
       return { ...chat, pinnedAt: value ? at : null };
