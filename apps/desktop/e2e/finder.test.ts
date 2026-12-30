@@ -270,7 +270,7 @@ scenario(
     window = await search(page, stranger);
     await page.click('option', stranger, window);
     await page.gone('dialog', name);
-    await inConversation(page, stranger);
+    await page.find('region', stranger);
     await page.see('Diga oi');
     await page.type('oi');
     assert.equal(await draft(page), 'oi');
@@ -292,7 +292,8 @@ scenario(
     const group = await page.find('group', `Conversar com ${stranger}`, window);
     await page.find('option', first.name, group);
     await page.click('option', second.name, group);
-    await inConversation(page, stranger);
+    await page.find('region', stranger);
+    await page.see('Diga oi');
     assert.deepEqual(first.actions, []);
     assert.deepEqual(
       second.actions.map(({ command, phone }) => [command, phone]),

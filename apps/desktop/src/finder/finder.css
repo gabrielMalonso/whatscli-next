@@ -145,7 +145,7 @@
 
   /* What the text did not say, and why a number did not open. */
   mark,
-  .wrong {
+  .under.wrong {
     background: none;
     color: var(--waiting);
   }
