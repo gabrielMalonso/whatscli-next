@@ -50,8 +50,12 @@ function follow(
     });
   on('pointermove', (event) => {
     const { clientX: x, clientY: y, target } = event;
-    // The web view also says that the mouse moved when the rows move under it.
-    if (event.pointerType !== 'mouse' || (x === mouse.x && y === mouse.y))
+    // The web view also says that the mouse moved when the rows move under it, not always with the
+    // very same place.
+    if (
+      event.pointerType !== 'mouse' ||
+      Math.hypot(x - mouse.x, y - mouse.y) < 1
+    )
       return;
     Object.assign(mouse, { x, y });
     if (inPeeked(target)) peek.hold();
@@ -65,8 +69,9 @@ function follow(
     // Out of the window, where it moves no more.
     if (event.relatedTarget === null) peek.over(null, mouse);
   });
-  on('pointerdown', ({ target }) => {
-    if (!inPeeked(target)) peek.press();
+  on('pointerdown', ({ target, clientX: x, clientY: y }) => {
+    Object.assign(mouse, { x, y });
+    if (!inPeeked(target)) peek.press({ x, y });
   });
   on('scroll', ({ target }) => {
     // The app moves the list to hold what is on screen in its place, as chats come above it.

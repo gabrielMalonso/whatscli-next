@@ -158,3 +158,18 @@ scenario(
     await staysShut(page);
   },
 );
+
+scenario('rows that move under a mouse at rest open nothing', async (world) => {
+  const [account] = world.accounts;
+  const page = await world.open();
+  await openChat(page, 'Capitão Cenoura');
+  // Its row goes to the top, and another one comes under the mouse.
+  await account.receive('Capitão', 'Vamos?');
+  await until('another chat under the mouse', () =>
+    page.run(() => {
+      const row = document.querySelector('#chats .row:hover');
+      return row !== null && !row.textContent.includes('Capitão Cenoura');
+    }),
+  );
+  await staysShut(page);
+});

@@ -92,13 +92,13 @@ test('after a press nothing opens there until the mouse goes elsewhere, and a sc
   const { peek, tick, shows } = setup(t);
   peek.over('a', here);
   tick(openMs - 1);
-  peek.press();
+  peek.press(here);
   peek.over('a', { x: 90, y: 10 });
   tick(openMs * 2);
   assert.equal(shows(), null);
   // Out of the list, where another press is not on that row.
   peek.over(null, here);
-  peek.press();
+  peek.press({ x: 90, y: 10 });
   peek.over('a', here);
   tick(openMs - 1);
   peek.stop();
@@ -107,6 +107,18 @@ test('after a press nothing opens there until the mouse goes elsewhere, and a sc
   peek.over('a', here);
   tick(openMs);
   assert.equal(shows(), 'a');
+});
+
+test('after a press, another row that comes under the mouse opens only once the hand moves', (t) => {
+  const { peek, tick, shows } = setup(t);
+  peek.over('a', here);
+  peek.press(here);
+  peek.over('b', { x: 11, y: 10 });
+  tick(openMs * 2);
+  assert.equal(shows(), null);
+  peek.over('b', { x: 30, y: 10 });
+  tick(openMs);
+  assert.equal(shows(), 'b');
 });
 
 test('what is read is asked for before it opens, and what comes too late opens nothing', async (t) => {

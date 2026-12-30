@@ -13,7 +13,7 @@ It marks nothing as read, changes nothing in the list, tells nobody, plays nothi
 - It opens after 0.6 seconds of rest. The messages are read halfway, so they are there by then; when they take over a second more, nothing opens.
 - With one open, another row takes its place almost at once.
 - It goes soon after the mouse leaves the row, with time to get to the card, to scroll it. The row looks as under the mouse meanwhile.
-- A press, a scroll of the list, a key, a drag or another window closes it. After a press on a row, nothing opens there until the mouse goes elsewhere. Only a mouse that moved counts, not rows that move under it, and the list that the app scrolls to stay in its place closes nothing.
+- A press, a scroll of the list, a key, a drag or another window closes it. After a press on a row, nothing opens there until the mouse goes elsewhere, nor on a row that comes under it before the hand moves. Only a mouse that moved counts, not rows that move under it, and the list that the app scrolls to stay in its place closes nothing.
 - Not for the chat that is open, nor with the mouse on the buttons of a row, nor while a menu or a window is open.
 - In a narrow window the list has all the room, and there is no place out of it: nothing opens.
 - **Space**, in the list, shows the chosen chat at once, and hides it. The arrows then take it along, and Esc closes it. Only this way does a screen reader say it.
