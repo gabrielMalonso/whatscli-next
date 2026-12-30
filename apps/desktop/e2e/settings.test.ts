@@ -14,9 +14,24 @@ import {
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
+import type { World } from './support/world.ts';
 
 const focused = (page: Page): Promise<string> =>
   page.run(() => document.activeElement!.tagName);
+const kept = (world: World) =>
+  JSON.parse(readFileSync(world.preferences, 'utf8')) as Record<
+    string,
+    unknown
+  >;
+/** Waits for a preference to be in the file, which can be half written. */
+const keeping = (world: World) => (name: string, value: unknown) =>
+  until(`${name} to be kept`, () => {
+    try {
+      return isDeepStrictEqual(kept(world)[name], value);
+    } catch {
+      return false;
+    }
+  });
 
 scenario(
   'the settings cover a conversation and give it back as it was',
@@ -67,19 +82,7 @@ scenario(
     writeFileSync(world.preferences, '{ "color": ', { mode: 0o600 });
     const page = await world.open();
     await page.resize(960, 900);
-    const kept = () =>
-      JSON.parse(readFileSync(world.preferences, 'utf8')) as Record<
-        string,
-        unknown
-      >;
-    const keeps = (name: string, value: unknown) =>
-      until(`${name} to be kept`, () => {
-        try {
-          return isDeepStrictEqual(kept()[name], value);
-        } catch {
-          return false;
-        }
-      });
+    const keeps = keeping(world);
     const height = () =>
       page.run(() => document.querySelector<HTMLElement>('.row')!.offsetHeight);
     const colorOf = (selector: string) =>
@@ -168,7 +171,7 @@ scenario(
     assert.deepEqual(await page.all('option', /Silenciada/), []);
     await until('lower rows', async () => (await height()) < tall);
     // Nothing of a chat is in the file, and no runtime heard of it.
-    assert.deepEqual(kept(), {
+    assert.deepEqual(kept(world), {
       color: 'violet',
       colors: {},
       background: 'ocean',
@@ -209,15 +212,7 @@ scenario(
     writeFileSync(world.preferences, '{ "quiet": true }', { mode: 0o600 });
     const page = await world.open();
     await page.resize(960, 900);
-    const kept = () => JSON.parse(readFileSync(world.preferences, 'utf8'));
-    const keeps = (name: string, value: number) =>
-      until(`${name} to be kept`, () => {
-        try {
-          return kept()[name] === value;
-        } catch {
-          return false;
-        }
-      });
+    const keeps = keeping(world);
     await page.click('button', 'Configurações');
     await page.click('button', 'Notificações');
     // The section has the keyboard: six switches, the start of the silence, and its end.
@@ -238,10 +233,10 @@ scenario(
     await page.point({ x, y }, 'down');
     await page.point({ x: x - 7 * hour, y });
     // Only where it is left is kept.
-    assert.equal(kept().quietTo, 13);
+    assert.equal(kept(world).quietTo, 13);
     await page.point({ x: x - 7 * hour, y }, 'up');
     await keeps('quietTo', 6);
-    assert.equal(kept().quietFrom, 13);
+    assert.equal(kept(world).quietFrom, 13);
   },
 );
 
@@ -316,10 +311,7 @@ scenario(
           apart.every((space) => Math.abs(space) < 1)
         );
       });
-      assert.equal(
-        JSON.parse(readFileSync(world.preferences, 'utf8')).zoom,
-        zoom,
-      );
+      assert.equal(kept(world).zoom, zoom);
     }
     // A narrower chat has lower photos, so the one before can show over it.
     const after = (await position(page, place.key))!;
@@ -374,16 +366,7 @@ scenario(
         list.value = name;
         list.dispatchEvent(new Event('change', { bubbles: true }));
       }, name);
-    const kept = (name: string, value: unknown) =>
-      until(`${name} to be kept`, () => {
-        try {
-          return (
-            JSON.parse(readFileSync(world.preferences, 'utf8'))[name] === value
-          );
-        } catch {
-          return false;
-        }
-      });
+    const keeps = keeping(world);
 
     await page.press('Control', ',');
     await page.find('dialog', 'Configurações');
@@ -401,7 +384,7 @@ scenario(
       ),
     );
     await choose('Fone Exemplo');
-    await kept('microphone', 'Fone Exemplo');
+    await keeps('microphone', 'Fone Exemplo');
     await until('the chosen one to be asked for', () =>
       page.run(
         () =>
@@ -412,7 +395,7 @@ scenario(
       ),
     );
     await page.click('radio', '1,5×');
-    await kept('voiceRate', '1.5');
+    await keeps('voiceRate', '1.5');
     await until(
       'only the chosen one to listen',
       async () => (await live()) === 1,

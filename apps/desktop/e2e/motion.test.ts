@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import {
+  draft,
   findChat,
   openChat,
   seesLast,
@@ -190,10 +191,7 @@ scenario(
       0,
     );
     await page.type(' vou');
-    assert.equal(
-      await page.run(() => document.querySelector('textarea')!.value),
-      'ja vou',
-    );
+    assert.equal(await draft(page), 'ja vou');
 
     // With room under them, the messages stay.
     await page.resize(1000, 900);
@@ -356,10 +354,7 @@ scenario(
     const snooze = async (name: RegExp) => {
       const row = await findChat(page, name);
       // Clear of the bar and of the last words, which are over the end of the list.
-      await page.run(
-        (row) => (row as HTMLElement).scrollIntoView({ block: 'center' }),
-        row as unknown,
-      );
+      await page.run((row) => row.scrollIntoView({ block: 'center' }), row);
       await page.rightClick(row);
       await page.click('menuitem', 'Adiar');
       await page.click('menuitem', /^Amanhã/);

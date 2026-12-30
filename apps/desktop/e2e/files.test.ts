@@ -35,9 +35,9 @@ const downloads = async (
 /** How far the video in this message is, in seconds, while it plays. */
 const played = (page: Page, row: Element) =>
   page.run((row) => {
-    const video = (row as HTMLElement).querySelector('video');
+    const video = row.querySelector('video');
     return video && !video.paused ? video.currentTime : 0;
-  }, row as unknown);
+  }, row);
 
 scenario(
   'a video waits for a click, can be cancelled, and plays in its place',
@@ -72,18 +72,17 @@ scenario(
 
 /** A song, which comes only with a click: a voice message comes before. */
 const songIn = (page: Page) =>
-  page.run(
-    () =>
-      [...document.querySelectorAll('[data-key]')].find((row) =>
-        row.querySelector('.audio[aria-label="Áudio"]'),
-      ) as unknown as Element,
+  page.run(() =>
+    [...document.querySelectorAll('[data-key]')].find((row) =>
+      row.querySelector('.audio[aria-label="Áudio"]'),
+    )!,
   );
 
 /** How far the audio in this message is, in seconds. */
 const heard = async (page: Page, row: Element) =>
   page.run(
     (slider) => (slider as HTMLInputElement).valueAsNumber,
-    (await page.find('slider', 'Posição no áudio', row)) as unknown,
+    await page.find('slider', 'Posição no áudio', row),
   );
 
 /** Clicks, and gives what lets the file come. */
@@ -97,10 +96,8 @@ async function ask(
   await page.click('button', name, row);
   await until('what says that it is coming', () =>
     page.run(
-      (row) =>
-        (row as HTMLElement).querySelector('[aria-label="Carregando"]') !==
-        null,
-      row as unknown,
+      (row) => row.querySelector('[aria-label="Carregando"]') !== null,
+      row,
     ),
   );
   await until('the request', async () => {
@@ -142,11 +139,7 @@ scenario(
     await until('the audio to play', async () => (await heard(page, song)) > 0);
     assert.equal(await played(page, video), 0);
 
-    const player = await page.run(
-      (row) =>
-        (row as HTMLElement).querySelector('video') as unknown as Element,
-      video as unknown,
-    );
+    const player = await page.run((row) => row.querySelector('video')!, video);
     await page.clickOn(player);
     await until('the video again', async () => (await played(page, video)) > 0);
     await page.find('button', 'Tocar', song);
@@ -180,12 +173,12 @@ scenario(
     );
     // WebKit can tell late that it is there, and then it does not go back.
     const [before, after] = await page.run((row) => {
-      const video = (row as HTMLElement).querySelector('video')!;
+      const video = row.querySelector('video')!;
       const before = video.currentTime;
       video.dispatchEvent(new Event('loadedmetadata'));
       delete document.body.dataset.deaf;
       return [before, video.currentTime] as const;
-    }, video as unknown);
+    }, video);
     assert.ok(after >= before, `from ${before} to ${after}`);
     await until(
       'the video to go on',

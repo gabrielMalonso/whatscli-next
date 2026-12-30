@@ -3,6 +3,19 @@ import { until } from './until.ts';
 /** The key that WebDriver gives to elements. */
 const reference = 'element-6066-11e4-a52e-4f735466cecf';
 export type Element = { [reference]: string };
+/** A reference is the element itself in the page, and an element is a reference out of it. */
+type Inside<Value> = Value extends Element ? HTMLElement : Value;
+type InPage<Values extends unknown[]> = {
+  [At in keyof Values]: Inside<Values[At]>;
+};
+/** WebDriver has no `undefined`: it arrives as null. */
+type OutOfPage<Value> = Value extends globalThis.Element
+  ? Element
+  : Value extends globalThis.Element[]
+    ? Element[]
+    : Value extends undefined
+      ? null
+      : Value;
 
 /** What can have each role here. The name that WebKit computes decides among them. */
 const candidates = {
@@ -18,7 +31,6 @@ const candidates = {
   slider: 'input[type=range], [role=slider]',
   checkbox: 'input[type=checkbox]',
   radio: 'input[type=radio]',
-  radiogroup: '[role=radiogroup]',
   switch: '[role=switch]',
   dialog: 'dialog, [role=dialog]',
   group: '[role=group]',
@@ -112,9 +124,9 @@ export class Page {
 
   /** Runs in the page, so it can use nothing from outside but its arguments. */
   run<Result, Arguments extends unknown[]>(
-    script: (...values: Arguments) => Result,
+    script: (...values: InPage<Arguments>) => Result,
     ...args: Arguments
-  ): Promise<Result> {
+  ): Promise<OutOfPage<Result>> {
     return request('POST', `${this.url}/execute/sync`, {
       script: `return (${script})(...arguments)`,
       args,
@@ -172,33 +184,31 @@ export class Page {
             ])
             .concat(element.textContent)
             .join(' ');
-        return [
-          ...((inside as HTMLElement | null) ?? document).querySelectorAll(
-            selector,
-          ),
-        ].filter((element) => {
-          if (
-            !element.checkVisibility({ visibilityProperty: true }) ||
-            // Such as the picture of a menu that closes, which nobody reaches.
-            element.closest('[inert]') ||
-            // What is behind an open window can only be seen.
-            !(
-              inside ||
-              !document.querySelector('dialog:modal') ||
-              element.closest('dialog:modal')
+        return [...(inside ?? document).querySelectorAll(selector)].filter(
+          (element) => {
+            if (
+              !element.checkVisibility({ visibilityProperty: true }) ||
+              // Such as the picture of a menu that closes, which nobody reaches.
+              element.closest('[inert]') ||
+              // What is behind an open window can only be seen.
+              !(
+                inside ||
+                !document.querySelector('dialog:modal') ||
+                element.closest('dialog:modal')
+              )
             )
-          )
-            return false;
-          const text = words.length ? said(element as HTMLElement) : '';
-          return words.every((word) => text.includes(word));
-        });
+              return false;
+            const text = words.length ? said(element as HTMLElement) : '';
+            return words.every((word) => text.includes(word));
+          },
+        );
       },
       candidates[role] as string,
-      (inside ?? null) as unknown,
+      inside ?? null,
       typeof name === 'string' ? name.split(/\s+/) : [],
     );
     const found: Element[] = [];
-    for (const element of shown as unknown as Element[]) {
+    for (const element of shown) {
       if (found.length >= most) break;
       const url = `${this.url}/element/${element[reference]}`;
       const label = (
@@ -256,10 +266,7 @@ export class Page {
   }
 
   private isDisabled(element: Element): Promise<boolean> {
-    return this.run(
-      (element) => (element as HTMLElement).matches(':disabled'),
-      element as unknown,
-    );
+    return this.run((element) => element.matches(':disabled'), element);
   }
 
   async clickOn(element: Element): Promise<void> {
@@ -312,11 +319,11 @@ export class Page {
     return this.run(
       (wanted, element) =>
         // A page that is still coming has no body.
-        ((element as HTMLElement | null) ?? document.body)?.innerText
+        (element ?? document.body)?.innerText
           .replace(/\s+/g, ' ')
           .includes(wanted) ?? false,
       text,
-      (inside ?? null) as unknown,
+      inside ?? null,
     );
   }
 
@@ -430,49 +437,40 @@ export class Page {
   async rightClick(over: Element): Promise<void> {
     this.rightClicked = true;
     await this.reach(over);
-    await this.act({
-      type: 'pointer',
-      id: 'mouse',
-      parameters: { pointerType: 'mouse' },
-      actions: [
-        { type: 'pointerMove', x: 0, y: 0, duration: 0, origin: over },
-        { type: 'pointerDown', button: 2 },
-        { type: 'pointerUp', button: 2 },
-      ],
-    });
+    await this.mouse(
+      { type: 'pointerMove', x: 0, y: 0, duration: 0, origin: over },
+      { type: 'pointerDown', button: 2 },
+      { type: 'pointerUp', button: 2 },
+    );
   }
 
   /** Puts the pointer over an element. */
   async hover(over: Element): Promise<void> {
     await this.reach(over);
-    await this.act({
-      type: 'pointer',
-      id: 'mouse',
-      parameters: { pointerType: 'mouse' },
-      actions: [{ type: 'pointerMove', x: 0, y: 0, duration: 0, origin: over }],
+    await this.mouse({
+      type: 'pointerMove',
+      x: 0,
+      y: 0,
+      duration: 0,
+      origin: over,
     });
   }
 
   /** Clicks a place of the window, whatever is there, once or more in a row. */
   async clickAt(x: number, y: number, times = 1): Promise<void> {
-    await this.act({
-      type: 'pointer',
-      id: 'mouse',
-      parameters: { pointerType: 'mouse' },
-      actions: [
-        { type: 'pointerMove', x, y, duration: 0 },
-        ...Array.from({ length: times }, () => [
-          { type: 'pointerDown', button: 0 },
-          { type: 'pointerUp', button: 0 },
-        ]).flat(),
-      ],
-    });
+    await this.mouse(
+      { type: 'pointerMove', x, y, duration: 0 },
+      ...Array.from({ length: times }, () => [
+        { type: 'pointerDown', button: 0 },
+        { type: 'pointerUp', button: 0 },
+      ]).flat(),
+    );
   }
 
   /** Drags from the middle of an element to past its right edge, and goes on there for a while. */
   async dragOut(from: Element): Promise<void> {
     const width = await this.run((element) => {
-      const { scrollIntoView, offsetWidth } = element as unknown as HTMLElement;
+      const { scrollIntoView, offsetWidth } = element;
       scrollIntoView.call(element, { block: 'nearest' });
       return offsetWidth;
     }, from);
@@ -488,18 +486,13 @@ export class Page {
       to(width / 2 + 4 + at),
       pause,
     ]);
-    await this.act({
-      type: 'pointer',
-      id: 'mouse',
-      parameters: { pointerType: 'mouse' },
-      actions: [
-        to(0),
-        { type: 'pointerDown', button: 0 },
-        pause,
-        ...beyond.flat(),
-        { type: 'pointerUp', button: 0 },
-      ],
-    });
+    await this.mouse(
+      to(0),
+      { type: 'pointerDown', button: 0 },
+      pause,
+      ...beyond.flat(),
+      { type: 'pointerUp', button: 0 },
+    );
   }
 
   /** Moves the mouse to a place in the window, and then presses or lets go its button. */
@@ -507,26 +500,30 @@ export class Page {
     { x, y }: { x: number; y: number },
     button?: 'down' | 'up',
   ): Promise<void> {
-    await this.act({
+    await this.mouse(
+      {
+        type: 'pointerMove',
+        x: Math.round(x),
+        y: Math.round(y),
+        duration: 0,
+      },
+      ...(button
+        ? [
+            {
+              type: button === 'down' ? 'pointerDown' : 'pointerUp',
+              button: 0,
+            },
+          ]
+        : []),
+    );
+  }
+
+  private mouse(...actions: object[]): Promise<void> {
+    return this.act({
       type: 'pointer',
       id: 'mouse',
       parameters: { pointerType: 'mouse' },
-      actions: [
-        {
-          type: 'pointerMove',
-          x: Math.round(x),
-          y: Math.round(y),
-          duration: 0,
-        },
-        ...(button
-          ? [
-              {
-                type: button === 'down' ? 'pointerDown' : 'pointerUp',
-                button: 0,
-              },
-            ]
-          : []),
-      ],
+      actions,
     });
   }
 

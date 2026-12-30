@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Account } from './support/account.ts';
 import { chooseAccount, filter, findChat } from './support/conversation.ts';
-import type { Element, Page } from './support/page.ts';
+import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -17,9 +17,9 @@ async function press(page: Page, chat: string, label: string): Promise<void> {
     await page.hover(row);
     const button = await page.run(
       (row, label) =>
-        [...(row as unknown as HTMLElement).querySelectorAll('button')].find(
+        [...row.querySelectorAll('button')].find(
           (button) => button.title === label && button.checkVisibility(),
-        ) as unknown as Element | null,
+        ),
       row,
       label,
     );

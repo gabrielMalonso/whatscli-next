@@ -23,7 +23,7 @@ async function rest(page: Page): Promise<void> {
 /** Whether the row says that the chat is unread. */
 const isFresh = async (page: Page, name: RegExp): Promise<boolean> =>
   page.run(
-    (row) => (row as unknown as HTMLElement).classList.contains('fresh'),
+    (row) => row.classList.contains('fresh'),
     await findChat(page, name),
   );
 /** Another window takes the keyboard from the app, or gives it back. */

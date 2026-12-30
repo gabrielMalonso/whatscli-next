@@ -6,6 +6,7 @@ import {
   fits,
   inConversation,
   openChat,
+  search,
   seesMessage,
 } from './support/conversation.ts';
 import type { Page } from './support/page.ts';
@@ -60,8 +61,7 @@ scenario(
     await page.type('!');
     assert.equal(await draft(page), 'Vou ver isso!');
 
-    window = await openFinder(page);
-    await page.type('capitao');
+    window = await search(page, 'capitao');
     await page.find('option', /^Capitão Cenoura/, window);
     // What ends an accent chooses nothing.
     assert.equal(await page.endAccent('Enter'), false);
@@ -70,8 +70,7 @@ scenario(
     assert.equal(await draft(page), '');
 
     await page.resize(480, 640);
-    window = await openFinder(page);
-    await page.type('bilhete azul');
+    window = await search(page, 'bilhete azul');
     await page.find('option', /^Dona Marmota O bilhete azul/, window);
     await fits(page);
     await page.press('Enter');
@@ -80,8 +79,7 @@ scenario(
     assert.equal(await draft(page), 'Vou ver isso!');
 
     // An archived chat is in no list of the window, and its actions are still there.
-    window = await openFinder(page);
-    await page.type('nuvem');
+    window = await search(page, 'nuvem');
     await page.click('option', /^Senhora Nuvem/, window);
     await inConversation(page, 'Senhora Nuvem');
     window = await openFinder(page);
@@ -125,8 +123,7 @@ scenario(
     await page.gone('dialog', name);
     await openChat(page, 'Capitão Cenoura');
 
-    window = await openFinder(page);
-    await page.type('nada tem isto');
+    window = await search(page, 'nada tem isto');
     await page.see('Nada encontrado', window);
     // It starts empty the next time.
     await page.press('Escape');
@@ -156,8 +153,7 @@ scenario(
 
     // Seen on screen, it was read by then.
     await until('the mark', () => second.seen.length === 1);
-    await openFinder(page);
-    await page.type('marcar como');
+    await search(page, 'marcar como');
     await chosen(page, 'Marcar como não lida');
     await page.press('Enter');
     await page.see(`${second.name}: Marcada como não lida`);
@@ -168,8 +164,7 @@ scenario(
     assert.deepEqual(first.actions, []);
 
     // What was just archived can come back the same way.
-    await openFinder(page);
-    await page.type('arquivar');
+    await search(page, 'arquivar');
     await chosen(page, 'Arquivar');
     await page.press('Enter');
     await page.see(`${second.name}: Conversa arquivada`);
@@ -201,14 +196,12 @@ scenario(
     window = await openFinder(page);
     await page.click('option', world.stopped, window);
     await page.gone('dialog', name);
-    await openFinder(page);
-    await page.type(first.name);
+    await search(page, first.name);
     await chosen(page, first.name);
     await page.press('Enter');
     await page.find('option', new RegExp(`^${vera}`));
     // Another account searches only its own.
-    window = await openFinder(page);
-    await page.type('oi, ');
+    window = await search(page, 'oi, ');
     await page.find('option', /Oi, livraria!/, window);
     assert.equal(await page.sees('Oi, oficina!', window), false);
     await until('the keyboard in the search', () =>

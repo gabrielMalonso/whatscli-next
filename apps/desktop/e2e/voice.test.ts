@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   findChat,
   chooseAccount,
-  lastRow,
+  delivered,
   openChat,
 } from './support/conversation.ts';
 import { giveMicrophone } from './support/microphone.ts';
@@ -131,10 +131,7 @@ scenario(
     await page.see('Há um áudio que não foi enviado.');
 
     await page.click('button', 'Enviar');
-    await until('the voice message to be delivered', async () => {
-      const row = await lastRow(page);
-      return row?.tick === 'Entregue';
-    });
+    await delivered(page);
     await page.find('textbox', 'Mensagem');
     const [voice, ...more] = sent();
     assert.deepEqual(more, []);
@@ -300,10 +297,7 @@ scenario(
     await openChat(page, 'Capitão Cenoura');
     await account.order('normal');
     await page.click('button', 'Tentar de novo');
-    await until('the voice message to be delivered', async () => {
-      const row = await lastRow(page);
-      return row?.tick === 'Entregue';
-    });
+    await delivered(page);
     assert.equal(account.actions.length, 2);
   },
   { actions: ['send-media'] },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  lastRow,
+  delivered,
   messageWith,
   onOneLine,
   openChat,
@@ -27,10 +27,7 @@ scenario(
     await page.press('Enter');
     await seesLast(page, 'Guarde o mapa');
     // A second send would be there long before the first is told as delivered.
-    await until('the message to be delivered', async () => {
-      const row = await lastRow(page);
-      return row?.text.includes('Guarde o mapa') && row.tick === 'Entregue';
-    });
+    await delivered(page, 'Guarde o mapa');
     assert.deepEqual(sent(), [['send', chat, 'Guarde o mapa']]);
 
     // The runtime records the next one without knowing its end, and its answer is lost.

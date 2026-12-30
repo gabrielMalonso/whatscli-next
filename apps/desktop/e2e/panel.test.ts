@@ -18,16 +18,16 @@ const isOverBubble = (page: Page, card: Element) =>
   until('the card over the bubble', async () =>
     page.run(
       (box, bubble) => {
-        const over = (box as HTMLElement).getBoundingClientRect();
-        const under = (bubble as HTMLElement).getBoundingClientRect();
+        const over = box.getBoundingClientRect();
+        const under = bubble.getBoundingClientRect();
         return (
           over.top >= 0 &&
           over.bottom <= under.top &&
           Math.abs(over.right - under.right) < 1
         );
       },
-      card as unknown,
-      (await newestOwn(page)) as unknown,
+      card,
+      await newestOwn(page),
     ),
   );
 
@@ -109,7 +109,7 @@ scenario(
     await page.find('button', 'Conversar');
     await backToGroup();
     const search = await page.find('searchbox', 'Pesquisar membros');
-    await page.run((box) => (box as unknown as HTMLElement).focus(), search);
+    await page.run((box) => box.focus(), search);
     await page.find('button', /^Baronesa Abacate Admin/);
     await page.type('0124');
     await page.gone('button', /^Baronesa Abacate Admin/);
@@ -124,7 +124,7 @@ scenario(
     assert.deepEqual(await page.all('button', /^Baronesa Abacate Admin/), []);
     // By LID, with a chat under the number that WhatsApp gives beside it.
     await page.run(
-      (box) => (box as unknown as HTMLInputElement).select(),
+      (box) => (box as HTMLInputElement).select(),
       await page.find('searchbox', 'Pesquisar membros'),
     );
     // Without the search, the last ones are far down, and so is the place to go back to.
@@ -134,7 +134,7 @@ scenario(
     const pipa = await page.find('button', /^~Pipa Vermelha/);
     // The driver would scroll to it by itself, after the place was read.
     await page.run((button) => {
-      (button as unknown as HTMLElement).scrollIntoView({ block: 'center' });
+      button.scrollIntoView({ block: 'center' });
     }, pipa);
     const before = await place();
     assert.ok(before > 0);
@@ -280,11 +280,9 @@ scenario(
       page.run(
         (found, label) =>
           [
-            ...(found as HTMLElement).querySelectorAll(
-              `[aria-label="${label as string}"] bdi`,
-            ),
+            ...found.querySelectorAll(`[aria-label="${label as string}"] bdi`),
           ].map((name) => name.textContent),
-        card as unknown,
+        card,
         list,
       );
     for (const name of ['Irmãs', 'Baronesa', '+1 202 555-0121'])
@@ -324,11 +322,7 @@ scenario(
     await isOverBubble(page, card);
     await page.press('End');
     await until('the end of the names', () =>
-      page.run(
-        (found) =>
-          (found as HTMLElement).querySelector('.lines')!.scrollTop > 0,
-        card as unknown,
-      ),
+      page.run((found) => found.querySelector('.lines')!.scrollTop > 0, card),
     );
     assert.equal(await page.sees('ntregue', card), false);
     // An older runtime does not say who.
@@ -358,10 +352,10 @@ scenario(
       page
         .run(
           (row) =>
-            [
-              ...(row as HTMLElement).querySelectorAll('.meta [aria-label]'),
-            ].map((icon) => icon.getAttribute('aria-label')),
-          (await newestOwn(page)) as unknown,
+            [...row.querySelectorAll('.meta [aria-label]')].map((icon) =>
+              icon.getAttribute('aria-label'),
+            ),
+          await newestOwn(page),
         )
         .then((labels) => labels.includes(label));
     await until('the blue ticks', () => ticks('Lida'));
@@ -370,7 +364,7 @@ scenario(
     await page.type('oi');
     const tick = await page.find('button', 'Lida', await newestOwn(page));
     await page.run((button) => {
-      (button as unknown as HTMLElement).focus();
+      button.focus();
     }, tick);
     await page.press('Enter');
     await page.find('dialog', 'Dados da mensagem');
