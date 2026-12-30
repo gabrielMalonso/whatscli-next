@@ -91,12 +91,14 @@ export class History extends Listeners {
   };
   private readonly call: Call;
   private readonly people: People;
-  private readonly account: string;
+  readonly account: string;
   /** The chat asked for. The runtime answers the same under either identifier. */
   readonly jid: string;
   private pins: readonly Pin[] = [];
   private ending: ReturnType<typeof setTimeout> | undefined;
   private open = true;
+  /** Who needs its messages without the chat on screen. */
+  private holders = 0;
   private working = false;
   private task = Promise.resolve();
   private stale = false;
@@ -125,6 +127,16 @@ export class History extends Listeners {
       account === this.account &&
       (jid === this.jid || (this.view.chat?.joined.includes(jid) ?? false))
     );
+  }
+
+  get isOpen(): boolean {
+    return this.open;
+  }
+
+  /** It can be read until the returned function runs, also when the chat is not on screen. */
+  hold(): () => void {
+    this.holders++;
+    return () => void this.holders--;
   }
 
   /** Reads stop while the chat is not on screen, and so does the highlight. */
@@ -213,7 +225,7 @@ export class History extends Listeners {
   private async run(): Promise<void> {
     this.working = true;
     try {
-      while (this.open) {
+      while (this.open || this.holders) {
         if (this.stale) {
           this.stale = false;
           // Taken out now: one asked for meanwhile is for the next read.

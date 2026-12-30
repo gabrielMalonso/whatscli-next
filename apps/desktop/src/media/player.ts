@@ -1,5 +1,6 @@
 import type { Message } from '../conversation/message.ts';
 import { Listeners } from '../listeners.ts';
+import { linkCodes } from './files.ts';
 import type { Files } from './files.ts';
 import { keyOf } from './saves.ts';
 
@@ -31,6 +32,8 @@ export type Playing = {
   rate: number;
   /** It was asked for, and by now it is heard. */
   begun: boolean;
+  /** Its file came, so it needs the connection no more. */
+  here: boolean;
   /** Of a sticker, the address of the picture that begins with its sound. */
   picture: string | null;
 };
@@ -116,9 +119,11 @@ export class Player extends Listeners {
       // So that it is not left at its end, whatever the element says of where it is.
       if (this.view) this.view = { ...this.view, length: 0 };
       const following = this.view && this.next(this.view.key);
-      if (following && this.track)
-        this.start(trackOf(this.track.files, following), this.next);
-      else this.stop();
+      if (!following || !this.track) return this.stop();
+      const { files } = this.track;
+      // Nothing begins to sound by itself long after, when the connection is back.
+      const plays = files.online || files.get(following.key)?.state === 'ready';
+      this.start(trackOf(files, following), this.next, undefined, plays, true);
     });
   }
 
@@ -159,10 +164,11 @@ export class Player extends Listeners {
       this.start(aside.track, aside.next);
     } else if (!track || !view) return;
     // Its file can have gone meanwhile, with its account.
-    else if (!view.playing)
+    else if (!view.playing) {
       if (this.sound.src) this.play();
-      else this.start(track, this.next);
-    else if (this.sound.src) this.sound.pause();
+      // It waits for the connection, and then for another click.
+      else if (track.files.online) this.start(track, this.next);
+    } else if (this.sound.src) this.sound.pause();
     // Asked for, and not here yet.
     else this.stop();
   }
@@ -282,7 +288,14 @@ export class Player extends Listeners {
     this.sound.load();
   }
 
-  private start(track: Track, next: Next, at?: number, plays = true): void {
+  private start(
+    track: Track,
+    next: Next,
+    at?: number,
+    plays = true,
+    /** After another one, without a click: it waits for a connection instead of giving up. */
+    alone = false,
+  ): void {
     const { key, files, message, short } = track;
     this.empty();
     const from = at ?? (message ? this.leftAt(files.account, message) : 0);
@@ -300,12 +313,18 @@ export class Player extends Listeners {
       length: null,
       rate,
       begun: false,
+      here: false,
       picture: short?.picture ?? null,
     };
     const drop = track.want();
     const check = () => {
       const file = files.get(track.file);
-      if (file?.state === 'failed') this.stop();
+      if (file?.state === 'failed') {
+        if (!alone || !linkCodes.includes(file.code)) return this.stop();
+        if (!this.view?.playing) return;
+        this.view = { ...this.view, playing: false };
+        this.tell();
+      }
       if (file?.state !== 'ready') return;
       stopWaiting();
       const { url } = file;
@@ -313,6 +332,7 @@ export class Player extends Listeners {
         // Another one was asked for meanwhile, or none.
         if (this.track !== track) return;
         this.sound.src = url;
+        if (this.view) this.view = { ...this.view, here: true };
         if (this.view?.playing) this.play();
       };
       if (short) void short.ready.then(hear, hear);

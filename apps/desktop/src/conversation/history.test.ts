@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { tellChanged } from '../bridge.ts';
 import type { Call, ReadCommand } from '../bridge.ts';
+import { followIn } from '../media/following.ts';
 import { Histories, History } from './history.ts';
 import { Everyone, People } from './people.ts';
 
@@ -521,4 +523,32 @@ test('a pin ends by itself, also one too long for a timer', async (t) => {
   t.mock.timers.tick(month);
   history.setOpen(true);
   assert.deepEqual(left(), ['m2']);
+});
+
+test('a chat that was left is read on while one of its audios plays, until that one is deleted', async () => {
+  const { state, history, settled } = runtime(2);
+  void history.refresh();
+  const { messages } = await settled();
+  history.setOpen(false);
+  let gone = 0;
+  const stop = followIn(history, messages[0]!.key, () => gone++);
+  state.receive(1);
+  tellChanged('1');
+  const view = await settled();
+  assert.deepEqual(
+    view.messages.map(({ id }) => id),
+    ['m2', 'm1', 'm0'],
+  );
+  assert.equal(gone, 0);
+  state.rows[1]!.deletion = { status: 'deleted', source: 'revoke' };
+  tellChanged('1');
+  await settled();
+  assert.ok(gone);
+
+  // Nobody needs it any more.
+  stop();
+  const reads = state.asked.length;
+  tellChanged('1');
+  await settled();
+  assert.equal(state.asked.length, reads);
 });

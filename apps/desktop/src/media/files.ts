@@ -70,7 +70,7 @@ export const reasonOf = ({ code, reason }: Failed): string =>
   /^(MEDIA|SAVE|VIEW)_/.test(code) ? reason : 'Não foi possível baixar.';
 
 /** Failures of the link to the runtime, not of the file. */
-const linkCodes = ['NOT_CONNECTED', 'NOT_RUNNING'];
+export const linkCodes = ['NOT_CONNECTED', 'NOT_RUNNING'];
 
 /**
  * The files of one open chat, in memory only. A file comes while something on screen wants
@@ -96,6 +96,11 @@ export class Files extends Listeners {
     this.source = source;
     this.account = account;
     this.connected = connected;
+  }
+
+  /** Whether a file can come now. */
+  get online(): boolean {
+    return this.connected;
   }
 
   /** Null when nothing wanted it so far. */
