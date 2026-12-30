@@ -179,8 +179,6 @@
 
   .avatar {
     flex: none;
-    width: var(--avatar-small);
-    height: var(--avatar-small);
   }
 
   span:not(.avatar) {
@@ -197,5 +195,45 @@
   small {
     color: var(--text-soft);
     font-size: var(--font-size-small);
+  }
+}
+
+/* The panels of the text box. Each says how large it is, and how many tabs it has. */
+.menu-box:is(.emojis, .stickers) {
+  /* From what it opens beside: Floating.tsx reads it. */
+  margin: var(--space) 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-pane);
+
+  .whole {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .tabs {
+    position: relative;
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(var(--tabs), minmax(0, 1fr));
+    padding: calc(var(--space) * 0.75) var(--space);
+    border-bottom: var(--separator) solid var(--line);
+  }
+
+  .tabs button {
+    justify-content: center;
+    height: var(--tool);
+    padding: 0;
+  }
+
+  /* Under the tab of what is on screen. */
+  .tabs > i {
+    position: absolute;
+    bottom: 0;
+    left: var(--space);
+    width: calc((100% - 2 * var(--space)) / var(--tabs));
+    border-bottom: var(--ring) solid var(--main);
+    transition: translate var(--time-panel) var(--ease);
   }
 }

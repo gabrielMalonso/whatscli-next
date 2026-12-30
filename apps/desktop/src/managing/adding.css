@@ -6,10 +6,6 @@
   max-width: calc(100% - 2 * var(--space-large));
   margin: auto;
   padding: calc(var(--space-large) * 1.5) var(--space-large);
-  border: var(--separator) solid var(--line);
-  border-radius: var(--radius-large);
-  background: var(--surface);
-  color: var(--text);
   text-align: center;
 
   &::backdrop {

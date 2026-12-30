@@ -1,28 +1,7 @@
 .forward {
   width: min(var(--reading-width) * 0.8, 100% - 2 * var(--space-large));
-  max-width: none;
   height: min(var(--dialog-height), 100% - 2 * var(--space-large));
   max-height: none;
-  margin: auto;
-  padding: 0;
-  border: var(--separator) solid var(--line);
-  border-radius: var(--radius-large);
-  background: var(--surface);
-  color: var(--text);
-
-  &[open] {
-    display: flex;
-    flex-direction: column;
-  }
-
-  > header {
-    display: flex;
-    flex: none;
-    gap: var(--space);
-    align-items: center;
-    height: var(--bar);
-    padding: 0 var(--space-large);
-  }
 
   > header .whose {
     margin-left: auto;
@@ -116,8 +95,6 @@
 
   .avatar {
     grid-row: auto;
-    width: var(--avatar-small);
-    height: var(--avatar-small);
   }
 
   > footer {
@@ -201,7 +178,7 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .face {
-      animation: forward-pops var(--time-react) var(--ease-pop);
+      animation: motion-pop var(--time-react) var(--ease-pop);
     }
   }
 
@@ -222,11 +199,5 @@
   &[open] .send:enabled {
     background: var(--main);
     color: var(--on-main);
-  }
-}
-
-@keyframes forward-pops {
-  from {
-    transform: scale(var(--pop));
   }
 }

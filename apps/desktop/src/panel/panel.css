@@ -108,16 +108,6 @@
       motion-show var(--time-row) ease-out;
   }
 
-  > header {
-    display: flex;
-    flex: none;
-    gap: var(--space);
-    align-items: center;
-    height: var(--strip);
-    margin-bottom: var(--separator);
-    padding: 0 var(--space-large);
-  }
-
   > header h2 {
     flex: none;
   }
@@ -172,43 +162,18 @@
   }
 
   .card {
-    display: grid;
     gap: calc(var(--space) / 2);
-    justify-items: center;
     padding: var(--space-large);
-    color: var(--text-soft);
     text-align: center;
-    user-select: text;
-  }
-
-  .card h3 {
-    color: var(--text);
-  }
-
-  .card .unnamed {
-    color: var(--text-soft);
-    font-weight: var(--font-weight);
   }
 
   .avatar {
     flex: none;
-    width: var(--avatar-small);
-    height: var(--avatar-small);
   }
 
   .card .avatar {
     width: var(--avatar-large);
     height: var(--avatar-large);
-    margin-bottom: var(--space);
-    border-radius: var(--radius-large);
-    font-size: var(--font-size-emoji);
-  }
-
-  /* Who has no name to take initials from: the drawing is as much of the picture as they are. */
-  .card .avatar > .icon {
-    width: 40%;
-    height: 40%;
-    stroke-width: 1.5;
   }
 
   .members {

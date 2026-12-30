@@ -1,3 +1,35 @@
+/* Who it is: Who.tsx, in the panel and in this box. */
+:is(.panel, .contact) .card {
+  display: grid;
+  justify-items: center;
+  color: var(--text-soft);
+  user-select: text;
+
+  h3 {
+    color: var(--text);
+    font-size: var(--font-size-name);
+    font-weight: var(--font-weight-strong);
+  }
+
+  .unnamed {
+    color: var(--text-soft);
+    font-weight: var(--font-weight);
+  }
+
+  .avatar {
+    margin-bottom: var(--space);
+    border-radius: var(--radius-large);
+    font-size: var(--font-size-emoji);
+  }
+
+  /* Who has no name to take initials from: the drawing is as much of the picture as they are. */
+  .avatar > .icon {
+    width: 40%;
+    height: 40%;
+    stroke-width: 1.5;
+  }
+}
+
 /* Who wrote a message: a small box beside their name or picture. */
 .menu-box.contact {
   width: var(--reactors-width);
@@ -8,36 +40,9 @@
   white-space: normal;
   overflow-wrap: anywhere;
 
-  .card {
-    display: grid;
-    justify-items: center;
-    color: var(--text-soft);
-    user-select: text;
-  }
-
   .avatar {
     width: calc(2 * var(--avatar-small));
     height: calc(2 * var(--avatar-small));
-    margin-bottom: var(--space);
-    border-radius: var(--radius-large);
-    font-size: var(--font-size-emoji);
-  }
-
-  .avatar > .icon {
-    width: 40%;
-    height: 40%;
-    stroke-width: 1.5;
-  }
-
-  h3 {
-    color: var(--text);
-    font-size: var(--font-size-name);
-    font-weight: var(--font-weight-strong);
-  }
-
-  h3.unnamed {
-    color: var(--text-soft);
-    font-weight: var(--font-weight);
   }
 
   .acts {
