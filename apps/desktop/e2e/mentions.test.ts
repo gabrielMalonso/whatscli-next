@@ -122,7 +122,8 @@ scenario(
     await page.gone('listbox', 'Mencionar');
     await page.type('o');
     await page.press('Enter');
-    await seesLast(page, '@baro');
+    // It is drawn before it is asked for.
+    await delivered(page, '@baro');
     assert.deepEqual(sent(), ['@bar', '@baro']);
 
     await page.type('@bar');
