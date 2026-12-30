@@ -211,7 +211,8 @@ mod tests {
             .keep(ONE, Some(json!("oi, tudo bem?")), false)
             .unwrap();
         let start = Instant::now();
-        while open(&path, &[ONE]).all()[ONE] == "oi" {
+        // Opening them again would sweep away the half that is being written.
+        while read(&path).unwrap()[ONE] == "oi" {
             assert!(start.elapsed() < Duration::from_secs(20));
             thread::sleep(Duration::from_millis(20));
         }
