@@ -59,7 +59,7 @@ scenario(
     await world.pressClose();
     // An alert has no name of its own, only its words.
     const notice = await page.find('alert', '');
-    await page.see('Feche de novo para sair assim mesmo.', notice);
+    await page.see('Ação a caminho. Feche de novo', notice);
 
     // The person is already searching when the runtime says no.
     await search(page, 'capi');

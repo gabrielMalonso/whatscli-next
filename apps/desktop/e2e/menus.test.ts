@@ -582,7 +582,7 @@ scenario(
         !account.pending.some(({ command }) => command === 'delete'),
     );
     await world.pressClose();
-    await page.see('Feche de novo para sair assim mesmo.');
+    await page.see('Ação a caminho. Feche de novo');
     assert.equal(deletions(), 2);
     read();
     await page.see('2 mensagens apagadas para mim');

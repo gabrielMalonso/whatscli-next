@@ -239,7 +239,7 @@ scenario(
     );
     assert.equal(account.actions.length, 1);
     await world.pressClose();
-    await page.see('Feche de novo para sair assim mesmo.');
+    await page.see('Ação a caminho. Feche de novo');
     answer();
     await until('the second', () => account.actions.length === 2);
     await page.see('Encaminhada para Clube do Balão');

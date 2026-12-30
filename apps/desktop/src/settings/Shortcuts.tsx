@@ -7,13 +7,14 @@ const shift = mac ? '⇧' : 'Shift';
 /** Keys that are pressed together, or that do as much one as the other. */
 type Keys = readonly string[];
 
+type Shortcut = [what: string, keys: Keys, others?: Keys];
+
+const quits: Shortcut[] = [['Sair (duas vezes)', [command, 'Q']]];
+
 /** Only keys that the app has. Whoever changes one changes it here. */
 const shortcuts = (
   enterSends: boolean,
-): readonly [
-  string,
-  readonly [what: string, keys: Keys, others?: Keys][],
-][] => [
+): readonly [string, readonly Shortcut[]][] => [
   [
     'Em qualquer lugar',
     [
@@ -25,6 +26,7 @@ const shortcuts = (
       ['Diminuir', [command, '−']],
       ['Tamanho normal', [command, '0']],
       ['Fechar', ['Esc']],
+      ...(mac ? quits : []),
     ],
   ],
   [
