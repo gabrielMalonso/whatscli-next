@@ -385,7 +385,8 @@ test('filters and search have their own place, and leaving the search returns to
   take();
   model.search('F');
   await rest();
-  assert.deepEqual(chatReads(take()), ['chats 0', 'chats 100']);
+  // The last one was asked for before the second said that it ends the list.
+  assert.deepEqual(chatReads(take()), ['chats 0', 'chats 100', 'chats 200']);
   assert.ok(texts(model).includes('Digite ao menos 2 letras.'));
   model.search('Farol ');
   assert.deepEqual(jids(model), ['3@lid']);
