@@ -115,17 +115,7 @@ export function mediaFile(value: Record<string, unknown>): MediaRequest {
       `WhatsApp does not show this type as ${media}; send it as a document. Nothing was sent`,
       { details: { reason: 'unsupported-media-type' } },
     );
-  for (const name of [
-    'caption',
-    'fileName',
-    'thumbnail',
-    'width',
-    'height',
-    'seconds',
-    'gif',
-    'voice',
-    'waveform',
-  ])
+  for (const name of Object.values(mediaFields).flat())
     if (
       value[name] !== undefined &&
       !(mediaFields[media] as readonly string[]).includes(name)
