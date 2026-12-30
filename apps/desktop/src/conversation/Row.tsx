@@ -1,4 +1,5 @@
 import { memo, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { Change } from '../actions/doing.ts';
 import { below, opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
@@ -163,7 +164,16 @@ function Once({ message }: { message: Message }) {
   );
 }
 
-function Body({ message }: { message: Message }) {
+/** Whether contacts are all that it shows, which have the hour among them. */
+const onlyContacts = (message: Message): boolean =>
+  message.contacts.length > 0 &&
+  !message.card &&
+  !message.text &&
+  !message.deletion &&
+  !message.viewOnce &&
+  kindOf(message) !== 'waiting';
+
+function Body({ message, meta }: { message: Message; meta: ReactNode }) {
   if (message.deletion)
     return (
       <span className="aside selectable">
@@ -184,7 +194,7 @@ function Body({ message }: { message: Message }) {
       {message.card ? (
         <MessageCard card={message.card} mentions={message.mentions} />
       ) : message.contacts.length > 0 ? (
-        <Contacts contacts={message.contacts} />
+        <Contacts contacts={message.contacts} meta={meta} />
       ) : (
         <Attachment message={message} />
       )}
@@ -282,6 +292,43 @@ function Disappearing({ seconds }: { seconds: number | null }) {
 
 const byAgent = 'Enviada por um agente';
 
+/** The hour, with what is known of the message. */
+function Meta({ message, row }: { message: Message; row: RowProps }) {
+  return (
+    <span className="meta">
+      {message.edited && <span>Editada</span>}
+      {row.sender === 'agent' && (
+        <span className="by" title={byAgent}>
+          <Icon name="agent" label={byAgent} />
+        </span>
+      )}
+      {row.pinned && <Icon name="pin" label="Fixada" />}
+      {message.starred && <Icon name="star" label="Favorita" />}
+      {message.disappearing && <Disappearing {...message.disappearing} />}
+      <time title={message.timestamp ? fullTime(message.timestamp) : undefined}>
+        {clock(message.timestamp)}
+      </time>
+      {message.fromMe && (
+        <Ticks
+          message={message}
+          readReceipts={row.readReceipts}
+          onInfo={row.onInfo}
+        />
+      )}
+      {row.changing && (
+        <span role="status">
+          <Icon name="clock" /> {row.changing}
+        </span>
+      )}
+      {row.unconfirmed && (
+        <span className="unconfirmed">
+          <Icon name="alert" /> Não confirmada. Confira no celular.
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** Drawn again only when its own message, names or sender change. */
 export const Row = memo(function Row(props: RowProps) {
   const { message, day, joined, sender, author, quoted, quotedTone, target } =
@@ -291,6 +338,8 @@ export const Row = memo(function Row(props: RowProps) {
   // One that was there as the row was drawn is not new: rows come and go with the scroll.
   const [had] = useState(reacted);
   const choosing = props.chosen !== null && message !== null;
+  const meta = message && <Meta message={message} row={props} />;
+  const within = message !== null && onlyContacts(message);
   const classes = [
     'entry',
     sender,
@@ -375,42 +424,8 @@ export const Row = memo(function Row(props: RowProps) {
               onOpen={() => props.onQuote(message.quote!)}
             />
           )}
-          <Body message={message} />
-          <span className="meta">
-            {message.edited && <span>Editada</span>}
-            {sender === 'agent' && (
-              <span className="by" title={byAgent}>
-                <Icon name="agent" label={byAgent} />
-              </span>
-            )}
-            {props.pinned && <Icon name="pin" label="Fixada" />}
-            {message.starred && <Icon name="star" label="Favorita" />}
-            {message.disappearing && <Disappearing {...message.disappearing} />}
-            <time
-              title={
-                message.timestamp ? fullTime(message.timestamp) : undefined
-              }
-            >
-              {clock(message.timestamp)}
-            </time>
-            {message.fromMe && (
-              <Ticks
-                message={message}
-                readReceipts={props.readReceipts}
-                onInfo={props.onInfo}
-              />
-            )}
-            {props.changing && (
-              <span role="status">
-                <Icon name="clock" /> {props.changing}
-              </span>
-            )}
-            {props.unconfirmed && (
-              <span className="unconfirmed">
-                <Icon name="alert" /> Não confirmada. Confira no celular.
-              </span>
-            )}
-          </span>
+          <Body message={message} meta={within && meta} />
+          {!within && meta}
           <button
             type="button"
             className="more only-icon"
