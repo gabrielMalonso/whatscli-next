@@ -200,6 +200,7 @@ scenario(
       spelling: true,
       smileys: true,
       photoQuality: 'standard',
+      askWhere: false,
       emojiUsed: [],
       emojiReacted: [],
       emojiOwn: ['✅'],

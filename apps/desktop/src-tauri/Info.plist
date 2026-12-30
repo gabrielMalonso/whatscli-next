@@ -12,5 +12,14 @@
 	<!-- Without this the page has no microphone at all. macOS shows it when it asks. -->
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Para gravar as mensagens de voz que você envia.</string>
+	<!-- What macOS shows if it asks whether the app may use the folder of the downloads. -->
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Para guardar os arquivos que você baixa das conversas.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Para guardar os arquivos que você baixa das conversas.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Para guardar os arquivos que você baixa das conversas.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Para guardar os arquivos que você baixa das conversas.</string>
 </dict>
 </plist>

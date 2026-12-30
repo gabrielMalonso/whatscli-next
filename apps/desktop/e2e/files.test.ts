@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import {
   goTo,
   keyOf,
@@ -299,7 +299,7 @@ scenario(
 );
 
 scenario(
-  'a document is saved whole where the person chooses, or not at all',
+  'a document goes whole to the downloads without a question and replaces nothing, or where the person chooses',
   async (world) => {
     const page = await world.open();
     // Room for the document below the message that leads to it.
@@ -308,33 +308,55 @@ scenario(
     // It has no words to search for, so the way to it is a message nearby.
     await goTo(page, chat, 'Só o celular ainda tem este');
     const sheet = await messageWith(page, 'caixasvsc');
-    // The whole card saves what the app does not open, and so does the arrow.
-    await page.click('button', /^Salvar .*caixasvsc\.csv, 1 kB$/, sheet);
-    await world.answerSave('Escape');
-    await page.click('button', /^Salvar .*caixasvsc\.csv$/, sheet);
-    await world.answerSave('Enter');
-    // Until it is whole it has a hidden name.
-    await until('the file to be saved', () =>
-      world.saved.some(({ name }) => !name.startsWith('.')),
+    // Until they are whole they have a hidden name, or nothing in them.
+    const areSaved = (count: number) =>
+      until(`${count} saved files`, () => {
+        const { saved } = world;
+        return (
+          saved.length === count &&
+          saved.every(({ name, text }) => !name.startsWith('.') && text)
+        );
+      });
+    // The whole card downloads what the app does not open, and so does the arrow.
+    await page.click('button', /^Baixar .*caixasvsc\.csv, 1 kB$/, sheet);
+    await areSaved(1);
+    // The page hears of it a little later.
+    await until('the tick', () =>
+      page.run(
+        (row) => row.querySelector('[aria-label="Baixado"]') !== null,
+        sheet,
+      ),
     );
+    await page.click('button', /^Baixar .*caixasvsc\.csv$/, sheet);
+    await areSaved(2);
     // The arrow was a ring meanwhile, and it still has the keyboard.
     assert.match(
       await page.run(
         () => document.activeElement?.getAttribute('aria-label') ?? '',
       ),
-      /^Salvar .*caixasvsc\.csv$/,
+      /^Baixar .*caixasvsc\.csv$/,
     );
     // Its declared name tries to leave the folder and to hide how it ends.
-    const saved = [
-      {
-        name: '_caixasvsc.csv',
-        mode: 0o600,
-        text: 'fruta;caixas\nlimao;12\nabacaxi;7\n',
-      },
-    ];
-    assert.deepEqual(world.saved, saved);
-    // Giving up the first time asked the runtime for nothing.
-    assert.equal(await downloads(page, sheet, account.commands), 1);
+    const saved = ['_caixasvsc (2).csv', '_caixasvsc.csv'].map((name) => ({
+      name,
+      mode: 0o600,
+      text: 'fruta;caixas\nlimao;12\nabacaxi;7\n',
+    }));
+    const inOrder = () =>
+      world.saved.toSorted((one, other) => (one.name < other.name ? -1 : 1));
+    assert.deepEqual(inOrder(), saved);
+
+    // Giving up the place asks the runtime for nothing.
+    await page.click('button', 'Configurações');
+    await page.click('button', 'Conversas');
+    await page.see('Downloads');
+    await page.click('switch', 'Perguntar onde salvar');
+    await page.press('Escape');
+    await page.gone('dialog', 'Configurações');
+    const again = await messageWith(page, 'caixasvsc');
+    await page.click('button', /^Baixar .*caixasvsc\.csv$/, again);
+    await world.answerSave('Escape');
+    assert.equal(await downloads(page, again, account.commands), 2);
 
     // This one stops half way until the test lets it go on, so only the app can end it.
     const long = () => messageWith(page, 'caixas-de-muitos-anos');
@@ -342,20 +364,20 @@ scenario(
       await isFor(page, await long()),
       2_000_000,
     );
-    await page.click('button', /^Salvar .*csv$/, await long());
+    await page.click('button', /^Baixar .*csv$/, await long());
     await world.answerSave('Enter');
-    await page.find('progressbar', 'Salvando', await long());
+    await page.find('progressbar', 'Baixando', await long());
     // It goes on in another chat, and stops when asked to.
     await openChat(page, 'Clube do Balão');
     await openChat(page, chat);
-    await page.find('progressbar', 'Salvando', await long());
+    await page.find('progressbar', 'Baixando', await long());
     const coming = async () => downloads(page, await long(), account.pending);
     assert.equal(await coming(), 1);
     await page.click('button', /^Cancelar caixas/, await long());
-    await page.find('button', /^Salvar .*csv$/, await long());
+    await page.find('button', /^Baixar .*csv$/, await long());
     await until('the app to let go of it', async () => (await coming()) === 0);
     rest();
-    assert.deepEqual(world.saved, saved);
+    assert.deepEqual(inOrder(), saved);
     assert.deepEqual(account.actions, []);
   },
 );
@@ -363,6 +385,7 @@ scenario(
 scenario(
   'an open photo comes over its preview, in the same place, and a photo and a video are saved whole',
   async (world) => {
+    writeFileSync(world.preferences, '{ "askWhere": true }', { mode: 0o600 });
     const page = await world.open();
     await page.resize(1500, 900);
     const [account] = world.accounts;
@@ -396,7 +419,7 @@ scenario(
       name: RegExp,
       file: string,
     ) => {
-      await page.click('button', `Salvar ${what}`, viewer);
+      await page.click('button', `Baixar ${what}`, viewer);
       await world.answerSave('Enter');
       const [saved] = await until(`${what} to be saved`, () => {
         const found = world.saved.filter((one) => name.test(one.name));
@@ -418,5 +441,21 @@ scenario(
     const player = await page.find('dialog', 'Vídeo');
     await save(player, 'o vídeo', /^Vídeo [\d-]+ [\d.]+\.mp4$/, 'clip.mp4');
     assert.deepEqual(account.actions, []);
+  },
+);
+
+scenario(
+  'without its folder a file is not brought, and the app offers another',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 850);
+    const [account] = world.accounts;
+    await goTo(page, chat, 'Só o celular ainda tem este');
+    const sheet = await messageWith(page, 'caixasvsc');
+    world.dropDownloads();
+    await page.click('button', /^Baixar .*caixasvsc\.csv$/, sheet);
+    await page.see('Sem acesso à pasta.', sheet);
+    await page.find('button', 'Mudar pasta', sheet);
+    assert.equal(await downloads(page, sheet, account.commands), 0);
   },
 );

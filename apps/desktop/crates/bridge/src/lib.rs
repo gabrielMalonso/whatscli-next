@@ -8,6 +8,7 @@ mod adding;
 mod cli;
 pub mod copies;
 mod counts;
+pub mod downloads;
 mod drafts;
 mod help;
 mod journal;

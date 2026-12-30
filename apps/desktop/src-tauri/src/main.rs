@@ -4,6 +4,7 @@
 
 mod accounts;
 mod closing;
+mod downloads;
 mod drafts;
 #[cfg(target_os = "macos")]
 mod full_screen;
@@ -25,6 +26,7 @@ use tauri::AppHandle;
 use tauri::ipc::{Channel, InvokeBody, JavaScriptChannelId, Request, Response};
 use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{Manager, RunEvent, State, Webview, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use whatscli_bridge::downloads::Downloads;
 use whatscli_bridge::transcription::{Transcriber, Untold, Words};
 use whatscli_bridge::{
     AccountState, Bridge, Event, Failed, Fault, Lasts, MediaRequest, Mute, Options, Preferences,
@@ -95,6 +97,7 @@ struct Shell {
     /// The address of the document about to be shown. The only one a frame may go to, once.
     document: Arc<Mutex<Option<String>>>,
     copies: copies::Copies,
+    downloads: Downloads,
     transcriber: Arc<Transcriber>,
 }
 
@@ -216,41 +219,6 @@ where
     };
     window.run_on_main_thread(ask).ok()?;
     Some(told.recv().await??.path().to_owned())
-}
-
-/// Saves one file of a message where the person chooses, and never opens it. It is brought into
-/// memory first, and written only when it is proven whole. False when they chose no place.
-#[tauri::command]
-async fn save_media(
-    window: WebviewWindow,
-    shell: State<'_, Shell>,
-    account: String,
-    ticket: String,
-    request: MediaRequest,
-    name: String,
-    arrived: Channel<Option<usize>>,
-) -> Result<bool, Failure> {
-    let name = saved::file_name(&name);
-    let ask = |dialog: rfd::AsyncFileDialog| dialog.set_file_name(name).save_file();
-    let Some(path) = ask_system(&window, ask).await else {
-        return Ok(false);
-    };
-    let tell = |bytes| drop(arrived.send(Some(bytes)));
-    tell(0);
-    let media = shell
-        .bridge()?
-        .media(&account, ticket, request, tell)
-        .await?;
-    // From here on it can no longer be cancelled.
-    let _ = arrived.send(None);
-    let write = move || saved::write_whole(&path, &media.bytes);
-    match tauri::async_runtime::spawn_blocking(write).await {
-        Ok(Ok(())) => Ok(true),
-        _ => Err(Failure {
-            code: "SAVE_FAILED",
-            message: "Não foi possível gravar nesse lugar.",
-        }),
-    }
 }
 
 /// The words of an audio of a message, from Groq. The audio goes from here straight there: the
@@ -605,7 +573,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Shell {
         document: document.clone(),
         copies: copies::Copies::new(copies::viewer_folder()),
-        // Beside the accounts, in a file of its own.
+        // Beside the accounts, each in a file of its own.
+        downloads: downloads::open(app, path.with_file_name("downloads.json")),
         transcriber: Arc::new(Transcriber::new(path.with_file_name("groq.key"))),
         bridge,
         listener,
@@ -747,7 +716,9 @@ fn main() {
             send_media,
             media,
             cancel_media,
-            save_media,
+            downloads::save_media,
+            downloads::downloads_folder,
+            downloads::choose_downloads,
             open_document,
             open_link,
             transcribe,
