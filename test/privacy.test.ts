@@ -17,7 +17,7 @@ import { CommandError } from '../src/errors.js';
 import { checkAncestors } from '../src/private-paths.js';
 import { rpc } from '../src/rpc.js';
 import { Store } from '../src/store.js';
-import { fakeDaemon, temporary } from './helpers.js';
+import { fakeDaemon, runCli, temporary } from './helpers.js';
 
 const refused = (error: unknown) =>
   error instanceof CommandError && error.code === 'PRECONDITION_FAILED';
@@ -351,25 +351,18 @@ test('the store keeps its directories and files private, whatever the umask is',
   }
 });
 
-test('CLI start/status/stop and offline daemon/probe refuse unsafe ancestry without creating log, lock or state', () => {
+test('CLI start/status/stop and offline daemon/probe refuse unsafe ancestry without creating log, lock or state', async () => {
   const root = temporary();
   chmodSync(root, 0o777);
   const directory = join(root, 'new', 'state');
   for (const action of ['start', 'status', 'stop']) {
-    const child = spawnSync(
-      process.execPath,
-      [
-        'dist/src/cli.js',
-        '--data-dir',
-        directory,
-        action,
-        ...(action === 'start' ? ['--offline'] : []),
-      ],
-      { encoding: 'utf8', timeout: 5000 },
-    );
-    assert.equal(child.status, 1, child.stderr);
-    assert.equal(child.stderr, '');
-    assert.equal(JSON.parse(child.stdout).code, 'PRECONDITION_FAILED');
+    const refused = await runCli(directory, [
+      action,
+      ...(action === 'start' ? ['--offline'] : []),
+    ]);
+    assert.equal(refused.code, 1, refused.stderr);
+    assert.equal(refused.stderr, '');
+    assert.equal(refused.result.code, 'PRECONDITION_FAILED');
     assert.equal(existsSync(join(root, 'new')), false);
   }
   for (const entry of ['daemon', 'probe']) {
@@ -399,7 +392,7 @@ test('CLI start/status/stop and offline daemon/probe refuse unsafe ancestry with
   }
 });
 
-test('CLI preserves an existing public log, symlink or directory instead of opening it for daemon output', () => {
+test('CLI preserves an existing public log, symlink or directory instead of opening it for daemon output', async () => {
   for (const kind of ['public', 'symlink', 'directory']) {
     const directory = temporary();
     const path = join(directory, 'daemon.log');
@@ -411,13 +404,9 @@ test('CLI preserves an existing public log, symlink or directory instead of open
     }
     if (kind === 'symlink') symlinkSync(target, path);
     if (kind === 'directory') mkdirSync(path, { mode: 0o700 });
-    const child = spawnSync(
-      process.execPath,
-      ['dist/src/cli.js', '--data-dir', directory, 'start', '--offline'],
-      { encoding: 'utf8', timeout: 5000 },
-    );
-    assert.equal(child.status, 1);
-    assert.equal(JSON.parse(child.stdout).code, 'PRECONDITION_FAILED');
+    const refused = await runCli(directory, ['start', '--offline']);
+    assert.equal(refused.code, 1);
+    assert.equal(refused.result.code, 'PRECONDITION_FAILED');
     assert.equal(readFileSync(target, 'utf8'), 'Fictional preserved content');
     assert.equal(existsSync(join(directory, 'writer-lock.sqlite')), false);
     if (kind === 'public') {

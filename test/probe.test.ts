@@ -17,8 +17,8 @@ import { recipientJid } from '../src/identity.js';
 import { perform } from '../src/operations.js';
 import { chatOutput, messageOutput } from '../src/output.js';
 import { savePairingQr } from '../src/pairing.js';
-import { decode, encode, Store } from '../src/store.js';
-import { temporary } from './helpers.js';
+import { encode, Store } from '../src/store.js';
+import { runProbe, temporary } from './helpers.js';
 
 const alice = '12025550101@s.whatsapp.net';
 const bob = '12025550102@s.whatsapp.net';
@@ -496,59 +496,36 @@ test('permissions reject public/symlinked storage and a second writer', () => {
 });
 
 test('JSONL process is offline by default, reports partial coverage and refuses mutations', () => {
-  const child = spawnSync(
-    process.execPath,
-    ['dist/src/probe.js', '--data-dir', temporary()],
+  const output = runProbe(temporary(), [
+    '{invalid json}',
+    { id: 'status-1', command: 'status' },
     {
-      encoding: 'utf8',
-      input:
-        [
-          '{invalid json}',
-          encode({ id: 'status-1', command: 'status' }),
-          encode({
-            id: 'send-1',
-            command: 'send',
-            jid: alice,
-            key: 'offline-key',
-            text: 'Example',
-          }),
-          encode({
-            id: 'messages-1',
-            command: 'messages',
-            jid: alice,
-            limit: -1,
-          }),
-          encode({ id: 'qr-1', command: 'pair-qr' }),
-          encode({ id: 'drop-1', command: 'drop-connection' }),
-          encode({ id: 'stop-1', command: 'stop' }),
-        ].join('\n') + '\n',
+      id: 'send-1',
+      command: 'send',
+      jid: alice,
+      key: 'offline-key',
+      text: 'Example',
     },
-  );
-  assert.equal(child.status, 0, child.stderr);
-  const output: {
-    ok: boolean;
-    connection?: string;
-    coverage?: string;
-    recovery?: { state: string };
-    receiveContinuity?: { status: string };
-    error?: string;
-  }[] = child.stdout
-    .trim()
-    .split('\n')
-    .map((line) => decode(line));
+    { id: 'messages-1', command: 'messages', jid: alice, limit: -1 },
+    { id: 'qr-1', command: 'pair-qr' },
+    { id: 'drop-1', command: 'drop-connection' },
+    { id: 'stop-1', command: 'stop' },
+  ]);
   assert.equal(output.length, 7);
   assert.equal(output[0]?.ok, false);
   assert.equal(output[1]?.connection, 'offline');
   assert.equal(output[1]?.coverage, 'partial');
-  assert.equal(output[1]?.recovery?.state, 'offline');
-  assert.equal(output[1]?.receiveContinuity?.status, 'unproven');
+  assert.partialDeepStrictEqual(output[1], {
+    recovery: { state: 'offline' },
+    receiveContinuity: { status: 'unproven' },
+  });
   assert.equal(output[2]?.ok, false);
-  assert.match(output[2]?.error ?? '', /test-jid/);
+  assert.match(String(output[2]?.error), /test-jid/);
   assert.equal(output[3]?.ok, false);
   assert.equal(output[4]?.ok, false);
-  assert.match(output[4]?.error ?? '', /qrAvailable/);
+  assert.match(String(output[4]?.error), /qrAvailable/);
   assert.equal(output[5]?.ok, false);
-  assert.match(output[5]?.error ?? '', /not open/);
+  assert.match(String(output[5]?.error), /not open/);
   assert.equal(output[6]?.ok, true);
 });
 

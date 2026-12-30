@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -10,7 +10,6 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import { start } from '../src/cli-start.js';
 import { rpc, RpcError } from '../src/rpc.js';
 import { Store } from '../src/store.js';
@@ -19,7 +18,6 @@ import { publicResponse, uncertain } from './fixtures/responses.js';
 import { contactCard } from '../src/contact-card.js';
 import { fakeDaemon, runCli, runProbe, temporary } from './helpers.js';
 
-const runFile = promisify(execFile);
 const jid = '12025550101@s.whatsapp.net';
 
 const cli = async (directory: string, ...args: string[]) =>
@@ -354,10 +352,7 @@ test('offline CLI chat filters preserve state, exact identity and redaction acro
   assert.equal((await cli(directory, 'start', '--offline')).ok, true);
   const before = await cli(directory, 'chat', '--jid', jid);
   const events = await cli(directory, 'events');
-  const { stdout } = await runFile(process.execPath, [
-    'dist/src/cli.js',
-    '--data-dir',
-    directory,
+  const shown = await runCli(directory, [
     'chats',
     '--unread',
     'true',
@@ -366,8 +361,8 @@ test('offline CLI chat filters preserve state, exact identity and redaction acro
     '--limit',
     '1',
   ]);
-  assert.equal(stdout.trim().split('\n').length, 1);
-  const filtered = JSON.parse(stdout) as {
+  assert.equal(shown.code, 0, shown.stderr);
+  const filtered = shown.result as {
     data: { jid: string; activityAt?: number }[];
     connection: string;
   };
@@ -380,7 +375,7 @@ test('offline CLI chat filters preserve state, exact identity and redaction acro
   );
   assert.equal(filtered.data[0]?.activityAt, 200);
   assert.doesNotMatch(
-    stdout,
+    JSON.stringify(filtered),
     /DELETED_CHAT_BODY|PRIVATE_CHAT_SECRET|messageSecret|messages|mediaKey/,
   );
   assert.deepEqual(
@@ -687,37 +682,22 @@ test('decision: compact JSON is the only output format; --output is refused and 
   const { requests: commands } = await fakeDaemon(t, directory, () =>
     publicResponse(uncertain),
   );
-  const invoke = (args: string[], env: NodeJS.ProcessEnv = process.env) =>
-    runFile(
-      process.execPath,
-      ['dist/src/cli.js', '--data-dir', directory, ...args],
-      { timeout: 5000, env },
-    );
-
+  const request = ['request', '--key', uncertain.key];
   for (const flag of [['--output', 'full'], ['--output=compact']]) {
-    await assert.rejects(
-      invoke(['request', '--key', uncertain.key, ...flag]),
-      (error) => {
-        assert.ok(error && typeof error === 'object' && 'stdout' in error);
-        const refused = JSON.parse(String(error.stdout)) as Record<
-          string,
-          unknown
-        >;
-        assert.equal(refused.ok, false);
-        assert.equal(refused.code, 'INVALID_ARGUMENT');
-        return true;
-      },
-    );
+    const refused = await runCli(directory, [...request, ...flag]);
+    assert.equal(refused.code, 1);
+    assert.equal(refused.result.ok, false);
+    assert.equal(refused.result.code, 'INVALID_ARGUMENT');
   }
   assert.equal(commands.length, 0);
 
-  const plain = await invoke(['request', '--key', uncertain.key]);
-  const withEnv = await invoke(['request', '--key', uncertain.key], {
-    ...process.env,
-    WHATSCLI_OUTPUT: 'full',
+  const plain = await runCli(directory, request);
+  assert.equal(plain.code, 0, plain.stderr);
+  const { code, result: output } = await runCli(directory, request, {
+    env: { ...process.env, WHATSCLI_OUTPUT: 'full' },
   });
-  assert.equal(withEnv.stdout, plain.stdout);
-  const output = JSON.parse(withEnv.stdout) as Record<string, unknown>;
+  assert.equal(code, 0);
+  assert.equal(JSON.stringify(output), JSON.stringify(plain.result));
   // Compact omits the static envelope defaults that full output carried.
   for (const field of ['id', 'source', 'coverage', 'appState', 'issues'])
     assert.equal(field in output, false, field);

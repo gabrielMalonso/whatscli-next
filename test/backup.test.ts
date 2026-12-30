@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
@@ -18,7 +17,6 @@ import {
 import { dirname, join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import { proto } from 'baileys';
 import { sqliteAuth } from '../src/auth.js';
 import { createBackup } from '../src/backup.js';
@@ -28,9 +26,8 @@ import { createRuntime } from '../src/runtime.js';
 import { rpc, RpcError } from '../src/rpc.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
-import { runProbe, spawnDaemon, temporary } from './helpers.js';
+import { runCli, runProbe, spawnDaemon, temporary } from './helpers.js';
 
-const runFile = promisify(execFile);
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';
 const group = '120363000000000001@g.us';
@@ -624,14 +621,10 @@ test(
 );
 
 async function cli(directory: string, ...args: string[]) {
-  const { stdout, stderr } = await runFile(
-    process.execPath,
-    ['dist/src/cli.js', '--data-dir', directory, ...args],
-    { timeout: 10000 },
-  );
+  const { code, result, stderr } = await runCli(directory, args);
+  assert.equal(code, 0, `${args[0]}: ${JSON.stringify(result)} ${stderr}`);
   assert.equal(stderr, '');
-  assert.equal(stdout.trim().split('\n').length, 1);
-  return object(JSON.parse(stdout));
+  return result;
 }
 
 test('JSONL backup preserves correlation and request validation, without a connection or raw state', () => {
