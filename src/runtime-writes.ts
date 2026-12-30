@@ -11,6 +11,7 @@ import type { ChangeRequest } from './chat-change-queue.js';
 import type { Change, ChangeOperation } from './chat-changes.js';
 import { contactCard } from './contact-card.js';
 import { CommandError } from './errors.js';
+import { groupForSend, oneSend } from './group-for-send.js';
 import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
 import { prepareFile } from './media.js';
@@ -94,7 +95,7 @@ export function chatWrites({
       if (phase === 'invoke') state.invoked = true;
       else state.replay = true;
     };
-    return performOperation(...args);
+    return oneSend(() => performOperation(...args));
   }
   /** As WhatsApp Web does, or the chat would come back pinned. Never rejects. */
   async function unpinArchived(key: string, named: string): Promise<void> {
@@ -553,7 +554,7 @@ export function chatWrites({
       }
     }
   }
-  return { write, changes };
+  return { write, changes, groupForSend };
 }
 
 type MarkOperation = Extract<
