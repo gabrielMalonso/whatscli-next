@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -250,7 +248,8 @@ test('over the socket a commit answers at once, a client can leave, and a stop d
   configureObservability(directory, true);
   const { child, exited, diagnostics } = spawnDaemon(directory, 'events');
   t.after(() => child.kill('SIGKILL'));
-  while (!existsSync(join(directory, 'control.sock'))) await delay(10);
+  // The file of the socket is there a moment before it takes connections.
+  await once(child, 'message', { signal: AbortSignal.timeout(5000) });
   const say = async (...said: Said) => {
     child.send(said);
     const [{ committed }] = (await once(child, 'message')) as [Committed];
