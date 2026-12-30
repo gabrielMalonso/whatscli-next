@@ -469,6 +469,49 @@ scenario(
 );
 
 scenario(
+  'the files among the chosen messages come one after the other, and are said once',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 850);
+    const [account] = world.accounts;
+    await goTo(page, chat, 'Só o celular ainda tem este');
+    const long = await messageWith(page, 'caixas-de-muitos-anos');
+    const rest = account.holdAnswersTo(await isFor(page, long), 2_000_000);
+    await page.rightClick(
+      await page.find(
+        'button',
+        /^Baixar .*csv, 1 kB$/,
+        await messageWith(page, 'caixasvsc'),
+      ),
+    );
+    await page.click('menuitem', 'Selecionar');
+    await page.find('button', 'Baixar 1 arquivo');
+    await page.click(
+      'checkbox',
+      /^Selecionar/,
+      await messageWith(page, 'caixas-de-muitos-anos'),
+    );
+    await page.click('button', 'Baixar 2 arquivos');
+    // The choice ends, and what is late says so.
+    await page.gone('button', 'Cancelar a seleção');
+    await page.see('Baixando 2 de 2…');
+    assert.deepEqual(
+      world.saved.map(({ name }) => name),
+      ['_caixasvsc.csv'],
+    );
+    rest();
+    // The server takes some ten seconds with this one.
+    await until('both files', () => page.sees('2 arquivos baixados'), 30_000);
+    await page.find('button', 'Mostrar na pasta');
+    assert.deepEqual(world.saved.map(({ name }) => name).toSorted(), [
+      '_caixasvsc.csv',
+      'caixas-de-muitos-anos.csv',
+    ]);
+    assert.deepEqual(account.actions, []);
+  },
+);
+
+scenario(
   'without its folder a file is not brought, and the app offers another',
   async (world) => {
     const page = await world.open();

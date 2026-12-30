@@ -266,7 +266,7 @@ A heart puts a sticker among the favorites of WhatsApp, the same as on the phone
 
 - **Shift and a click** do the same to all between the last click and this one. Only the messages that are loaded are there.
 - **The arrows** go from one message to another, starting at the last one chosen, and the space bar chooses. With Shift, each one that they reach is chosen too. Esc ends the choice.
-- **What can be done** is in the bar, which takes the place of the text box: a star, forward and delete. `src/select` has the boxes, the bar and these rules.
+- **What can be done** is in the bar, which takes the place of the text box: a star, forward, delete, and "Baixar (5)", which [downloads](media.md#several-files) the files among them and ends the choice. Cmd+S does the same (Ctrl+S on Linux). `src/select` has the boxes, the bar and these rules.
 
 ## Photos, videos, audio and documents
 

@@ -61,6 +61,7 @@ const shortcuts = (
       ['Mudar de mensagem', ['↑', '↓']],
       ['Selecionar', ['Espaço']],
       ['Selecionar várias', [shift, '↑'], [shift, '↓']],
+      ['Baixar', [command, 'S']],
       ['Cancelar', ['Esc']],
     ],
   ],

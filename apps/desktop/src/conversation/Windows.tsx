@@ -7,6 +7,8 @@ import { EmojiPanel } from '../emoji/EmojiPanel.tsx';
 import { Forward } from '../forward/Forward.tsx';
 import { forwardable } from '../forward/forwarding.ts';
 import type { Forwarding } from '../forward/forwarding.ts';
+import { downloads } from '../media/downloading.ts';
+import { downloadable } from '../media/downloads.ts';
 import { AboutCard } from '../panel/About.tsx';
 import { SelectBar } from '../select/Select.tsx';
 import { Pinning } from '../pinning/Pinning.tsx';
@@ -27,6 +29,7 @@ export function ChoiceBar({
   const { chat, online, changing } = acting;
   const sources = picks.flatMap((message) => forwardable(message) ?? []);
   const starAll = starring(picks, acting);
+  const files = picks.filter(downloadable);
   return (
     <SelectBar
       count={picks.length}
@@ -63,6 +66,19 @@ export function ChoiceBar({
           run: () => setUnwanted(picks),
         },
       ]}
+      main={{
+        label: `Baixar (${files.length})`,
+        full:
+          files.length === 1
+            ? 'Baixar 1 arquivo'
+            : `Baixar ${files.length} arquivos`,
+        icon: 'save',
+        disabled: !files.length,
+        run: ({ altKey }) => {
+          endChoice();
+          void downloads.startAll(chat.account, files, { ask: altKey });
+        },
+      }}
       onWalk={onWalk}
       onCancel={endChoice}
     />

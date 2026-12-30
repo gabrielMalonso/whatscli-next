@@ -111,6 +111,17 @@ A [toast](toasts.md) says how it ended (`src/media/downloads.ts`): "Foto baixada
 
 The dialog is [`rfd`](https://github.com/PolyMeilex/rfd), used only by `src-tauri`.
 
+### Several files
+
+"Baixar (5)", while [messages are being chosen](conversation.md#choosing-messages), downloads the photos, videos, audios and documents among them, and counts only those. Asked for by the owner on 2026-12-30, who approved it in a sample and has not reviewed this text yet.
+
+- **They come one at a time**, the oldest first, each by the steps above, loose in the folder. Leaving the chat stops nothing. One that is already on its way is left out.
+- **One toast for all**: after a second, "Baixando 2 de 5…" with "Cancelar", which keeps those that are saved. Then "5 arquivos baixados", whose "Mostrar" shows them all.
+- **Some that fail** do not stop the others: "2 de 5 falharam", and "Tentar de novo" asks only for those. When all of them are only on the phone, it says "2 de 5 expiraram" and offers "Pedir ao celular". No other button asks the phone.
+- **Without a place to write** it stops at the first one, says why, and goes on with the rest once there is another.
+- **With Option on the click**, or when the settings ask for the place, the system asks once, for the folder of all of them, and a new try goes there too. It is only for these files (`place_for_several`): the page has a ticket for it, and never the path.
+- **Closing the app** while some wait for their turn is held once, and no account is turned off or removed meanwhile.
+
 ## Profile pictures
 
 `src/list/pictures.ts` keeps them, and `Avatar` draws them wherever a person or a group is: the list, the header, the panel, the members, who reacted, the windows, and [beside the messages of a group](conversation.md#what-it-shows). The initials are there at once. The picture is drawn over them, in the same place, so nothing moves. `src/AccountPicture.tsx` does the same with an account's own picture in the bar, under its count and state. Where an account only says whose a chat is, it keeps its letters: two accounts can have the same picture.

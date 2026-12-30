@@ -15,6 +15,9 @@ export type Save =
   | { state: 'saved' }
   | Failed;
 
+/** How one is asked for: see `Saves.start`. */
+export type How = { reupload?: boolean; ask?: boolean; folder?: string | null };
+
 /** How it ended. Null when it did not begin, was cancelled, or the person chose no place. */
 export type Ended = { state: 'saved'; ticket: string } | Failed | null;
 
@@ -93,20 +96,23 @@ export class Saves extends Listeners {
 
   /**
    * `reupload` lets the phone be asked for it, so only a click on that may say so. `ask` is to choose
-   * the place, and what failed is tried again as it was.
+   * the place, and what failed is tried again as it was. `folder` is of one among several,
+   * whose place is known: the ticket of the folder that was chosen, or null for the downloads.
    */
   async start(
     account: string,
     message: Message,
     name: string,
-    { reupload = false, ask = false } = {},
+    { reupload = false, ask = false, folder }: How = {},
   ): Promise<Ended> {
     // No button offers it. The runtime refuses it too.
     if (message.media?.viewOnce) return null;
     const key = keyOf(account, message);
     const before = this.entries.get(key);
     if (this.isGoing(account, message)) return null;
-    const asks = ask || (before?.save.state === 'failed' && before.ask);
+    const asks =
+      folder === undefined &&
+      (ask || (before?.save.state === 'failed' && before.ask));
     const ticket = crypto.randomUUID();
     const put = (save: Save | null) => {
       // Cancelled, and perhaps started again.
@@ -120,7 +126,7 @@ export class Saves extends Listeners {
         account,
         ticket,
         { ...requestOf(message), reupload },
-        { name, ask: asks },
+        { name, ask: asks, folder: folder ?? null },
         (arrived) => {
           // It can come after the answer, which is the end.
           const state = this.entries.get(key)?.save.state;

@@ -7,6 +7,7 @@ What the app says of an action, such as "Conversa arquivada", with "Desfazer". A
 - **A drawing for each kind**: done, attention, error and on its way. Attention is for what was not confirmed or did not end as asked, and an error for what was refused.
 - **Few words.** The name of the chat stands below them only when another toast has the same words.
 - **Another thing to do** can stand in the place of "Desfazer", such as "Mostrar" of [a download](media.md#a-saved-file). It is done once, and the toast goes with the click.
+- **What takes several steps** changes its words in place, as "Baixando 2 de 5…" of [several files](media.md#several-files).
 - **"Desfazer" is a word** in the color of the app, and all the end of the toast is its button.
 - **With the chats of several accounts in one list**, the picture of the account stands before the words, with the drawing on its corner, and "Desfazer" has the color of the account. Its name is there for the mouse and for a screen reader.
 - Those of an account show while it is on screen, also over the settings. Those of the app itself always do.

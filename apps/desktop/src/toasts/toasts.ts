@@ -107,6 +107,35 @@ export class Toasts extends Listeners {
     return () => this.end(toast);
   }
 
+  /**
+   * Says how something goes, which can be stopped once, and stays where it is as its words change.
+   * Nothing brings it back once it is closed.
+   */
+  follow(
+    account: string,
+    text: string,
+    stop: Action,
+  ): { tell: (text: string) => void; end: () => void } {
+    const run = () => this.end(toast, stop.run);
+    const id = ++this.count;
+    let toast: Toast = {
+      id,
+      account,
+      kind: 'busy',
+      text,
+      action: { ...stop, run },
+    };
+    this.set([...this.toasts, toast]);
+    return {
+      tell: (text) => {
+        const before = toast;
+        toast = { ...before, text };
+        this.set(this.toasts.map((one) => (one === before ? toast : one)));
+      },
+      end: () => this.end(toast),
+    };
+  }
+
   /** Not one that took its place, and nothing twice. */
   private end(toast: Toast, then?: () => void): void {
     if (!this.toasts.includes(toast)) return;

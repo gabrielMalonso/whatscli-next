@@ -720,6 +720,7 @@ fn main() {
             downloads::downloads_folder,
             downloads::choose_downloads,
             downloads::show_downloads,
+            downloads::place_for_several,
             open_document,
             open_link,
             transcribe,

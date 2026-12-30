@@ -1,6 +1,8 @@
 import {
   cancelMedia,
   chooseDownloads,
+  holdClosing,
+  placeForSeveral,
   saveMedia,
   showDownloads,
 } from '../bridge.ts';
@@ -13,4 +15,6 @@ export const saves = new Saves(saveMedia, cancelMedia);
 export const downloads = new Downloads(saves, toasts, {
   show: showDownloads,
   choose: chooseDownloads,
+  place: placeForSeveral,
+  hold: holdClosing('download'),
 });

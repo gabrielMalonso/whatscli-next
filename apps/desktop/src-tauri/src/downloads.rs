@@ -36,13 +36,15 @@ pub struct Place {
     name: String,
     /// The person wants to choose it, this time.
     ask: bool,
+    /// The ticket of a folder that they chose for several, with `place_for_several`.
+    folder: Option<String>,
 }
 
 enum To {
     /// Whatever is there was seen by the person in the dialog.
     File(PathBuf),
-    /// Beside what is there, and never in its place.
-    Folder(PathBuf),
+    /// Beside what is there, and never in its place. Without it the app says `Failure`.
+    Folder(PathBuf, Failure),
 }
 
 /// Saves one file of a message in the folder of the downloads, or where the person chooses, and
@@ -60,7 +62,11 @@ pub async fn save_media(
 ) -> Result<bool, Failure> {
     let bridge = shell.bridge()?;
     let name = saved::file_name(&place.name);
-    let to = if place.ask || bridge.preferences().ask_where {
+    let to = if let Some(folder) = place.folder {
+        // It is of these files only, so another folder of the downloads would not help.
+        let folder = shell.downloads.asked(&folder).ok_or(NOT_WRITTEN)?;
+        To::Folder(folder, NOT_WRITTEN)
+    } else if place.ask || bridge.preferences().ask_where {
         let suggested = name.clone();
         let ask = |dialog: rfd::AsyncFileDialog| dialog.set_file_name(suggested).save_file();
         match ask_system(&window, ask).await {
@@ -70,7 +76,7 @@ pub async fn save_media(
     } else {
         // Before a large file comes for nothing.
         let folder = shell.downloads.folder().filter(|folder| folder.is_dir());
-        To::Folder(folder.ok_or(NO_FOLDER)?)
+        To::Folder(folder.ok_or(NO_FOLDER)?, NO_FOLDER)
     };
     let tell = |bytes| drop(arrived.send(Some(bytes)));
     tell(0);
@@ -83,10 +89,10 @@ pub async fn save_media(
         To::File(path) => saved::write_whole(&path, &media.bytes)
             .map(|()| path)
             .map_err(|_| NOT_WRITTEN),
-        To::Folder(folder) => {
+        To::Folder(folder, without) => {
             saved::write_new(&folder, &name, &media.bytes).map_err(|error| match error.kind() {
                 // It went meanwhile, or the system does not let the app in.
-                io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied => NO_FOLDER,
+                io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied => without,
                 _ => NOT_WRITTEN,
             })
         }
@@ -95,6 +101,26 @@ pub async fn save_media(
     let path = written.map_err(|_| NOT_WRITTEN)??;
     shell.downloads.wrote(ticket, path);
     Ok(true)
+}
+
+/// Asks once for the folder of several files, if the person or the settings want to choose it. True
+/// when `ticket` now names one, false when they go to the downloads, and None when the person gave up.
+#[tauri::command]
+pub async fn place_for_several(
+    window: WebviewWindow,
+    shell: State<'_, Shell>,
+    ticket: String,
+    ask: bool,
+) -> Result<Option<bool>, Failure> {
+    if !ask && !shell.bridge()?.preferences().ask_where {
+        return Ok(Some(false));
+    }
+    let ask = |dialog: rfd::AsyncFileDialog| dialog.pick_folder();
+    let Some(folder) = ask_system(&window, ask).await else {
+        return Ok(None);
+    };
+    shell.downloads.ask(ticket, folder);
+    Ok(Some(true))
 }
 
 /// Shows in their folder the files that these tickets saved.
