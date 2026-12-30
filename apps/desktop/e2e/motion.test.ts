@@ -285,10 +285,44 @@ scenario(
     });
     assert.equal(seen.names.includes('Dona Marmota'), false);
     assert.ok(seen.left === 1 && seen.moving, JSON.stringify(seen));
-    await page.click('button', 'Desfazer');
+    // The toast as it begins to come in: under the mouse, and higher once it is there.
+    const undo = await page.find('button', 'Desfazer');
+    const at = await page.run((undo) => {
+      const button = undo as unknown as HTMLElement;
+      button
+        .closest('.toast')!
+        .animate([{ transform: 'translateY(100%)' }, {}], { duration: 1 })
+        .pause();
+      const { left, width, top } = button.getBoundingClientRect();
+      return { x: left + width / 2, y: (top + innerHeight) / 2 };
+    }, undo as unknown);
+    // Whoever moves away before letting go changed their mind.
+    await page.point(at, 'down');
+    await page.point({ ...at, y: at.y - 200 }, 'up');
+    await page.drawn();
+    assert.deepEqual(await page.all('option', /^Dona Marmota/), []);
+    await page.point(at, 'down');
+    const isUnder = await page.run(
+      (undo, { x, y }) => {
+        const button = undo as unknown as HTMLElement;
+        for (const move of button.closest('.toast')!.getAnimations())
+          move.finish();
+        return button.contains(document.elementFromPoint(x, y));
+      },
+      undo as unknown,
+      at,
+    );
+    assert.equal(isUnder, false);
+    await page.point(at, 'up');
     await page.find('option', /^Dona Marmota/);
     answer();
+    const [account] = world.accounts;
+    await until('the undo', () => account.actions.length > 1);
     await still(page);
+    assert.deepEqual(
+      account.actions.map(({ value }) => value),
+      [true, false],
+    );
     const wrong = await page.run(
       () =>
         [...document.querySelectorAll<HTMLElement>('.all .block')].flatMap(

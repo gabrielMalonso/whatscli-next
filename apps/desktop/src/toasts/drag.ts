@@ -80,3 +80,30 @@ export function drag(
   );
   toast.addEventListener('pointercancel', () => end(false), { signal });
 }
+
+/**
+ * From a press on a button of a toast: letting go is a click on it, also when the toast went from
+ * under the mouse meanwhile, as when it still comes in or makes room for a menu. Whoever moves the
+ * mouse away before takes the press back, as on any button.
+ */
+export function hold(press: PointerEvent, button: HTMLElement): void {
+  const ends = new AbortController();
+  const { signal } = ends;
+  // The click then goes to the button, wherever the mouse is let go.
+  button.setPointerCapture(press.pointerId);
+  button.addEventListener(
+    'click',
+    (click) => {
+      const { clientX: x, clientY: y, detail } = click;
+      const { left, right, top, bottom } = button.getBoundingClientRect();
+      const isOver = x >= left && x <= right && y >= top && y <= bottom;
+      const isNear = Math.hypot(x - press.clientX, y - press.clientY) <= slack;
+      // The keyboard has no place.
+      if (detail && !isOver && !isNear) click.stopPropagation();
+    },
+    { signal, once: true },
+  );
+  // Without a click, the next one is not of this press.
+  for (const end of ['pointercancel', 'pointerdown'])
+    button.addEventListener(end, () => ends.abort(), { signal });
+}

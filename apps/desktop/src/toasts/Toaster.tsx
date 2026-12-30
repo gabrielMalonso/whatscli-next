@@ -14,7 +14,7 @@ import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import { leave } from '../motion.ts';
 import { tinted } from '../tint.tsx';
-import { drag } from './drag.ts';
+import { drag, hold } from './drag.ts';
 import { keepInPlace } from './place.ts';
 import type { Kind, Toast, Toasts } from './toasts.ts';
 import './toasts.css';
@@ -261,7 +261,9 @@ function Card({
       }}
       onPointerDown={({ button, target, currentTarget, nativeEvent }) => {
         if (button !== 0 || kind === 'busy') return;
-        if ((target as Element).closest('button, .quotes')) return;
+        const pressed = (target as Element).closest('button');
+        if (pressed) return hold(nativeEvent, pressed);
+        if ((target as Element).closest('.quotes')) return;
         const edge = box.dataset.edge === 'top' ? -1 : 1;
         drag(nativeEvent, currentTarget, edge, onHeld, onClose);
       }}
