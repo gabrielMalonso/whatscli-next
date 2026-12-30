@@ -1,24 +1,6 @@
 /* A window that asks before something is done. It can open over the conversation, the list or the
    settings. */
 .asking {
-  width: min(var(--asking-width), 100% - 2 * var(--space-large));
-  margin: auto;
-  padding: var(--pane-edge);
-  animation:
-    menu-grow var(--time-menu) var(--ease),
-    motion-show calc(var(--time-menu) * 0.7) ease-out;
-
-  /* A picture of the closed one, with the shade that was behind it: see src/motion.ts. */
-  &.leaving {
-    position: fixed;
-    /* As a menu, over the lines of the window. */
-    z-index: 3;
-    margin: 0;
-    box-shadow: 0 0 0 100vmax var(--veil);
-    pointer-events: none;
-    animation: motion-gone var(--time-gone) ease-out forwards;
-  }
-
   form > h2 {
     font-size: var(--font-size-name);
     font-weight: var(--font-weight-strong);

@@ -6,9 +6,9 @@ const bars =
   '.list > header, .conversation > header, .panel > header, .viewer > header';
 /** What the mouse does something else with, in those bars. */
 const taken = 'button, input, .conversation > header :is(h2, .detail)';
-/** Over the settings the strip is of their window, which begins below it. */
+/** Over a window of the app the strip is of that one, which begins below it. */
 const isOver = (target: Element, y: number): boolean =>
-  target.matches('.large') && y < parseFloat(getComputedStyle(target).top);
+  target.matches('.modal') && y < parseFloat(getComputedStyle(target).top);
 export const isBar = ({ target, clientY }: MouseEvent): boolean =>
   document.documentElement.classList.contains('window-buttons') &&
   target instanceof Element &&

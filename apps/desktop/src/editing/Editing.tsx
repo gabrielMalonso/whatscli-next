@@ -23,6 +23,7 @@ import { useTextBox } from '../conversation/box.ts';
 import { composing } from '../conversation/typing.ts';
 import { tooLong } from '../conversation/writing.ts';
 import { Icon } from '../list/icons.tsx';
+import { Modal, shut } from '../modal/Modal.tsx';
 import './editing.css';
 
 /** Writes a message again, below it as it is now. Only its key or the button saves, once. */
@@ -51,7 +52,6 @@ export function Editing({
   reread: (key: string) => Promise<void>;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
   const stored = message.text ?? '';
@@ -79,7 +79,6 @@ export function Editing({
   };
   const [late, setLate] = useState(false);
   useEffect(() => {
-    dialog.current!.showModal();
     const box = field.current!;
     box.focus();
     box.setSelectionRange(box.value.length, box.value.length);
@@ -114,7 +113,7 @@ export function Editing({
       online,
       reread,
     );
-    dialog.current!.close();
+    shut(field.current!);
   };
   const keys = useTextBox(field, save);
   const mentioning = useMentioning(
@@ -130,23 +129,13 @@ export function Editing({
   );
   const next = toSave(words);
   return (
-    <dialog
-      ref={dialog}
+    <Modal
+      name="Editar mensagem"
+      size="medium"
       className="editing"
-      aria-labelledby="editing-title"
+      stays
       onClose={onClose}
     >
-      <header>
-        <button
-          type="button"
-          className="only-icon"
-          aria-label="Fechar"
-          onClick={() => dialog.current!.close()}
-        >
-          <Icon name="close" />
-        </button>
-        <h2 id="editing-title">Editar mensagem</h2>
-      </header>
       <div className="before">
         {/* Only to be seen: its photo, links and menu are for the conversation. */}
         <ol className="entries" inert>
@@ -200,6 +189,6 @@ export function Editing({
           <Icon name="sent" />
         </button>
       </div>
-    </dialog>
+    </Modal>
   );
 }

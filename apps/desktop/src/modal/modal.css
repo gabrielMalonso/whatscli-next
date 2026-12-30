@@ -1,0 +1,149 @@
+/* Every window over the app, but an open photo or file, which takes all of it: see grow.css. */
+.modal {
+  margin: auto;
+  border: var(--separator) solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  color: var(--text);
+
+  /* The app behind it. */
+  &::backdrop {
+    background: var(--veil);
+    animation: motion-show var(--time-menu) ease-out;
+  }
+
+  /* Below the buttons of macOS. The search window is already below the strip. */
+  &:modal:not(.finder) {
+    top: var(--buttons-height);
+  }
+
+  /* A picture of the closed one, with the shade that was behind it: see src/motion.ts. */
+  &.leaving {
+    position: fixed;
+    /* As a menu, over the lines of the app. */
+    z-index: 3;
+    margin: 0;
+    box-shadow: 0 0 0 100vmax var(--veil);
+    pointer-events: none;
+  }
+}
+
+:root.window-buttons .modal:modal:not(.finder) {
+  max-height: calc(100% - var(--buttons-height) - 2 * var(--space-large));
+}
+
+/* What is modal stands outside of it, and stays sharp. Not `backdrop-filter`: WebKitGTK does
+   not draw it without a graphics card. */
+#root:has(.modal:modal) {
+  filter: blur(var(--veil-blur));
+}
+
+/* The sizes. Each weighs one class, so that the style of a window says otherwise by coming later.
+   This one asks one thing. */
+:where(.modal).small {
+  width: min(var(--asking-width), 100% - 2 * var(--space-large));
+  padding: var(--pane-edge);
+  animation:
+    menu-grow var(--time-menu) var(--ease),
+    motion-show calc(var(--time-menu) * 0.7) ease-out;
+
+  &.leaving {
+    animation: motion-gone var(--time-gone) ease-out forwards;
+  }
+}
+
+/* A title beside its X, and what is in it below. */
+:where(.modal).medium {
+  width: min(var(--reading-width), 100% - 2 * var(--space-large));
+  max-width: none;
+  padding: 0;
+
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  > header {
+    display: flex;
+    flex: none;
+    gap: var(--space);
+    align-items: center;
+    height: var(--bar);
+    padding: 0 var(--space-large);
+  }
+
+  > header > .shut {
+    display: flex;
+    padding: var(--space);
+  }
+}
+
+/* For what would be a page. Where only one pane fits, it takes all that is below those buttons. */
+:where(.modal).large {
+  width: min(var(--large-width), 100% - 2 * var(--space-large));
+  height: min(var(--dialog-height), 100% - 2 * var(--space-large));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  animation:
+    large-grow var(--time-page) var(--ease),
+    motion-show var(--time-page) ease-out;
+
+  &:is([open], .leaving) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  > :first-child {
+    flex: 1;
+    min-height: 0;
+  }
+
+  > .now-playing {
+    --background: var(--surface);
+
+    flex: none;
+  }
+
+  &.leaving {
+    animation: motion-gone var(--time-page-back) ease-out forwards;
+
+    * {
+      animation: none;
+    }
+  }
+
+  > .shut {
+    position: absolute;
+    top: calc((var(--bar) - var(--control)) / 2);
+    right: calc(var(--space) * 1.5);
+    display: grid;
+    place-items: center;
+    width: var(--control);
+    height: var(--control);
+    padding: 0;
+    border: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes large-grow {
+    from {
+      transform: scale(var(--grow-large));
+    }
+  }
+}
+
+@media (max-width: 760px) {
+  :where(.modal).large {
+    width: 100%;
+    height: calc(100% - var(--buttons-height));
+    border: 0;
+    border-radius: 0;
+  }
+
+  :root.window-buttons .modal.large:modal:not(.finder) {
+    max-height: none;
+  }
+}

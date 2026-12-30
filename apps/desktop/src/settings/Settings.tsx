@@ -8,7 +8,6 @@ import {
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { AccountView } from '../accounts.ts';
-import { LargeWindow } from '../LargeWindow.tsx';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import type { Lists } from '../list/lists.ts';
@@ -22,6 +21,7 @@ import { Notifying } from './Notifying.tsx';
 import { Shortcuts } from './Shortcuts.tsx';
 import { Sounds, sounding } from './Sounds.tsx';
 import { Writing } from './Writing.tsx';
+import { Modal } from '../modal/Modal.tsx';
 import './settings.css';
 
 type Props = {
@@ -81,7 +81,7 @@ export function Settings({
   }, []);
   const { name, Content } = section;
   return (
-    <LargeWindow label="Configurações" playing={playing} onClose={onClose}>
+    <Modal name="Configurações" size="large" onClose={onClose}>
       <div className={reading ? 'settings reading' : 'settings'}>
         <div className="sections">
           <header>
@@ -147,6 +147,7 @@ export function Settings({
           </div>
         </section>
       </div>
-    </LargeWindow>
+      {playing}
+    </Modal>
   );
 }

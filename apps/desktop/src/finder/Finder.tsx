@@ -21,10 +21,10 @@ import { underName } from '../list/rows.ts';
 import type { ChatRow } from '../list/rows.ts';
 import { formatPhone, hue, listTime } from '../list/text.ts';
 import { Muting } from '../muting/Muting.tsx';
-import { leaveOpen } from '../motion.ts';
 import { useOpening } from '../panel/opening.ts';
 import { recordings } from '../recording/all.ts';
 import { tinted } from '../tint.tsx';
+import { Modal, shut } from '../modal/Modal.tsx';
 import { dialsOf } from './dialing.ts';
 import type { Dial } from './dialing.ts';
 import { besides, chosenIn, fewest, findingOf, withMore } from './finding.ts';
@@ -48,12 +48,6 @@ type Muted = { chat: ChatRow; part: Part };
 /** A search, as far as it was read, and the message that was opened from it. */
 type Search = { query: string; most: Most; key: string; turn: number };
 
-/** It closes at once, and only a picture of it fades. */
-const close = (dialog: HTMLDialogElement): void => {
-  leaveOpen(dialog, 'finder');
-  dialog.close();
-};
-
 /** The search over everything, with Ctrl+K or Cmd+K, which also close it, or with `/`. */
 export function Finder({
   opener,
@@ -67,7 +61,8 @@ export function Finder({
   /** While its message is the one on screen, the others found with it are a key away. */
   const [last, setLast] = useState<Search | null>(null);
   const [muting, setMuting] = useState<Muted | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
+  /** Its box, while it is open. */
+  const input = useRef<HTMLInputElement>(null);
   const show = useCallback(() => {
     // Over the conversation, the window would stop what is being recorded there.
     if (recordings.live() || document.querySelector('dialog[open]')) return;
@@ -90,7 +85,7 @@ export function Finder({
       if (!slash && !together) return;
       event.preventDefault();
       if (event.repeat) return;
-      if (together && dialog.current) close(dialog.current);
+      if (together && input.current) shut(input.current);
       else show();
     };
     window.addEventListener('keydown', onKey);
@@ -99,9 +94,9 @@ export function Finder({
   return (
     <>
       {open && (
-        <Window
+        <Looking
           {...props}
-          dialog={dialog}
+          input={input}
           last={last}
           onLast={setLast}
           onMute={setMuting}
@@ -113,20 +108,20 @@ export function Finder({
   );
 }
 
-function Window({
+function Looking({
   parts,
   model,
   finder,
   places,
   onChat,
   onList,
-  dialog,
+  input,
   last,
   onLast,
   onMute,
   onClose,
 }: Props & {
-  dialog: RefObject<HTMLDialogElement | null>;
+  input: RefObject<HTMLInputElement | null>;
   last: Search | null;
   onLast: (last: Search | null) => void;
   onMute: (muted: Muted) => void;
@@ -151,15 +146,13 @@ function Window({
   );
   const [cursor, setCursor] = useState(last?.key ?? null);
   const [most, setMost] = useState(last?.most ?? fewest);
-  const input = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
   const several = parts.length > 1;
   useEffect(() => {
-    dialog.current!.showModal();
     input.current!.focus();
     // What is typed takes the place of the last search.
     input.current!.select();
-  }, [dialog]);
+  }, [input]);
 
   const { query } = finder;
   const groups: Group[] = [
@@ -227,15 +220,15 @@ function Window({
   }, [finder, finder.items, first, end]);
   const activeKey = active?.key;
   useEffect(() => {
-    dialog
+    results
       .current!.querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: 'nearest' });
-  }, [dialog, activeKey]);
+  }, [activeKey]);
 
   /** The keyboard goes back to where it was, and from there to what was chosen. */
   const leave = (then: () => void) => {
-    if (!dialog.current!.open) return;
-    close(dialog.current!);
+    if (!input.current!.closest('[open]')) return;
+    shut(input.current!);
     then();
   };
   const { open, cancel, asking, problem } = useOpening(
@@ -321,20 +314,10 @@ function Window({
     event.preventDefault();
   };
   return (
-    <dialog
-      ref={dialog}
+    <Modal
+      name="Buscar conversas, mensagens e ações"
       className="finder"
-      aria-label="Buscar conversas, mensagens e ações"
-      // Esc.
-      onCancel={(event) => leaveOpen(event.currentTarget, 'finder')}
       onClose={onClose}
-      // Around it, where only what is behind the window is.
-      onMouseDown={(event) => {
-        if (event.target !== event.currentTarget) return;
-        // Or the click takes the keyboard from what it goes back to.
-        event.preventDefault();
-        close(event.currentTarget);
-      }}
     >
       <div className="search">
         <Icon name="search" />
@@ -426,7 +409,7 @@ function Window({
       <p className="told" role="status">
         {asking === null ? problem?.why : 'Procurando…'}
       </p>
-    </dialog>
+    </Modal>
   );
 }
 
