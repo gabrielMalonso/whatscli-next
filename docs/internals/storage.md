@@ -52,7 +52,7 @@ The classes in these files receive only the functions they need, never the `Stor
 
 ## Joined PN/LID pairs
 
-A `known` pair is joined when reading; no row is rewritten. `Contacts.knownPeer` resolves the current mapping each time, so a later conflict separates the halves.
+A `known` pair is joined when reading; no row is rewritten. `Contacts.knownPeer` answers what the table says now, so a later conflict separates the halves. It keeps its answers in memory, at most 10,000, only while no transaction is open: what can still be rolled back is never kept. `observeMapping` is the only writer of `identity_mappings`, and forgets them all when it sees a pair that is not already proven. A second writer has to do the same.
 
 - **Active half** (`ChatViews.conversation`): the newest stored message, then the newest activity, then the LID. Marks patch it (`activeHalf`), and the request saves it as `patchJid` before the patch when it is not the JID named.
 - **State**: `state-order/<jid>` holds, per field, the position of the half's last read or archive change in one sequence over all chats (`state-order-last`). The later half answers; without positions (rows from older builds) the active half does, unless its state is unknown and the other half is unread or not archived. An SDK observation on a PN whose conversation moved to the LID gets a position only when a message caused it (`observationCounts`), and one captured before a newer PN intent gets none.

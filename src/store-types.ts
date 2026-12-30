@@ -14,6 +14,8 @@ import type { SendRoute } from './send-route.js';
 /** What the parts of the store share: its rows, its journal and its transaction. */
 export type StoreRecords = {
   transaction<T>(action: () => T): T;
+  /** True while a transaction is open, whose changes may still be undone. */
+  inTransaction(): boolean;
   statement(sql: string): StatementSync;
   get<T>(category: string, id: string): T | undefined;
   ids(category: string): string[];
