@@ -7,6 +7,7 @@ use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use tokio::sync::watch::Receiver;
 use tokio::time::sleep;
 
 use crate::account::{Account, AccountState, Status};
@@ -477,9 +478,12 @@ async fn look(
     Ok(())
 }
 
-/// Tells the news of one account for as long as it is on.
-pub async fn follow(account: Arc<Account>, room: Arc<Newsroom>) -> Infallible {
-    let mut beats = account.beats.subscribe();
+/// Tells the news of one account while it is on. Take `beats` before the account can connect.
+pub async fn follow(
+    account: Arc<Account>,
+    room: Arc<Newsroom>,
+    mut beats: Receiver<Beat>,
+) -> Infallible {
     let mut heard = None;
     let mut away: Vec<(Vec<String>, i64)> = Vec::new();
     let mut failed = false;
@@ -752,9 +756,8 @@ mod tests {
         let account = Account::new(settings, Arc::new(options), visible, Arc::new(|_| {}));
         let account = Arc::new(account);
         let desktop = Desktop::new();
-        let told = desktop.told.clone();
-        let room = Arc::new(desktop.room);
-        tokio::spawn(follow(account.clone(), room.clone()));
+        let (told, room) = (desktop.told.clone(), Arc::new(desktop.room));
+        let following = follow(account.clone(), room.clone(), account.beats.subscribe());
         let running = account.clone();
         tokio::spawn(async move { match running.run().await {} });
         let until = async |done: &dyn Fn() -> bool| {
@@ -766,6 +769,8 @@ mod tests {
             }
             panic!("it never happens");
         };
+        until(&|| account.state().status == Status::Connected).await;
+        tokio::spawn(following); // Late, and still it hears the first beat.
         until(&|| room.is_counted(ONE)).await;
         let first = *account.beats.borrow();
         let mut beat = first;
