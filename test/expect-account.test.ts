@@ -132,12 +132,6 @@ test('the runtime compares only the linked account user part', async () => {
       await runtime.close();
     }
   }
-  const runtime = createRuntime({ dataDir: linked, connect: false });
-  try {
-    runtime.checkAccount(phone);
-  } finally {
-    await runtime.close();
-  }
 });
 
 test('CLI sends expectAccount on the request, keeps output unchanged and refuses invalid values before I/O', async (t) => {

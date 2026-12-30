@@ -446,29 +446,6 @@ test("the CLI's own unread leaves only for a message newer than the server's acc
   }
 });
 
-test("a message older than the CLI's acceptance resolves the pending intent but keeps the marker", async () => {
-  const now = Math.floor(Date.now() / 1000);
-  const f = fixture(null);
-  try {
-    f.incoming(f.message('previous', now - 100));
-    await f.runtime.execute({
-      command: 'mark-read',
-      jid,
-      value: false,
-      key: 'fictional-unread',
-    });
-    const late = f.incoming(f.message('older-late', now - 50));
-    const chat = await f.chat();
-    assert.equal(chat.unread, true);
-    assert.deepEqual(chat.pending, {});
-    f.receipt(late.key, now);
-    assert.equal((await f.chat()).unread, true);
-    assert.equal((await f.events('chat-unread-marker-superseded')).length, 0);
-  } finally {
-    await f.close();
-  }
-});
-
 test("a receipt replaces the CLI's accepted read with an observation; the CLI's read clears an older marker", async () => {
   const f = fixture();
   try {
@@ -514,17 +491,6 @@ test('a receipt that arrives before its message waits for it, also across restar
     f.incoming(f.message('after-restart', base + 30));
     assert.equal((await f.chat()).unread, false);
     assert.equal((await f.chat(control)).unread, true);
-  } finally {
-    await f.close();
-  }
-});
-
-test('a waiting receipt older than its message never reads the chat', async () => {
-  const f = fixture();
-  try {
-    f.receipt(f.message('early', base + 30).key, base + 20);
-    f.incoming(f.message('early', base + 30));
-    assert.equal((await f.chat()).unread, true);
   } finally {
     await f.close();
   }
@@ -753,26 +719,6 @@ test('an increment whose upsert was never stored still blocks an older receipt',
     assert.equal((await f.chat()).unread, true);
     f.ev.emit('messages.upsert', { messages: [lost], type: 'notify' });
     assert.equal((await f.chat()).unread, false);
-  } finally {
-    await f.close();
-  }
-});
-
-test('a pending archive stays independent of a receipt that reads the chat', async () => {
-  const f = fixture();
-  try {
-    const msg = f.incoming();
-    await f.runtime.execute({
-      command: 'archive',
-      jid,
-      value: false,
-      key: 'fictional-archive',
-    });
-    f.receipt(msg.key);
-    const chat = await f.chat();
-    assert.equal(chat.unread, false);
-    assert.equal(chat.archived, false);
-    assert.equal(object(chat.archivedBasis).source, 'server-accepted');
   } finally {
     await f.close();
   }

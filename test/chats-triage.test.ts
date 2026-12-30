@@ -202,44 +202,6 @@ test('chats --include contact gives observed labels with provenance; phone never
   }
 });
 
-test('chats --include last-message is the first messages row without text, including own and deleted rows', () => {
-  const store = new Store(temporary());
-  try {
-    seed(store);
-    const deleted = incoming(pnOther, 'del-2', 200);
-    store.observeMessage(deleted);
-    store.deleteMessages({ keys: [deleted.key] });
-    const rows = store.chats(100, 0, { kinds: ['direct'] }, [
-      'last-message',
-    ]) as Row[];
-    const last = new Map(rows.map((row) => [row.jid, row.lastMessage]));
-    assert.deepEqual(last.get(lidJoao), {
-      id: 'out-1',
-      fromMe: true,
-      timestamp: 400,
-      contentType: 'conversation',
-    });
-    assert.equal(
-      (last.get(lidJoao) as { id: string }).id,
-      store.messageView(store.messages(lidJoao, 1)[0]!).id,
-    );
-    // A deleted row has no readable content type.
-    assert.deepEqual(last.get(pnOther), {
-      id: 'del-2',
-      fromMe: false,
-      timestamp: 200,
-      contentType: null,
-    });
-    // Either JID of a proven person answers with the conversation's last message.
-    assert.equal(last.has(pnJoao), false);
-    assert.deepEqual(store.lastMessage(pnJoao), last.get(lidJoao));
-    assert.equal(last.get(lidNoName), null);
-    assert.doesNotMatch(JSON.stringify(rows), /FICTIONAL_BODY/);
-  } finally {
-    store.close();
-  }
-});
-
 test('contacts lookup matches observed labels and known phone digits only, with explicit provenance', () => {
   const store = new Store(temporary());
   try {

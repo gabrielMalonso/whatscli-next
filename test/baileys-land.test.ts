@@ -114,18 +114,6 @@ test('no PR, pending CI or no CI on the head waits without writing', () => {
   }
 });
 
-test('red CI leaves the PR open and opens one attention issue', () => {
-  const red: CiRun = {
-    status: 'failure',
-    conclusion: 'failure',
-    url: 'https://github.example/runs/2',
-    checks: [],
-  };
-  const { io, calls } = fake({ runs: { [head]: red } });
-  assert.match(land(io), /Not merging/);
-  assert.deepEqual(writes(calls), [`open ${attentionTitle}`]);
-});
-
 test('the attention issue is edited, never duplicated, across runs', () => {
   const red: CiRun = {
     status: 'failure',

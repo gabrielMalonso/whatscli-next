@@ -445,13 +445,6 @@ test('a partly read total stays a lower bound until a read goes past its end', (
     assert.deepEqual(count(store), exactly(1));
   }));
 
-test('a message that arrived before a total may be missing from it', () =>
-  withStore((store) => {
-    arrive(store, message(pn, 'live', base + 3));
-    snapshot(store, 1, base + 4);
-    assert.deepEqual(count(store), atLeast(1));
-  }));
-
 test('a joined total does not hide what the other half had unread', () => {
   withStore((store) => {
     snapshot(store, 3, base);

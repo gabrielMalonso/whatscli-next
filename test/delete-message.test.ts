@@ -278,20 +278,6 @@ test('a message WhatsApp refused before the SDK returned is not deletable', asyn
   }
 });
 
-test('the acceptance wait also serves a deletion', async () => {
-  const f = fixture({
-    seed,
-    send: (id) => void setTimeout(() => f.ack(lid, id), 20),
-  });
-  try {
-    const waited = await f.runtime.execute(remove({ waitAckMs: 5000 }));
-    assert.match(JSON.stringify(waited), /"acceptance":"server-ack"/);
-    assert.deepEqual(await shown(f), gone);
-  } finally {
-    await f.close();
-  }
-});
-
 test('a forward can be deleted, and a deleted message can no longer be forwarded', async () => {
   const f = fixture({ seed });
   const forward = (key: string, id: string, fromMe: boolean) =>

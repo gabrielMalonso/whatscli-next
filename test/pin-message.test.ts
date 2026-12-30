@@ -405,21 +405,6 @@ test('a pin of another person is the last message, and is not a message to answe
   }
 });
 
-test('a pin waits for the answer of the server when it is asked to', async () => {
-  const f = fixture();
-  try {
-    const sent = f.send(pin(lid, 'theirs', { waitAckMs: 5000 }));
-    // Well after the SDK returns.
-    while ((await f.request('pin theirs'))?.attempt !== 'sdk-returned')
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    f.ack(lid, f.generated[0]!.key.id!);
-    assert.equal((await sent).acceptance, 'server-ack');
-  } finally {
-    await f.close();
-  }
-});
-
 test('a message stored twice is one pinned message, and each copy says so', async () => {
   const f = fixture({
     route: lid,

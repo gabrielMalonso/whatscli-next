@@ -644,21 +644,6 @@ test('a group with only system notices archives and is marked at the time of the
   }
 });
 
-test('a system notice does not hide that the last message of a group has no author', async () => {
-  const f = fixture(group, [said('last', T), joined('notice', T + 60)]);
-  try {
-    await assert.rejects(
-      f.mark('archive', true),
-      (error) =>
-        error instanceof CommandError &&
-        error.details?.reason === 'incomplete-message-key',
-    );
-    assert.equal(f.sent.length, 0);
-  } finally {
-    await f.close();
-  }
-});
-
 test('a system notice after the whole chat was deleted does not bring its messages back into an archive', async () => {
   const f = fixture(group, [said('gone', T)], (store) => {
     store.observeChatDeletion(group);

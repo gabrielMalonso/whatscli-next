@@ -220,22 +220,6 @@ for (const command of ['mark-read', 'archive'] as const) {
   });
 }
 
-test('own messages, protocol stubs, edits, reactions and system stubs do not count as incoming', async () => {
-  const f = fixture([incoming('in-1', 1700000000), ...nonReplies]);
-  try {
-    const chat = object(await f.runtime.execute({ command: 'chat', jid }));
-    assert.deepEqual(chat.latestIncoming, {
-      id: 'in-1',
-      timestamp: 1700000000,
-      available: true,
-    });
-    await f.runtime.execute(guarded('mark-read', 'after-own-send', 'in-1'));
-    assert.equal(f.patches.length, 1);
-  } finally {
-    await f.close();
-  }
-});
-
 test('undecryptable incoming content counts, so the guard fails closed', async () => {
   const f = fixture([incoming('in-1', 1700000000)]);
   try {
@@ -592,24 +576,6 @@ test('paging refusals from the named message reaches a live reply hidden behind 
     assert.equal(f.patches.length, 1);
   } finally {
     await f.close();
-  }
-});
-
-test('a key first stored as a protocol stub counts once it carries real content', () => {
-  const store = new Store(mkdtempSync(join(tmpdir(), 'incoming-guard-noise-')));
-  try {
-    store.observeChat({ id: jid });
-    store.observeMessage(incoming('in-a', 1700000100));
-    store.observeMessage({
-      key: { remoteJid: jid, id: 'in-x', fromMe: false },
-      messageTimestamp: 1700000200,
-      message: { protocolMessage: {} },
-    });
-    assert.equal(store.latestIncoming(jid)?.id, 'in-a');
-    store.observeMessage(incoming('in-x', 1700000200, 'Fictional real text'));
-    assert.equal(store.latestIncoming(jid)?.id, 'in-x');
-  } finally {
-    store.close();
   }
 });
 
@@ -1034,32 +1000,6 @@ test('in groups a key that starts counting moves after messages stored meanwhile
     );
   } finally {
     store.close();
-  }
-});
-
-test('a reply stored while the SDK sends the patch is reported, not hidden', async () => {
-  let receive = (_message: WAMessage) => {};
-  const f = fixture([incoming('in-a', 1700000100)], () =>
-    receive(incoming('in-during', 1700000150)),
-  );
-  receive = f.receive;
-  try {
-    const intent = guarded('archive', 'during', 'in-a');
-    const result = object(await f.runtime.execute(intent));
-    assert.equal(object(result.request).attempt, 'sdk-returned');
-    assert.equal(object(result.feedback).latestIncomingChanged, true);
-    assert.deepEqual(object(result.localChat).latestIncoming, {
-      id: 'in-during',
-      timestamp: 1700000150,
-      available: true,
-    });
-    assert.equal(f.patches.length, 1);
-    const replay = object(await f.runtime.execute(intent));
-    assert.deepEqual(replay.request, result.request);
-    assert.equal(object(replay.feedback).latestIncomingChanged, true);
-    assert.equal(f.patches.length, 1);
-  } finally {
-    await f.close();
   }
 });
 

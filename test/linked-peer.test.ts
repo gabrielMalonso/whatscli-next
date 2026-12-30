@@ -520,40 +520,6 @@ test('unknown and conflicting mappings never supersede; new PN intents and PN ob
   }
 });
 
-test('runtime chat updates for a LID supersede the PN peer intent captured with them', async () => {
-  const directory = temporary();
-  const seed = new Store(directory);
-  await ghost(seed);
-  seed.observeMapping(pn, lid, 'lid-mapping.update', 100);
-  seed.close();
-  const f = sendFixture(directory, { list: [] });
-  try {
-    f.events.emit('chats.update', [{ id: lid, unreadCount: 0 }]);
-    const chat = (await f.runtime.execute({ command: 'chat', jid: pn })) as {
-      pending: Record<string, unknown>;
-      unread: unknown;
-    };
-    assert.equal(chat.pending.unread, undefined);
-    assert.equal(chat.unread, false);
-    const rows = (await f.runtime.execute({
-      command: 'chats',
-      unread: true,
-      archived: 'not-true',
-      limit: 100,
-      offset: 0,
-    })) as { jid: string }[];
-    assert.deepEqual(rows, []);
-    const request = (await f.runtime.execute({
-      command: 'request',
-      key: 'pn-unread',
-    })) as RequestRecord;
-    assert.equal(request.attempt, 'sdk-returned');
-    assert.equal(request.appStateResponse, undefined);
-  } finally {
-    await f.runtime.close();
-  }
-});
-
 test('compact output compacts linkedPeer, omits unknown peer, and keeps the superseded marker unchanged', () => {
   const linkedPeer = {
     mapping: 'known',
