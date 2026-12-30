@@ -16,12 +16,40 @@ const rows = (page: Page) =>
     [...document.querySelectorAll('#chats [role=option]')].map((row) => ({
       title: row.querySelector('.title')!.textContent,
       number: row.querySelector('kbd')?.textContent ?? null,
+      // The order in the document need not be the one on screen.
+      top: Math.round(row.getBoundingClientRect().top),
     })),
   );
 const titles = async (page: Page) =>
   (await rows(page)).map(({ title }) => title);
 const numbers = async (page: Page) =>
   (await rows(page)).flatMap(({ number }) => number ?? []);
+
+/**
+ * Keeps each key that the page gets, and each window that closes, with what was open then and what
+ * had the keyboard. A shortcut that does nothing now and then says no more by itself.
+ */
+const listen = (page: Page) =>
+  page.run(() => {
+    const heard: string[] = [];
+    Object.assign(window, { heard });
+    for (const type of ['keydown', 'cancel', 'close'])
+      addEventListener(
+        type,
+        (event) => {
+          const what = event instanceof KeyboardEvent ? event.key : type;
+          const over = [...document.querySelectorAll('dialog[open], .menu')];
+          const names = over.map((one) => one.ariaLabel ?? one.className);
+          const at = document.activeElement;
+          heard.push(
+            `${Math.round(event.timeStamp)} ${what}, over: ${names.join() || 'nothing'}, in: ${at?.ariaLabel || at?.className || at?.tagName}`,
+          );
+        },
+        { capture: true },
+      );
+  });
+const heard = (page: Page) =>
+  page.run(() => (window as unknown as { heard: string[] }).heard.join('\n'));
 
 scenario(
   'the first chats open by their number, and Ctrl+Tab goes back',
@@ -32,6 +60,17 @@ scenario(
     await page.find('option', /^Dona Marmota/);
     await openChat(page, 'Dona Marmota');
     await page.type('Vou ver');
+    // Read, it leaves the ones that wait. While the numbers show, its own would go along with it.
+    await until('its place among the others', () =>
+      page.run(
+        () =>
+          ![...document.querySelectorAll('#chats [role=group]')].some(
+            (group) =>
+              group.ariaLabel?.startsWith('Esperando você') &&
+              group.textContent.includes('Dona Marmota'),
+          ),
+      ),
+    );
     const wanted = Array.from({ length: 9 }, (_, at) => `Ctrl+${at + 1}`);
 
     // Held, each of the first nine says its number, from the top.
@@ -41,6 +80,7 @@ scenario(
     assert.deepEqual(
       seen.slice(0, 9).map(({ number }) => number),
       wanted.slice(0, seen.length),
+      `as in the document: ${JSON.stringify(seen)}`,
     );
     assert.ok(seen.slice(9).every(({ number }) => number === null));
     // Still held, one opens after the other, and the draft stays with its chat.
@@ -80,13 +120,20 @@ scenario(
     await inConversation(page, unread);
 
     // Nothing goes on behind a window or the settings.
+    await listen(page);
     await page.press('Control', 'k');
     await page.find('dialog', 'Buscar conversas, mensagens e ações');
     await page.press('Control', '1');
     await page.press('Control', 'Tab');
     await page.press('Escape');
     await page.press('Control', ',');
-    await page.find('dialog', 'Configurações');
+    try {
+      await page.find('dialog', 'Configurações');
+    } catch (cause) {
+      throw new Error(`The settings did not open:\n${await heard(page)}`, {
+        cause,
+      });
+    }
     await page.press('Control', '1');
     await page.press('Control', 'Tab');
     await page.press('Escape');
