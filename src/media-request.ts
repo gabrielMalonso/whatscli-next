@@ -1,7 +1,7 @@
 import { CommandError } from './errors.js';
 import { recipientJid } from './identity.js';
 import type { MediaTransfer } from './media-upload.js';
-import { exactMessage, integer, string } from './request-fields.js';
+import { boolean, exactMessage, integer, string } from './request-fields.js';
 import type { MessageSelector } from './request-fields.js';
 import { MAX_STICKER_BYTES, stickerTooLarge } from './sticker.js';
 import { voiceMessage } from './voice-message.js';
@@ -223,8 +223,6 @@ export function stickersRequest(
 export function favoriteRequest(
   value: Record<string, unknown>,
 ): FavoriteRequest {
-  if (typeof value.value !== 'boolean')
-    throw new CommandError('INVALID_ARGUMENT', 'value must be a boolean');
   const named = [value.jid, value.target].filter((one) => one !== undefined);
   if (named.length !== (value.sticker === undefined ? 2 : 0))
     throw new CommandError(
@@ -234,7 +232,7 @@ export function favoriteRequest(
   return {
     command: 'favorite-sticker',
     key: string(value.key, 'key'),
-    value: value.value,
+    value: boolean(value.value, 'value'),
     ...(value.sticker === undefined
       ? {
           jid: recipientJid(string(value.jid, 'jid')),
