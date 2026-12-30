@@ -74,5 +74,5 @@ export function useOpening(
       setProblem({ key, why: whyNot(error) });
     }
   };
-  return { open, asking, problem };
+  return { open, cancel: () => giveUp.current?.(), asking, problem };
 }

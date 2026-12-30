@@ -246,6 +246,27 @@ scenario(
     await inConversation(page, 'Dona Marmota');
     assert.equal(await draft(page), 'Vou ver');
 
+    // Two lines come as one, and all of it goes at once.
+    window = await openFinder(page);
+    await page.run(() => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text', 'Escada\n+1 202 555-0188');
+      document.activeElement!.dispatchEvent(
+        new ClipboardEvent('paste', {
+          clipboardData,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await page.find('option', stranger, window);
+    await page.press('Control', 'a');
+    await page.press('Delete');
+    await until('no number', async () => {
+      return !(await page.all('option', stranger, window)).length;
+    });
+    await page.press('Escape');
+
     window = await search(page, stranger);
     await page.click('option', stranger, window);
     await page.gone('dialog', name);

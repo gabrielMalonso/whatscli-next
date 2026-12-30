@@ -37,6 +37,7 @@ test('a number is understood in each way that people write it', () => {
   assert.deepEqual(phones('(11) 3456-7890'), ['+551134567890']);
   assert.deepEqual(phones('+1 (202) 555-0143'), ['+12025550143']);
   assert.deepEqual(phones('00 351 912 345 678'), ['+351912345678']);
+  assert.deepEqual(phones('(+51) 987 654 321'), ['+51987654321']);
   assert.deepEqual(phones('ligue +1 202 555 0143 hoje'), ['+12025550143']);
 });
 
@@ -92,5 +93,7 @@ test('what is no telephone number gives none', () => {
 test('one mobile has two spellings, and no other number does', () => {
   assert.ok(samePhone('+55 11 98765-4321', '+551187654321'));
   assert.ok(!samePhone('+5511987654321', '+5521987654321'));
+  // A landline is of somebody else.
+  assert.ok(!samePhone('+5511934567890', '+551134567890'));
   assert.ok(samePhone('+12025550143', '12025550143'));
 });

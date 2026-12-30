@@ -26,7 +26,7 @@ const amongWords = new RegExp(
 );
 /** WhatsApp's own links, with the country in the number. */
 const link =
-  /(?:\bwa\.me\/|\bwhatsapp(?:\.com|:\/)\/send\/?\?(?:[^\s#]*?&)?phone=)(?:\+|%2B)?([\d()+.-]*\d)\S*/giu;
+  /(?:\bwa\.me\/|\bwhatsapp(?:\.com|:\/)\/send\/?\?(?:[^\s#]{0,500}?&)?phone=)(?:\+|%2B)?([\d()+.-]*\d)\S*/giu;
 /** A document, a postal code and a date, which can have as many digits. */
 const others =
   /^(?:\d{3}\.\d{3}\.\d{3}-\d{2}|\d{5}-\d{3}|\d{1,2}[.-]\d{1,2}[.-]\d{2,4}|\d{4}-\d{2}-\d{2})$/;
@@ -46,7 +46,7 @@ function abroad(digits: string): string | null {
 /** What is only a number, without words around it. Without `+` or `00` it is of Brazil. */
 function whole(text: string, code: string | null): Typed | null {
   const digits = text.replace(/\D/g, '');
-  if (text.startsWith('+') || digits.startsWith('00')) {
+  if (/^\(?\s*\+/.test(text) || digits.startsWith('00')) {
     const phone = abroad(digits.replace(/^00/, ''));
     return phone ? { phone } : null;
   }
@@ -95,6 +95,6 @@ export function typedIn(text: string, account: string): Typed[] {
 
 /** The same mobile of Brazil has two spellings: WhatsApp keeps old accounts without the ninth digit. */
 const spelled = (phone: string): string =>
-  phone.replace(/\D/g, '').replace(/^(55\d\d)9(\d{8})$/, '$1$2');
+  phone.replace(/\D/g, '').replace(/^(55\d\d)9([6-9]\d{7})$/, '$1$2');
 export const samePhone = (one: string, other: string): boolean =>
   spelled(one) === spelled(other);

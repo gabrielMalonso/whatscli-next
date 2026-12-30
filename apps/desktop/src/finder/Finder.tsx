@@ -238,7 +238,7 @@ function Window({
     close(dialog.current!);
     then();
   };
-  const { open, asking, problem } = useOpening(
+  const { open, cancel, asking, problem } = useOpening(
     parts[0]!.account,
     (jid, account) => {
       const { title } = finder.of(account)!.chatOf(jid);
@@ -252,6 +252,7 @@ function Window({
     void open({ addresses, number: phone }, key, by);
   };
   const search = (text: string) => {
+    cancel();
     setCursor(null);
     setMost(fewest);
     onLast(null);
@@ -262,10 +263,13 @@ function Window({
     const text = event.clipboardData.getData('text');
     if (!/[\r\n]/.test(text.trim())) return;
     event.preventDefault();
-    const box = event.currentTarget;
-    const [from, to] = [box.selectionStart ?? 0, box.selectionEnd ?? 0];
-    box.setRangeText(text.trim().replace(/\s+/g, ' '), from, to, 'end');
-    search(box.value);
+    const { value, selectionStart, selectionEnd } = event.currentTarget;
+    // React writes it in the box: it would not see what is written there behind its back.
+    search(
+      value.slice(0, selectionStart ?? 0) +
+        text.trim().replace(/\s*[\r\n]\s*/g, ', ') +
+        value.slice(selectionEnd ?? 0),
+    );
   };
   const choose = (row: Row) => {
     if ('dial' in row) {
