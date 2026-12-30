@@ -114,6 +114,7 @@ export class Forwarding {
   /** How many sendings have chats that were not asked for yet, or whose end is not known. */
   waiting = 0;
   private checking = false;
+  private again = false;
 
   private readonly changed: () => void;
 
@@ -238,15 +239,18 @@ export class Forwarding {
 
   /** The account changed: what had no answer may have one now. It only reads. */
   async check(): Promise<void> {
+    this.again = true;
     if (this.checking) return;
     this.checking = true;
-    try {
-      for (const doubt of this.doubts) await this.settle(doubt);
-    } catch {
-      // The next change asks again. Until then it is still not confirmed.
-    } finally {
-      this.checking = false;
+    while (this.again) {
+      this.again = false;
+      try {
+        for (const doubt of this.doubts) await this.settle(doubt);
+      } catch {
+        // The next change asks again. Until then it is still not confirmed.
+      }
     }
+    this.checking = false;
   }
 
   private async settle(doubt: Doubt): Promise<void> {

@@ -214,6 +214,21 @@ test('without an answer it is asked what came of it, and nothing is sent again',
   assert.equal(asked.length, 1);
 });
 
+test('what is recorded while it asks is asked about once more', async () => {
+  const { asked, records, changed, settle, fail, doing, forwarding } = setup();
+  forwarding.send([source, { ...source, id: 'm2' }], [chat(1)], '');
+  await fail({ code: 'TIMEOUT', sent: 'unknown' });
+  let answer = (_record: unknown) => {};
+  records.set(asked[1]!.key, new Promise((resolve) => (answer = resolve)));
+  await fail({ code: 'TIMEOUT', sent: 'unknown' });
+  records.set(asked[0]!.key, sent);
+  await changed();
+  answer(sent);
+  await settle();
+  assert.deepEqual(problemsOf(doing), []);
+  assert.equal(asked.length, 2);
+});
+
 const several = ['m1', 'm2', 'm3'].map((id) => ({ ...source, id }));
 
 test('several messages go in order to one chat, then the text, then the next chat', async () => {
