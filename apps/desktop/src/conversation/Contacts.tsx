@@ -62,7 +62,10 @@ export function Contacts({
           className="others"
           aria-expanded={open}
           onClick={(event) => {
-            hold(event.currentTarget.closest('.contacts')!, true);
+            const button = event.currentTarget;
+            // What closes is above its button, which stays under the pointer.
+            if (open) hold(button);
+            else hold(button.closest('.contacts')!, true);
             setOpen(!open);
           }}
         >

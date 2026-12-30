@@ -33,7 +33,8 @@ export const contactsOf = (row: Record<string, unknown>): SharedContact[] =>
  */
 export function pictured(phone: string | undefined): string {
   const digits = (phone ?? '').replace(/\D/g, '');
-  return phone?.startsWith('+') && /^[1-9]\d{7,14}$/.test(digits)
+  // After a ";" comes an extension, which is no part of the number.
+  return /^\+[^;]+$/.test(phone ?? '') && /^[1-9]\d{7,14}$/.test(digits)
     ? `${digits}@s.whatsapp.net`
     : '';
 }
