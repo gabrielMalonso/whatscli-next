@@ -210,6 +210,7 @@ subscribe(
     (values) => {
       const preferences = new Preferences(values, keepPreferences, prefer);
       agents.remember(preferences);
+      snoozes.remember(preferences);
       followZoom(
         () => preferences.snapshot().zoom,
         (zoom) => void preferences.set({ zoom }),

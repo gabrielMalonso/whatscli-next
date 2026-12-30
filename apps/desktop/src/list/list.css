@@ -201,7 +201,9 @@
 }
 
 .rows {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   overflow-x: hidden;
   overflow-y: auto;
   /* The list itself keeps its place when rows change. */
@@ -210,6 +212,7 @@
 
 .all {
   position: relative;
+  flex: none;
   isolation: isolate;
 }
 

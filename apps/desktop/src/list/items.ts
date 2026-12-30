@@ -2,6 +2,8 @@ import type { Unread } from '../unread.ts';
 import { nothing } from './empty.ts';
 import type { Note } from './empty.ts';
 import { chatKey } from './moving.ts';
+import { isOpen } from './opened.ts';
+import type { Opened } from './opened.ts';
 import type { Saying } from './previews.ts';
 import type { Found } from './results.ts';
 import type { ChatRow } from './rows.ts';
@@ -60,21 +62,27 @@ export const none = (key: string, list: keyof typeof nothing): Item => ({
   icon: nothing[list][0],
 });
 
-/** The heading of the chats that are away, and below it the chats themselves when it is open. */
+/**
+ * The heading of the chats that are away, and below it the chats themselves when it is open. When
+ * it is not, the chat on screen is there all the same: the list always shows where the person is.
+ */
 export const awayItems = (
   snoozed: readonly { chat: ChatRow; until: number }[],
   open: boolean,
+  opened: Opened | null,
   says: (chat: ChatRow) => Saying | null,
 ): Item[] =>
   snoozed.length
     ? [
         { type: 'away', key: 'away', count: snoozed.length, open },
-        ...(open ? snoozed : []).map(({ chat, until }) => ({
-          type: 'chat' as const,
-          key: chatKey(chat.jid),
-          chat,
-          snoozed: until,
-          says: says(chat),
-        })),
+        ...snoozed
+          .filter(({ chat }) => open || isOpen(chat, opened))
+          .map(({ chat, until }) => ({
+            type: 'chat' as const,
+            key: chatKey(chat.jid),
+            chat,
+            snoozed: until,
+            says: says(chat),
+          })),
       ]
     : [];

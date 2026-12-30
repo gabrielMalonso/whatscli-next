@@ -3,6 +3,7 @@ import type { BridgeEvent, Snooze } from '../bridge.ts';
 import type { ChatRow } from '../list/rows.ts';
 import { Listeners } from '../listeners.ts';
 import { failureOf } from '../media/files.ts';
+import type { Preferences } from '../settings/preferences.ts';
 import { backAt } from './times.ts';
 
 type Ask = (
@@ -26,6 +27,8 @@ export type Away = {
   open: (jids: readonly string[]) => void;
   /** An activity, in seconds, that no chat which is away or came back is older than. */
   oldest: () => number;
+  /** Whether they show below their heading. */
+  unfolded: () => boolean;
   subscribe: (listener: () => void) => () => void;
 };
 
@@ -60,6 +63,9 @@ export class Snoozes extends Listeners {
   /** How many were away when the listeners last heard. */
   private told = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether they show below their heading, in every list. */
+  private unfolded = false;
+  private preferences: Pick<Preferences, 'set'> | null = null;
   private readonly ask: Ask;
 
   constructor(ask: Ask) {
@@ -70,6 +76,20 @@ export class Snoozes extends Listeners {
   readonly receive = (event: BridgeEvent): void => {
     if (event.type === 'accounts') this.show(event.snoozed);
   };
+
+  /** As the person left them before the app was closed. */
+  remember(preferences: Pick<Preferences, 'snapshot' | 'set'>): void {
+    this.preferences = preferences;
+    this.unfolded = preferences.snapshot().awayOpen;
+    this.tell();
+  }
+
+  /** Shows them, or only how many. Not kept, it is so until the app ends. */
+  unfold(open: boolean): void {
+    this.unfolded = open;
+    void this.preferences?.set({ awayOpen: open });
+    this.tell();
+  }
 
   /** Any message that comes brings the chat back, and an archived one is not in the list. */
   until(account: string, chat: Chat): number | null {
@@ -117,6 +137,7 @@ export class Snoozes extends Listeners {
             .filter((one) => one.account === account)
             .map(({ activity }) => activity ?? 0),
         ),
+      unfolded: () => this.unfolded,
       subscribe: this.subscribe,
     };
   }

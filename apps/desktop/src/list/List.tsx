@@ -9,7 +9,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
-import { describe, partOf, Whose } from '../account.tsx';
+import { partOf, Whose } from '../account.tsx';
 import type { Part } from '../account.tsx';
 import { Menu } from '../actions/Menu.tsx';
 import type { MenuItem } from '../actions/Menu.tsx';
@@ -31,6 +31,7 @@ import type { IconName } from './icons.tsx';
 import type { AllChats } from './all.ts';
 import type { Item } from './items.ts';
 import type { Filter, ListModel } from './model.ts';
+import { Missing } from './Missing.tsx';
 import { Moves } from './moves.ts';
 import { Nothing } from './Nothing.tsx';
 import { chatAt, firstChats, useNumbers } from './numbers.ts';
@@ -196,6 +197,7 @@ export function List({
   // What is away stands after the list, which has no end while there is more to read.
   const away = items.findIndex(({ type }) => type === 'away');
   const listed = away < 0 ? items.length : away;
+  const heading = items[away]?.type === 'away' ? items[away] : null;
   const heightOf = useCallback(
     (item: Item): number =>
       item.type === 'note' && item.icon
@@ -218,6 +220,10 @@ export function List({
   }, [items, listed, heightOf]);
   const blocks = useMemo(() => blocksOf(items), [items]);
   const bare = items.find((item) => item.type === 'note' && item.icon);
+  /** How high the list is without them, and whether it passes below them. */
+  const above = layout.tops.at(-1)!;
+  const covers =
+    above + heights.away + awayLayout.tops.at(-1)! > Math.ceil(height);
   const count = blocks.reduce((sum, { from, end }) => sum + end - from, 0);
 
   useEffect(() => model.show(), [model]);
@@ -550,7 +556,7 @@ export function List({
       <div
         ref={box}
         id="chats"
-        className={bare ? 'rows bare' : 'rows'}
+        className="rows"
         role="listbox"
         aria-label={model.starred ? starredName : 'Conversas'}
         aria-activedescendant={activeId}
@@ -573,7 +579,7 @@ export function List({
           place={place}
           aside={model.aside}
         />
-        <div className="all" style={{ height: layout.tops.at(-1) }}>
+        <div className="all" style={{ height: above }}>
           {items.slice(first, end).map((item, offset) =>
             item !== bare &&
             (item.type === 'heading' || item.type === 'note') ? (
@@ -629,19 +635,25 @@ export function List({
         {bare?.type === 'note' && bare.icon && (
           <Nothing icon={bare.icon} text={bare.text} />
         )}
-        {items[away]?.type === 'away' && (
-          <AwayChats open={items[away].open}>
+        {heading && (
+          <AwayChats
+            open={heading.open}
+            covers={covers}
+            above={bare ? null : above}
+          >
             <button
               type="button"
-              aria-expanded={items[away].open}
-              onClick={() => model.unfold(!model.unfolded)}
+              aria-expanded={heading.open}
+              // Of every account, as is what it does.
+              onClick={() => parts[0]!.snoozes.unfold(!heading.open)}
             >
-              <Icon name="clock" />
-              {awayName} <span>{items[away].count}</span>
+              {awayName} <span>{heading.count}</span>
               <Icon name="forward" />
             </button>
-            {items[away].open && (
+            {away + 1 < items.length && (
               <div
+                // What closes is another one: see AwayChats.tsx.
+                key={heading.open ? 'open' : 'folded'}
                 className="block"
                 role="group"
                 aria-label={awayName}
@@ -773,27 +785,5 @@ function Heading({
         <Icon name="search" />
       </button>
     </header>
-  );
-}
-
-/** Which accounts can be late or not here at all. The others go on. */
-function Missing({ parts }: { parts: readonly Part[] }) {
-  const missing = parts.filter(({ account }) => !account.online);
-  if (!missing.length) return null;
-  const [{ account }] = missing as [Part];
-  return (
-    <p className="notice" role="status">
-      {parts.length > 1
-        ? `${missing
-            .map(({ account, called }) => `${called}: ${describe(account)[0]}.`)
-            .join(
-              ' ',
-            )} Pode faltar conversa ${missing.length > 1 ? 'dessas contas' : 'dessa conta'}, e os números podem estar incompletos.`
-        : `${
-            account.status === 'connected'
-              ? 'Este runtime está sem conexão com o WhatsApp.'
-              : 'Conta desconectada. A conversa aberta mostra o motivo.'
-          } As conversas podem estar atrasadas.`}
-    </p>
   );
 }

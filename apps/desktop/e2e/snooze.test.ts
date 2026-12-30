@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
-import { chooseAccount, findChat, search } from './support/conversation.ts';
+import {
+  chooseAccount,
+  findChat,
+  openChat,
+  search,
+} from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -136,5 +141,42 @@ scenario(
     await page.gone('button', away);
     // No runtime heard of it.
     for (const { actions } of world.accounts) assert.deepEqual(actions, []);
+  },
+);
+
+scenario(
+  'the chats that are away stay open as they were left, and folded they show the one on screen',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(960, 900);
+    for (const name of [/^Dona Marmota/, /^Fada Panqueca/]) {
+      const row = await findChat(page, name);
+      // Clear of the bar.
+      await page.run((row) => row.scrollIntoView({ block: 'center' }), row);
+      await page.rightClick(row);
+      await page.click('menuitem', 'Adiar');
+      await page.click('menuitem', /^Amanhã/);
+      await page.gone('option', name);
+    }
+    const heading = /^Adiadas 2$/;
+    const isAway = async (page: Page, name: RegExp) =>
+      page.find('option', name, await page.find('group', 'Adiadas'));
+
+    await page.click('button', heading);
+    await isAway(page, /^Fada Panqueca/);
+    await openChat(page, 'Dona Marmota');
+    await page.click('button', heading);
+    await page.gone('option', /^Fada Panqueca/);
+    await isAway(page, /^Dona Marmota/);
+    await page.click('button', heading);
+    await isAway(page, /^Fada Panqueca/);
+
+    // In the other lists too, and the next time.
+    await chooseAccount(page, 'Todas as contas');
+    await isAway(page, /^Fada Panqueca/);
+    const again = await world.reopen();
+    await isAway(again, /^Fada Panqueca/);
+    await again.click('button', heading);
+    await again.gone('group', 'Adiadas');
   },
 );

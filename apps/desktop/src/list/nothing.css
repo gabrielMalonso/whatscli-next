@@ -18,13 +18,3 @@
     stroke-width: 1.4;
   }
 }
-
-.rows.bare {
-  display: flex;
-  flex-direction: column;
-
-  > .all,
-  > .away {
-    flex: none;
-  }
-}

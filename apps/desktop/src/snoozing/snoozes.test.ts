@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { Doing } from '../actions/doing.ts';
-import type { Snooze } from '../bridge.ts';
+import type { PreferenceValues, Snooze } from '../bridge.ts';
 import { Snoozes } from './snoozes.ts';
 import { problemsOf, undoOf, wordOf } from '../toasts/heard.ts';
 
@@ -127,4 +127,25 @@ test('putting off and bringing back can be undone, and a failure says why', asyn
   assert.deepEqual(problemsOf(doing), [
     'Não deu para trazer de volta: Sem espaço.',
   ]);
+});
+
+test('they show as the person left them, in the list of every account', () => {
+  const { snoozes } = setup([snooze(Date.now() + minute)]);
+  const kept: unknown[] = [];
+  const all = snoozes.of('1');
+  assert.equal(all.unfolded(), false);
+  snoozes.remember({
+    snapshot: () => ({ awayOpen: true }) as PreferenceValues,
+    set: async (change) => void kept.push(change),
+  });
+  assert.deepEqual([all.unfolded(), snoozes.of('2').unfolded()], [true, true]);
+  let told = 0;
+  all.subscribe(() => told++);
+  snoozes.unfold(false);
+  assert.deepEqual(
+    [told, all.unfolded(), kept],
+    [1, false, [{ awayOpen: false }]],
+  );
+  // Nothing is left to wait for.
+  snoozes.receive({ type: 'accounts', accounts: [], muted: [], snoozed: [] });
 });

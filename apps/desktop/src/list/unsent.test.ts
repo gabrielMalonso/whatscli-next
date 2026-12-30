@@ -65,6 +65,7 @@ function account(rows: Row[], { away = '', kept = null as unknown } = {}) {
       back: () => null,
       open: () => {},
       oldest: () => Infinity,
+      unfolded: () => false,
       subscribe: () => () => {},
     },
     pending,

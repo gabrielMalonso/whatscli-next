@@ -54,9 +54,6 @@ export class ListModel extends Listeners {
   /** Days change without any message, so the window's focus brings a new one. */
   now: Date;
 
-  /** Whether the chats that are away show below their heading. */
-  unfolded = false;
-
   private readonly away: Away | undefined;
   private readonly pending: Pending;
   private readonly call: (command: ReadCommand) => ReturnType<Call>;
@@ -267,12 +264,6 @@ export class ListModel extends Listeners {
       if (filter === 'agent') this.people.start();
     }
     this.go(0);
-  }
-
-  /** Shows the chats that are away, or only how many. */
-  unfold(open: boolean): void {
-    this.unfolded = open;
-    this.emit();
   }
 
   private readonly isAway = (chat: ChatRow): boolean =>
@@ -489,8 +480,11 @@ export class ListModel extends Listeners {
       const snoozed = waits
         ? []
         : this.snoozed.filter(({ chat }) => !isLeft(chat));
-      const away = awayItems(snoozed, this.unfolded, (chat) =>
-        this.lines.says(chat),
+      const away = awayItems(
+        snoozed,
+        this.away?.unfolded() ?? false,
+        this.opened,
+        (chat) => this.lines.says(chat),
       );
       const waiting = this.answers
         .unanswered(this.asking)
@@ -763,7 +757,12 @@ export class ListModel extends Listeners {
   private goOn(to: Opened | null, timestamp: number | null = null): void {
     const before = this.opened;
     this.opened = to;
-    if (this.left.goOn(before, to, timestamp)) this.built = null;
+    const { snoozed } = this;
+    // Folded, they still show the open one.
+    const isAway = snoozed.some(
+      ({ chat }) => isOpen(chat, before) || isOpen(chat, to),
+    );
+    if (this.left.goOn(before, to, timestamp) || isAway) this.built = null;
   }
 
   /** The list has the place of the open chat, as in a narrow window: the person left it. */

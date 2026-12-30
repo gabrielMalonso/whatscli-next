@@ -83,7 +83,8 @@ scenario(
     await page.gone('dialog', /^Buscar conversas/);
     await until('the draft', async () => (await draft(page)) === 'Levo o');
 
-    // The chats that are away have the end of the list, open or not, and the toast slides off them.
+    // The toast slides off the chats that are away, open or not, while they are a small part of
+    // the list.
     const clear = async () => !(await covered(page, '.away')).length;
     await choose('Adiar', /^Amanhã/);
     await page.find('button', 'Desfazer');
@@ -94,6 +95,21 @@ scenario(
     await chooseOf(/^Homem Biscoito/, 'Arquivar');
     await page.see('Conversa arquivada');
     await until('the toast to make room', clear);
+    // Of a lower list they are a large one, and above them it would be at the top.
+    await page.resize(960, 480);
+    await chooseOf(/^Astronauta Pipoca/, 'Arquivar');
+    await page.see('Conversa arquivada');
+    await until('the toast at the foot of the list', () =>
+      page.run(() => {
+        const { bottom } = document
+          .querySelector('.toast')!
+          .getBoundingClientRect();
+        const end = document
+          .querySelector('#chats')!
+          .getBoundingClientRect().bottom;
+        return bottom < end && end - bottom < 80;
+      }),
+    );
 
     // With one pane, the conversation has nothing beside it.
     await page.resize(480, 640);
