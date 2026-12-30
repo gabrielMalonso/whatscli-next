@@ -150,6 +150,8 @@
   --waiting: light-dark(#7c5100, #d9b566);
   --bad: light-dark(#b52f26, #f0928a);
   --read: light-dark(#09609e, #85ccf5);
+  /* Behind who the text box mentions. */
+  --mentioning: color-mix(in oklab, var(--read) 22%, transparent);
   --focus: light-dark(#3b7fc4, #a9c9ea);
   /* The colors of the app to choose from, in the settings: each takes the place of --main. */
   --choice-green: #12d46a;
@@ -359,6 +361,8 @@
   --peeked-height: 330px;
   --peeked-photo: 240px;
   --menu-width: 184px;
+  /* The people that a message can mention. */
+  --mentionable: 320px;
   --reactors-width: 288px;
   --menu-item: 36px;
   /* The panel with the emoji, and that of the reactions; each emoji in it, and the words over some. */

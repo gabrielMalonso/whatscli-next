@@ -165,3 +165,15 @@ test('every face is an emoji of the app, and none is in the way of what looks fo
     assert.ok((shortcut(face, face.length)?.query.length ?? 0) < 2, face);
   }
 });
+
+test('a name that is chosen from a list keeps the face that it has', () => {
+  const box = new Box();
+  box.type('Oi, ');
+  box.put('insertText', '@~Maria <3 ');
+  assert.equal(box.ended, null);
+  // Not at the end of the text that leaves either, without the space.
+  box.back();
+  assert.equal(box.typed.leaving(), null);
+  box.type(' vem :) ');
+  assert.equal(box.ended, '🙂');
+});

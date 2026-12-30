@@ -102,6 +102,8 @@ export class People extends Listeners {
   private again = false;
 
   private readonly numbers = new Map<string, string>();
+  /** The names that a group gave to who was mentioned from here. */
+  private readonly introduced = new Map<string, string>();
 
   constructor(call: Call, account: string) {
     super();
@@ -163,8 +165,20 @@ export class People extends Listeners {
       ? 'Você'
       : (this.known(jid) ??
         this.phone(jid) ??
+        // Two people can be behind it by now, and the name was of one.
+        (this.conflict(jid) ? null : this.introduced.get(jid)) ??
         addressPhone(jid) ??
         unnamed(jid));
+
+  /**
+   * Someone is mentioned by the name that their group shows. A group can tell the number of a LID,
+   * and so a name, where the contact alone has none: the message would then call them nameless.
+   */
+  introduce(jid: string, name: string): void {
+    this.introduced.set(jid, name);
+    this.changed();
+    this.want([jid]);
+  }
 
   /** Whether the runtime already said what it knows about a person. */
   answered(jid: string): boolean {

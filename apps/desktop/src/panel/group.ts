@@ -17,6 +17,8 @@ export type Group = {
   description: string | null;
   /** The account first, then the administrators. Null when an older runtime does not say. */
   members: Member[] | null;
+  /** The one where a community only tells things. False also when nobody knows. */
+  announcements: boolean;
 };
 
 function readMember(value: unknown): (Member & { order: number }) | [] {
@@ -71,5 +73,6 @@ export function readGroup(answer: unknown): Group {
           .flatMap(readMember)
           .sort((a, b) => a.order - b.order || compare(word(a), word(b)))
       : null,
+    announcements: group.communityAnnouncements === true,
   };
 }

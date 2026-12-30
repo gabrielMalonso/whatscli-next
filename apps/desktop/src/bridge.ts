@@ -107,8 +107,13 @@ type FavoriteCommand = {
 
 /** What the owner does here. The Rust side has its own closed list and checks each one. */
 export type ActionCommand = FavoriteCommand | ChatCommand;
+/**
+ * A text, or one that mentions people of its group, with `@` and the digits of each address. An
+ * older runtime refuses the second as wrong, so it never goes without them.
+ */
+type SentText = string | { text: string; mentions: string[] };
 type ChatCommand = { key: string; jid: string } & (
-  | { command: 'send'; text: string; quote?: Selector }
+  | { command: 'send'; text: SentText; quote?: Selector }
   | {
       command: 'react';
       target: Selector;
@@ -179,7 +184,7 @@ export type FileRequest = {
   /** Only of a document. */
   fileName?: string;
   mimetype?: string;
-  caption?: string;
+  caption?: SentText;
   quote?: Selector;
   width?: number;
   height?: number;

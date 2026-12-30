@@ -93,7 +93,7 @@ A click on the ticks of a message of yours, which Tab reaches too, or "Dados da 
 
 ## Writing
 
-`Composer.tsx` is the text box, and `writing.ts` holds what is written and on its way, apart for each account.
+`Composer.tsx` is the text box, and `writing.ts` holds what is written and on its way, apart for each account; `outgoing.ts` draws the latter among the messages.
 
 Everything that is written stands in one box, always in two bands: the text above, as wide as the box, and below it only the buttons, with the paper clip at the left, and the account, when there are several, and the button that sends at the right (owner, 2026-12-29; the owner has not reviewed this text yet). The message being answered and the files that wait stand over the text. The first letter never changes its place in the box: it begins where the drawing of the paper clip does, and is as far from the top as from the side. Only the height grows, up to a limit, after which the text scrolls. A click on any empty part of the box puts the caret in the text. The messages being read stay in their place, as `Scroller.tsx` does with any change of height.
 
@@ -104,6 +104,22 @@ Everything that is written stands in one box, always in two bands: the text abov
   - Two clicks beside a message do the same, as in WhatsApp Web: anywhere on its line, up to both edges of the conversation but for the picture, for whoever wrote it. What was written stays. On the bubble they do what they do there, such as selecting a word, and on the day, on a notice, on a message that "Responder" is not offered for or while messages are being chosen they answer nothing.
 - **Drafts** belong to one address of one account, and [outlive the app](#what-was-written-outlives-the-app). The list shows "Rascunho:" in the chats that were left. When the two addresses of a person separate, the text stays with the one it was written for, and the box says so.
 - **Who receives it**: the address the chat was opened with, or the one that stores the message being answered. The bridge adds the account's number, and the runtime refuses if it holds another. Changing the account on screen does not change where a message goes.
+
+### Mentioning someone
+
+In a group, `@` shows the people of the group over the text box, to choose who the message mentions (owner request, 2026-12-30, to do as WhatsApp Web does; the owner has not reviewed this text yet). It is the same in a message, in an answer and in the caption of a file. `Mentioning.tsx` draws it, `mentions.ts` has the rules, and `suggesting.tsx` is the list, which [`:`](#emoji) uses too.
+
+- **When it opens**: at an `@` where a word can begin, not after a letter as in an address of e-mail. A space, a bracket, a click elsewhere or Esc closes it, and after Esc more letters do not open it again. In a direct chat and in the announcement group of a community there is none.
+- **Who is there**: those who have a word of the name that begins so, at most 15, with seven in sight. First the names saved by the account, then those that people gave themselves, with "~", then the numbers of who has no name. The account itself is not there, nor somebody of whom the runtime knows neither a name nor a number: the digits of a LID say nothing. A number is found only for who has no name.
+- **Equal names**: the number stands beside a name with "~", and beside any name that two people of the group have. Without a number it says "Número desconhecido".
+- **The keys**: the first one is chosen already. The arrows go up and down, around the ends, and Enter or Tab takes one. While the list is on screen Enter never sends, and Shift+Enter still breaks the line. Without a list, also while it is still being asked for, every key does what it always does.
+- **What stays in the text** is `@`, the name and a space. The name has a color behind it while it mentions someone. A Backspace right after it takes all of it out. Any other change in the name, or a letter or digit glued to its end, makes it plain text that mentions nobody, and the color goes. So does an undo: a name that it brings back is only text.
+- **Who it is** is tied to the place in the text, never to the name, so of two people with one name the right one is mentioned. The address is the one by which the group names the person. The names become `@` and the digits of the addresses only as the message leaves, and the message shows the names again. The group can tell the number of a LID, and so a name, where the contact alone has none: the app then keeps the name of who was mentioned until it closes. After that, the message says "Contato sem nome", as for any mention of somebody the runtime cannot name.
+- **Nothing loses them**: another chat, the wait for a connection, "Cancelar envio", a refusal, a file that was given up, or [the end of the app](#what-was-written-outlives-the-app).
+- **Refusals**: somebody who left the group meanwhile, or a runtime from before mentions. Nothing leaves, and the text comes back whole. The app never sends the text without the mention instead.
+- **Who is in the group** is asked at the first `@` of an open chat, and again at an `@` more than a minute later or after a failure. Without an answer there is no list.
+
+The comparison comes from reading the public code of WhatsApp Web on 2026-12-30, and from its list on screen, without sending. The app differs in two things: accents do not count in what is typed either, so `@joã` finds "João" and "Joana"; and a name copied from the box is pasted as plain text.
 
 | On screen                                    | What is known                                                                                              |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -136,7 +152,7 @@ What stands in the box of each chat, with the message it answers, is there again
 - **A text that waited for the connection** comes back to its box, before what was being written. The app sends nothing by itself as it opens. The list says "Não enviada:" there, as for one that was given up.
 - **A text that was on its way** can have left. It comes back as "Não confirmada", in its place in the chat, and the app asks for its key (`request`, which only reads). It goes to the box only with the [proof](../../../docs/internals/overview.md#a-message-that-never-left) that it did not leave, and the box says why. Without a record it stays "Não confirmada", with its words to be copied, and is never sent again. It is kept for a day after it was sent.
 - **Only text.** Files, stickers and voice messages that wait are not kept.
-- **The file** is `drafts.json`, beside the [accounts file](accounts.md), readable only by you. It has the number of the account, the address of the chat, the text and, of the message being answered, what names it and what it says. Sending, erasing the text or taking the account out of the app takes it from there. Nothing of it goes to a log. It is not encrypted, as the databases of the runtimes are not.
+- **The file** is `drafts.json`, beside the [accounts file](accounts.md), readable only by you. It has the number of the account, the address of the chat, the text, who it [mentions](#mentioning-someone) and, of the message being answered, what names it and what it says. A mention that is not whole there, in its place in the text of a group and with an exact address, is plain text when it is read back. Sending, erasing the text or taking the account out of the app takes it from there. Nothing of it goes to a log. It is not encrypted, as the databases of the runtimes are not.
 - **Nothing is written over a file that is not understood.** A broken one goes aside, as `drafts.broken.json`, which stays there until you delete it, and another is begun. One of a newer version of the app, that others can open, or that cannot be read at all stays as it is, and then nothing is kept. When the file cannot be written, a notice says once "Rascunhos não guardados".
 
 **Closing the app while sending.** The first request to close is held, with a notice; the second closes. The runtime finishes a request it received also without the app, and the message is in the history the next time. If the request never reached it, nothing was sent. The app never sends anything when it opens. On macOS the red button and Cmd+W only hide the app, and [Cmd+Q ends it](#ending-the-app-on-macos).
@@ -179,7 +195,7 @@ What was used of late, the row of the person and the skins are in the [preferenc
 `:)` becomes 🙂 when its word ends, with a space, a new line or the key that sends (owner, 2026-12-29; the owner has not reviewed this text yet). [An option](settings.md#writing-and-sending) turns it off. That it waits for the end of the word, and which ones there are, is our choice: `:)` `:(` `;)` `:D` `:P` `:O` `:*` `:|` `:/` `:'(` `<3` `</3`, those with eyes also with a nose, as `:-)`. The list is in `src/emoji/faces.ts`.
 
 - **Only a whole word**: `10:30`, `http://`, `oi:)` and `(:)` stay. So does what is in code, between one or three backticks.
-- **Only what was typed there**, in one go. What is pasted stays, also when the person goes on typing after it.
+- **Only what was typed there**, in one go. What is pasted stays, also when the person goes on typing after it, and so does the name of [who is mentioned](#mentioning-someone).
 - **An undo** brings back what was typed, and it stays so, also when it is sent. On Linux the app itself does Ctrl+Z, and Ctrl+Shift+Z, in the boxes that a message is written in: WebKitGTK does nothing with them. The web view has one history of changes for the whole page: with a window open over a draft, one undo more than what was typed there also undoes the draft behind it, and a redo brings it back.
 - It never meets the search with `:cora`, which begins with two letters after the `:`. It does not count as an emoji used of late.
 
@@ -306,6 +322,7 @@ Only 120 to 300 rows are in the document; `window.ts` chooses them and `Scroller
 
 - The menu of a message needs the mouse.
 - An account taken out of the app and added again before the app ends still shows its drafts, but they are kept again only once something changes in one of them. With two copies of the app open, which Linux allows, the last one that writes wins.
+- A mention of everyone in the group cannot be sent.
 - An edit cannot mention someone new, and what was written in its window is lost on Esc, as in WhatsApp.
 - A refused or unconfirmed message of another chat shows when that chat is opened. The list shows only the refused one, as "Não enviada:".
 - A group where only administrators write is not known before sending.

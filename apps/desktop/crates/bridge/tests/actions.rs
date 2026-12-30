@@ -19,6 +19,11 @@ fn send(text: &str) -> Value {
     json!({ "command": "send", "key": key(1), "jid": JID, "text": text })
 }
 
+fn mentioning(text: &str, mentions: Value) -> Value {
+    let words = json!({ "text": text, "mentions": mentions });
+    json!({ "command": "send", "key": key(1), "jid": "120363000000001000@g.us", "text": words })
+}
+
 fn without(mut command: Value, field: &str) -> Value {
     command.as_object_mut().unwrap().remove(field);
     command
@@ -91,6 +96,7 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         send("oi"),
         with(send("oi"), "quote", target.clone()),
         react.clone(),
+        mentioning("Oi, @900000001", json!(["900000001@lid"])),
         with(without(react.clone(), "emoji"), "remove", json!(true)),
         archive.clone(),
         mark.clone(),
@@ -126,6 +132,16 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         json!({ "command": "send-file", "key": key(1), "jid": JID, "path": "/etc/hosts" }),
         // The account is the bridge's to say.
         with(send("oi"), "expectAccount", json!(TWO)),
+        // Only people, of a group, and with nothing else said.
+        mentioning("Oi", json!([])),
+        mentioning("Oi", json!(["120363000000001000@g.us"])),
+        mentioning(" ", json!([JID])),
+        with(mentioning("Oi", json!([JID])), "jid", json!(JID)),
+        with(
+            send("oi"),
+            "text",
+            json!({ "text": "Oi", "mentions": [JID], "all": true }),
+        ),
         // An agent's key, one of the terminal interface, and one that is not unique.
         with(send("oi"), "key", json!("agente-1")),
         with(send("oi"), "key", json!(key(1).replace("desktop", "tui"))),
@@ -205,8 +221,10 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
     let asked = asked.lock().unwrap();
     assert_eq!(asked.len(), good.len());
     assert!(asked.iter().all(|request| request["expectAccount"] == ONE));
-    assert_eq!(asked[4]["ifLatestIncoming"], "M1");
-    assert_eq!(asked[5].get("ifLatestIncoming"), Some(&Value::Null));
+    let mentions = json!({ "text": "Oi, @900000001", "mentions": ["900000001@lid"] });
+    assert_eq!(asked[3]["text"], mentions);
+    assert_eq!(asked[5]["ifLatestIncoming"], "M1");
+    assert_eq!(asked[6].get("ifLatestIncoming"), Some(&Value::Null));
     assert!(!seen.lock().unwrap().contains(&"stop".to_owned()));
 }
 
@@ -383,6 +401,41 @@ async fn a_message_without_an_answer_is_found_in_the_history_later() {
     let request = json!({ "command": "request", "key": key(1) });
     let record = app.call(ONE, request).await.unwrap();
     assert_eq!(record["messageId"], rows[0]["id"]);
+}
+
+#[tokio::test]
+async fn a_mention_never_leaves_as_bare_digits() {
+    let root = Directory::new();
+    let directory = root.account("a");
+    let world = serve(&directory);
+    let mut app = App::start(vec![local(ONE, &directory)], options());
+    app.until_status(ONE, Status::Connected).await;
+    let chats = app.chats(ONE).await.unwrap();
+    let mut jids = chats.as_array().unwrap().iter().map(|chat| &chat["jid"]);
+    let group = jids.find(|jid| jid.as_str().unwrap().ends_with("@g.us"));
+    let group = json!(group.unwrap());
+    let ask = |last: u32, person: &str| {
+        let text = format!("Oi, @{}", person.split('@').next().unwrap());
+        let command = with(mentioning(&text, json!([person])), "key", json!(key(last)));
+        with(command, "jid", group.clone())
+    };
+    let member = "12025550102@s.whatsapp.net";
+    app.act(ONE, ask(1, member)).await.unwrap();
+    let query = json!({ "command": "messages", "jid": group, "limit": 1, "offset": 0 });
+    let rows = app.call(ONE, query).await.unwrap();
+    assert_eq!(rows[0]["text"], "Oi, @12025550102");
+    assert_eq!(rows[0]["mentions"], json!([member]));
+
+    let failed = app.act(ONE, ask(2, "12025550199@s.whatsapp.net")).await;
+    let reason = failed.unwrap_err().reason;
+    assert_eq!(reason, Some("mentioned-not-in-group"));
+    // A runtime from before mentions refuses all of it, and the app says why.
+    world.lock().unwrap().set_mood(Mood::Older);
+    let failed = app.act(ONE, ask(3, member)).await.unwrap_err();
+    assert_eq!(
+        (failed.fault.code(), failed.sent),
+        ("SEND_MENTIONS_OUTDATED", Sent::No)
+    );
 }
 
 fn send_sticker(hash: &str) -> Value {

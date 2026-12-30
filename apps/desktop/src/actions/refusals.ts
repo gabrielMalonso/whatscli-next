@@ -40,7 +40,8 @@ const refusals: Record<string, string> = {
     'ela foi editada em outro aparelho com um horário à frente do deste. Tente mais tarde.',
   'too-old-to-edit': 'já passaram 15 minutos do envio.',
   'community-announcement-group':
-    'o grupo de avisos da comunidade não aceita reações daqui. Faça no celular.',
+    'o grupo de avisos da comunidade não aceita isso daqui. Faça no celular.',
+  'mentioned-not-in-group': 'alguém mencionado não está mais no grupo.',
   'group-not-verified':
     'não deu para verificar este grupo no WhatsApp. Tente mais tarde.',
   'not-forwardable': 'esta mensagem não pode ser encaminhada.',
@@ -51,6 +52,8 @@ const refusals: Record<string, string> = {
   'sound-unknown': 'ainda não se sabe se a figurinha tem som.',
   'unsupported-sound': 'o WhatsApp não aceita o som da figurinha.',
   STICKERS_OUTDATED: 'atualize o runtime desta conta para enviar figurinhas.',
+  SEND_MENTIONS_OUTDATED:
+    'atualize o runtime desta conta para mencionar alguém.',
   'view-once': 'esta mensagem só pode ser vista uma vez, no celular.',
   'source-changed': 'a mensagem mudou enquanto era preparada.',
   'media-not-brought': 'o arquivo não pôde ser baixado.',

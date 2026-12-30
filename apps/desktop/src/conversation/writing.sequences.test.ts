@@ -4,7 +4,8 @@ import * as fc from 'fast-check';
 import type { Act, ActionCommand, BridgeEvent, Call } from '../bridge.ts';
 import { readMessages } from './message.ts';
 import type { Message } from './message.ts';
-import { quotable, withOutgoing, Writings } from './writing.ts';
+import { withOutgoing } from './outgoing.ts';
+import { quotable, Writings } from './writing.ts';
 
 /**
  * Random orders of writing, answering, sending, results, late evidence, connections that end and
@@ -118,8 +119,10 @@ const received = (jid: string): Message =>
 const rest = async () => {
   for (let turn = 0; turn < 30; turn++) await Promise.resolve();
 };
-const wordsOf = (text: string | null | undefined): string[] =>
-  text?.match(/\S+/g) ?? [];
+const wordsOf = (
+  said: string | { text: string } | null | undefined,
+): string[] =>
+  (typeof said === 'string' ? said : said?.text)?.match(/\S+/g) ?? [];
 
 async function play(steps: readonly Step[], startsJoined: boolean) {
   const asked = new Map<string, Asked[]>(accounts.map((id) => [id, []]));

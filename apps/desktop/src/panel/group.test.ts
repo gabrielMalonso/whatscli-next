@@ -97,7 +97,10 @@ test('an older runtime says only how many, and a strange answer is not a group',
     count: 3,
     description: null,
     members: null,
+    announcements: false,
   });
+  const announcing = { participantCount: 3, communityAnnouncements: true };
+  assert.equal(readGroup(announcing).announcements, true);
   assert.equal(
     readGroup({ participantCount: 3, description: ' \n ' }).description,
     null,

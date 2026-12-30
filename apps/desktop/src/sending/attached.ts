@@ -241,7 +241,7 @@ export const takesText = ({ kind }: Attached): boolean => kind !== 'audio';
 /** What the Rust side needs to know, which the bytes do not say. */
 export const describe = (
   { kind, name, mimetype, picture, seconds, voice }: Chosen,
-  caption: string,
+  caption: FileRequest['caption'],
 ): Omit<FileRequest, 'key' | 'jid'> => ({
   kind,
   ...(caption ? { caption } : {}),

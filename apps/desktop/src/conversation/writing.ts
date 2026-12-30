@@ -13,9 +13,18 @@ import type { Refusal } from '../actions/refusals.ts';
 import { Listeners } from '../listeners.ts';
 import { isLid, isPn, selectorIn, writable } from './address.ts';
 import type { ChatAddress, Selector } from './address.ts';
+import {
+  afterChange,
+  asAsked,
+  asSent,
+  joined as together,
+  silent,
+  trimmed,
+  withMention,
+} from './mentions.ts';
+import type { Mention, Words } from './mentions.ts';
 import type { Message } from './message.ts';
 import { unquotable } from './quoted.ts';
-import { mediaOf } from '../sending/attached.ts';
 import { fromKept, toKeep } from './kept.ts';
 import type { Keep } from './kept.ts';
 import type { Attached } from '../sending/attached.ts';
@@ -32,8 +41,7 @@ const separated = 'Os dois endereços desta pessoa se separaram.';
 const mayBeForEither = `${separated} Confira o rascunho antes de enviar.`;
 
 /** Text not sent yet. It belongs to one address, and never moves to another. */
-export type Draft = {
-  readonly text: string;
+export type Draft = Words & {
   readonly quote: Message | null;
   /** Whether both addresses of a person were one chat while it was written. */
   readonly joined: boolean;
@@ -42,7 +50,7 @@ export type Draft = {
 };
 
 /** A message written here, shown until the runtime lists it. */
-export type Outgoing = {
+export type Outgoing = Words & {
   readonly key: string;
   /** Where it was sent: the address that stores the message it answers, if it answers one. */
   readonly jid: string;
@@ -51,7 +59,6 @@ export type Outgoing = {
   /** Whose draft it was. */
   readonly writtenFor: string;
   readonly joined: boolean;
-  readonly text: string;
   readonly quote: Message | null;
   readonly at: number;
   /**
@@ -283,15 +290,27 @@ export class Writing extends Listeners {
     this.tell();
   }
 
-  write(jid: string, text: string): void {
+  /** `caret` is where the change ended, when that is known: see `afterChange`. */
+  write(jid: string, text: string, caret: number | null = null): void {
     // Why it was not sent is old news, but not that it may be for someone else.
     if (!this.notices.get(jid)?.startsWith(separated)) this.notices.delete(jid);
     const before = this.draft(jid);
     this.put(jid, this.addressOf(jid), {
       text,
+      mentions: afterChange(before ?? silent, text, caret),
       quote: before?.quote ?? null,
       joined: before?.joined || (this.pairs.get(jid)?.length ?? 1) > 1,
       refused: false,
+    });
+  }
+
+  /** What the box holds has the name of someone there, who is mentioned once it is sent. */
+  mention(jid: string, mention: Mention): void {
+    const draft = this.draft(jid);
+    if (!draft) return;
+    this.put(jid, this.addressOf(jid), {
+      ...draft,
+      ...withMention(draft, mention),
     });
   }
 
@@ -300,14 +319,15 @@ export class Writing extends Listeners {
     const before = this.draft(jid);
     if (!before && !message) return;
     let address = this.addressOf(jid);
-    let text = before?.text ?? '';
+    let { text, mentions }: Words = before ?? silent;
     if (message && !text) {
       this.drafts.delete(address);
       address = message.jid;
-      text = this.drafts.get(address)?.text ?? '';
+      ({ text, mentions } = this.drafts.get(address) ?? silent);
     }
     this.put(jid, address, {
       text,
+      mentions,
       quote: message,
       joined: before?.joined || (this.pairs.get(jid)?.length ?? 1) > 1,
       refused: false,
@@ -354,7 +374,7 @@ export class Writing extends Listeners {
   empty(jid: string): void {
     this.notices.delete(jid);
     this.put(jid, this.addressOf(jid), {
-      text: '',
+      ...silent,
       quote: null,
       joined: false,
       refused: false,
@@ -370,10 +390,10 @@ export class Writing extends Listeners {
     selectorOf: (message: Message) => Selector | null,
   ): boolean {
     const draft = this.draft(jid);
-    const text = draft?.text.trim();
-    if (!draft || !text || !writable(jid)) return false;
+    const words = trimmed(draft ?? silent);
+    if (!draft || !words.text || !writable(jid)) return false;
     const selector = draft.quote && selectorOf(draft.quote);
-    const problem = tooLong(text)
+    const problem = tooLong(asSent(words).text)
       ? 'A mensagem é longa demais para uma só. Divida o texto.'
       : draft.quote && !selector
         ? 'Esta mensagem não pode mais ser citada. Cancele a resposta.'
@@ -389,7 +409,7 @@ export class Writing extends Listeners {
       from: jid,
       writtenFor: this.addressOf(jid),
       joined: draft.joined,
-      text,
+      ...words,
       quote: draft.quote,
       at: Math.floor(this.now() / 1000),
       state: 'waiting',
@@ -441,7 +461,7 @@ export class Writing extends Listeners {
       state: 'sending',
       at: Math.floor(this.now() / 1000),
     });
-    const { jid, text } = this.outgoing.find((item) => item.key === key)!;
+    const item = this.outgoing.find((item) => item.key === key)!;
     // If the app ends from here on, the next one must know that this can have left.
     await this.save(true);
     let record;
@@ -450,8 +470,8 @@ export class Writing extends Listeners {
         await this.act(this.account, {
           command: 'send',
           key,
-          jid,
-          text,
+          jid: item.jid,
+          text: asAsked(item),
           ...(quote ? { quote } : {}),
         }),
       );
@@ -561,7 +581,7 @@ export class Writing extends Listeners {
     for (const item of items.toReversed()) {
       const newer = this.drafts.get(item.writtenFor);
       this.drafts.set(item.writtenFor, {
-        text: newer?.text ? `${item.text}\n${newer.text}` : item.text,
+        ...together(item, newer ?? silent),
         quote: item.quote ?? newer?.quote ?? null,
         joined: item.joined || !!newer?.joined,
         refused: true,
@@ -716,81 +736,3 @@ export const isListed = (
   { key, messageId }: Outgoing,
   known: ReadonlySet<string>,
 ): boolean => known.has(key) || (messageId !== null && known.has(messageId));
-
-/** A message on its way, drawn as the others are. */
-const asMessage = (item: Outgoing, account: string): Message => ({
-  key: item.key,
-  jid: item.jid,
-  id: null,
-  receipts: null,
-  times: { delivered: null, read: null, played: null },
-  fromMe: true,
-  participant: null,
-  timestamp: item.at,
-  deletion: null,
-  text: item.text || null,
-  contentType: item.file ? `${item.file.kind}Message` : 'conversation',
-  stubType: null,
-  // A clock until there is evidence, and nothing at all when nobody knows.
-  status: {
-    waiting: 1,
-    sending: 1,
-    sent: 1,
-    accepted: 2,
-    uncertain: null,
-    refused: 0,
-  }[item.state],
-  heard: null,
-  forwarded: false,
-  starred: false,
-  edited: false,
-  edit: false,
-  quote: item.quote && {
-    jid: item.quote.jid,
-    id: item.quote.id,
-    participant: item.quote.fromMe
-      ? `${account}@s.whatsapp.net`
-      : (item.quote.participant ?? item.quote.jid),
-    deleted: false,
-    text: item.quote.text,
-    mentions: item.quote.mentions,
-    contentType: item.quote.contentType,
-  },
-  cards: [],
-  card: null,
-  media: item.file ? mediaOf(item.file) : null,
-  mentions: [],
-  reactions: [],
-  reaction: null,
-  pins: null,
-});
-const drawn = new WeakMap<Outgoing, Message>();
-
-/**
- * The messages of a chat with those on their way, newest first. One without a known end, or
- * refused, stays at its time; the others are the newest.
- */
-export function withOutgoing(
-  messages: readonly Message[],
-  outgoing: readonly Outgoing[],
-  account: string,
-  hasOlder: boolean,
-  keyOf: KeyOf,
-): readonly Message[] {
-  if (!outgoing.length) return messages;
-  const known = sentNames(messages, keyOf);
-  const result = [...messages];
-  for (const item of outgoing) {
-    if (isListed(item, known)) continue;
-    let message = drawn.get(item);
-    if (!message) drawn.set(item, (message = asMessage(item, account)));
-    const at =
-      item.state === 'uncertain' || item.state === 'refused'
-        ? result.findIndex(({ timestamp }) => (timestamp ?? 0) <= item.at)
-        : 0;
-    if (at >= 0) result.splice(at, 0, message);
-    // Before everything loaded: it shows once its time loads.
-    else if (!hasOlder) result.push(message);
-  }
-  return result;
-}

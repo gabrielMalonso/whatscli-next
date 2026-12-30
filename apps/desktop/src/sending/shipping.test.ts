@@ -98,6 +98,7 @@ function start() {
   };
 }
 
+const said = (text: string) => ({ text, mentions: [] });
 const photo = (name = 'praia.jpg') =>
   new File(['original'], name, { type: 'image/jpeg' });
 const pdf = (name = 'exame.pdf') =>
@@ -123,7 +124,7 @@ test('a photo goes remade, and as a document it goes as it is, with a warning', 
   assert.deepEqual([remade!.note, remade!.place], [null, false]);
   assert.match(whole!.note!, /lugar/);
   assert.ok(whole!.place);
-  assert.ok(shipping.send(chat, false, true, null, ' Olha '));
+  assert.ok(shipping.send(chat, false, true, null, said(' Olha ')));
   const { key, ...request } = asked[0]!.request;
   assert.ok(key);
   assert.deepEqual(request, {
@@ -169,7 +170,7 @@ test('a video goes as it is with its beginning, and an audio without a caption',
   const [film, song] = shipping.tray(chat)!.items;
   assert.match(film!.note!, /pode levar o lugar/);
   assert.equal(song!.note, null);
-  shipping.send(chat, false, true, null, 'A festa');
+  shipping.send(chat, false, true, null, said('A festa'));
   asked[0]!.answer({ acceptance: 'server-ack' });
   await settled();
   const requests = asked.map(({ request: { key: _key, ...rest } }) => rest);
@@ -317,7 +318,7 @@ test('one text goes once, with the answer or not, in the first file that takes i
   const { shipping, asked, givenBack } = start();
   const song = new File(['song'], 'b.mp3', { type: 'audio/mpeg' });
   await shipping.add(chat, false, [song, photo(), pdf()], 'media');
-  shipping.send(chat, false, true, quoted, 'Olha');
+  shipping.send(chat, false, true, quoted, said('Olha'));
   for (const at of [0, 1, 2]) {
     if (at === 1)
       asked[at]!.fail({ code: 'SEND_NOT_UPLOADED', message: 'X', sent: 'no' });
@@ -351,7 +352,7 @@ test('one text goes once, with the answer or not, in the first file that takes i
 test('a text too long for one message stays, with the files', async () => {
   const { shipping, asked } = start();
   await shipping.add(chat, false, [pdf()], 'document');
-  assert.ok(!shipping.send(chat, false, true, null, 'á'.repeat(40_000)));
+  assert.ok(!shipping.send(chat, false, true, null, said('á'.repeat(40_000))));
   assert.match(shipping.tray(chat)!.problem!, /longo demais/);
   shipping.dismiss(chat);
   assert.equal(shipping.tray(chat)!.problem, null);
@@ -719,4 +720,23 @@ test('a sticker never goes without its sound unless the person says so', async (
   assert.deepEqual(third.again, ['without-sound']);
   shipping.retry(third.key);
   assert.equal(shipping.find(third.key), third);
+});
+
+test('a caption keeps who it mentions, also when the file is given up', async () => {
+  const jid = '12025550102@s.whatsapp.net';
+  const mentions = [{ at: 5, said: '@Ana', jid }];
+  const { shipping, asked, givenBack } = start();
+  await shipping.add(chat, false, [pdf('a.pdf'), pdf('b.pdf')], 'document');
+  const words = { text: ' Oi, @Ana', mentions };
+  shipping.send(chat, false, true, null, words);
+  assert.deepEqual(asked[0]!.request.caption, {
+    text: 'Oi, @12025550102',
+    mentions: [jid],
+  });
+  const [first, second] = shipping.outbox();
+  assert.deepEqual(first!.mentions, [{ ...mentions[0]!, at: 4 }]);
+  assert.deepEqual(second!.mentions, []);
+  asked[0]!.fail({ code: 'CANCELLED', sent: 'no' });
+  await settled();
+  assert.deepEqual(givenBack, ['Oi, @Ana']);
 });

@@ -621,7 +621,15 @@ impl Account {
         let answer = timeout(self.options.action_timeout, act(ready))
             .await
             .unwrap_or(Err(Failed::unknown(Fault::Timeout)));
-        self.told(&link, answer.and_then(settled))
+        let answer = answer.and_then(settled).map_err(|failed| {
+            let mentions = matches!(command, ActionCommand::Send { text, .. } if text.mentions());
+            if mentions && is_unknown(&failed) {
+                Failed::unsent(Fault::MentionsOutdated)
+            } else {
+                failed
+            }
+        });
+        self.told(&link, answer)
     }
 
     /// Asks once for what sends a file that the runtime has, after the ones asked before it.
@@ -649,12 +657,7 @@ impl Account {
                 Err(failed) if failed.reason == Some("too-many-uploads") => {
                     sleep(MEDIA_BUSY_WAIT).await;
                 }
-                // The request is right, so this runtime does not know the command yet.
-                Err(Failed {
-                    fault: Fault::Refused("INVALID_ARGUMENT"),
-                    reason: None,
-                    ..
-                }) => return Err(Failed::unsent(outdated)),
+                Err(failed) if is_unknown(&failed) => return Err(Failed::unsent(outdated)),
                 answer => return self.told(&link, answer),
             }
         }
@@ -732,6 +735,11 @@ impl Drop for Acting<'_> {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }
+}
+
+/// The request is right, so a runtime that calls it wrong does not know it yet.
+fn is_unknown(failed: &Failed) -> bool {
+    failed.fault == Fault::Refused("INVALID_ARGUMENT") && failed.reason.is_none()
 }
 
 /// The number of a linked account's own PN JID. A LID is never read as a number.

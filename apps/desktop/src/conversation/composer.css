@@ -154,6 +154,7 @@
   }
 
   .field::after,
+  .mentioned,
   textarea {
     /* A line has room of its own over its letters, which so are as far from the top as from the side. */
     padding: calc(var(--space) * 0.75) var(--inset);
@@ -182,6 +183,7 @@
   }
 
   .field::after,
+  .mentioned,
   textarea {
     grid-area: 1 / 1;
     min-width: 0;
@@ -196,6 +198,19 @@
     overflow: hidden;
     visibility: hidden;
     content: attr(data-text);
+  }
+
+  /* Behind the text, which has the same letters in the same places. */
+  .mentioned {
+    overflow: hidden;
+    color: transparent;
+    pointer-events: none;
+  }
+
+  mark {
+    border-radius: var(--radius-inside);
+    background: var(--mentioning);
+    color: inherit;
   }
 
   textarea {

@@ -1,6 +1,7 @@
 import { record as fields } from '../json.ts';
 import { list, number, text as string } from '../list/rows.ts';
 import { writable } from './address.ts';
+import { mentionsIn } from './mentions.ts';
 import { readMessages } from './message.ts';
 import type { Message } from './message.ts';
 import type { Draft, Outgoing } from './writing.ts';
@@ -54,13 +55,25 @@ export function toKeep(
       quote: answered(draft.quote),
     })),
     sending: sending.map(
-      ({ key, jid, from, writtenFor, joined, text, quote, at, state }) => ({
+      ({
         key,
         jid,
         from,
         writtenFor,
         joined,
         text,
+        mentions,
+        quote,
+        at,
+        state,
+      }) => ({
+        key,
+        jid,
+        from,
+        writtenFor,
+        joined,
+        text,
+        mentions,
         quote: answered(quote),
         at,
         asked: state !== 'waiting',
@@ -78,6 +91,9 @@ function quoteOf(value: unknown): Message | null {
   const jid = chat(row?.jid);
   return row && jid && string(row.id) ? readMessages([row], jid)[0]! : null;
 }
+/** Only a message to a group mentions people. */
+const mentionsOf = (jid: string | null, text: string, value: unknown) =>
+  jid?.endsWith('@g.us') ? mentionsIn(text, value) : [];
 const rowsOf = (value: unknown) =>
   list(value)
     .map(fields)
@@ -93,8 +109,10 @@ export function fromKept(value: unknown): {
   return {
     drafts: rowsOf(kept?.drafts).flatMap((row) => {
       const jid = chat(row.jid);
+      const text = string(row.text) ?? '';
       const draft = {
-        text: string(row.text) ?? '',
+        text,
+        mentions: mentionsOf(jid, text, row.mentions),
         quote: quoteOf(row.quote),
         joined: row.joined === true,
         refused: row.refused === true,
@@ -112,6 +130,7 @@ export function fromKept(value: unknown): {
         writtenFor: chat(row.writtenFor) ?? from,
         joined: row.joined === true,
         text,
+        mentions: mentionsOf(jid, text, row.mentions),
         quote: quoteOf(row.quote),
         at: number(row.at) ?? 0,
         state: row.asked === false ? 'waiting' : 'uncertain',

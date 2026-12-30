@@ -104,6 +104,35 @@ async fn a_file_arrives_whole_with_what_was_said_of_it() {
 }
 
 #[tokio::test]
+async fn a_caption_that_mentions_someone_never_leaves_without_them() {
+    let root = Directory::new();
+    let (app, world) = start(&root).await;
+    let chats = app.chats(ONE).await.unwrap();
+    let mut jids = chats.as_array().unwrap().iter().map(|chat| &chat["jid"]);
+    let group = jids.find(|jid| jid.as_str().unwrap().ends_with("@g.us"));
+    let words = json!({ "text": "@12025550102", "mentions": ["12025550102@s.whatsapp.net"] });
+    let ask = |last: u32| {
+        let photo = with(photo(last), "jid", json!(group.unwrap()));
+        with(photo, "caption", words.clone())
+    };
+    send(&app, ask(1), PHOTO).await.0.unwrap();
+    let row = newest(&app).await;
+    assert_eq!(
+        (&row["text"], &row["mentions"]),
+        (&words["text"], &words["mentions"])
+    );
+
+    world.lock().unwrap().set_mood(Mood::Older);
+    let failed = send(&app, ask(2), PHOTO).await.0.unwrap_err();
+    assert_eq!(
+        (failed.fault.code(), failed.sent),
+        ("SEND_MENTIONS_OUTDATED", Sent::No)
+    );
+    // The same file without anyone goes there.
+    send(&app, photo(3), PHOTO).await.0.unwrap();
+}
+
+#[tokio::test]
 async fn what_is_wrong_is_refused_before_the_socket() {
     let root = Directory::new();
     let path = root.account("a");

@@ -11,7 +11,7 @@ use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::time::{Instant, timeout};
 
-use crate::action::{Failed, MAX_TEXT, Selector, Sent, valid_chat, valid_key};
+use crate::action::{Failed, Selector, Sent, Words, valid_chat, valid_key};
 use crate::protocol::{Answer, Fault, Ready, Response, read_bytes, read_line, send, within};
 
 /// The runtime's own limits.
@@ -50,7 +50,7 @@ struct Description {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     file_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    caption: Option<String>,
+    caption: Option<Words>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     quote: Option<Selector>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -81,9 +81,7 @@ impl Description {
             && self.file_name.is_some() == document
             && self.file_name.as_deref().is_none_or(valid_name)
             && (document || self.mimetype.is_none())
-            && caption.is_none_or(|text| {
-                self.kind != Kind::Audio && !text.trim().is_empty() && text.len() <= MAX_TEXT
-            })
+            && caption.is_none_or(|text| self.kind != Kind::Audio && text.valid(&self.jid))
             && self.quote.as_ref().is_none_or(Selector::valid)
             && self.thumbnail.as_ref().is_none_or(|base64| {
                 // As every JPEG begins.
@@ -277,6 +275,12 @@ impl Upload {
         }
     }
 
+    /// The runtime can know files and not mentions, and refuses both the same way.
+    fn mentions(&self) -> bool {
+        let caption = self.description.caption.as_ref();
+        caption.is_some_and(Words::mentions)
+    }
+
     /// Everything but the end of the file, so any failure proves that nothing was sent, and
     /// dropping this cancels it. `wait` is for each step of the runtime.
     pub async fn offer(
@@ -289,7 +293,13 @@ impl Upload {
         let first = within(wait, read_line(&mut stream, &id)).await;
         let first = first.map_err(Failed::unsent)?;
         if !first.ok {
-            return Err(refused(&first));
+            return Err(match refused(&first) {
+                Failed {
+                    fault: Fault::SendOutdated,
+                    ..
+                } if self.mentions() => Failed::unsent(Fault::MentionsOutdated),
+                failed => failed,
+            });
         }
         if !first.ready {
             return settled(first.into()).map(Offered::Known);

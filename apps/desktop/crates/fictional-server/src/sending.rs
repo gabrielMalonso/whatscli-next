@@ -370,8 +370,12 @@ impl World {
             return refuse(request, code, &reason);
         }
         let text = |field: &str| request[field].as_str().unwrap_or_default().to_owned();
-        let (key, jid, body) = (text("key"), text("jid"), text("text"));
-        if body.is_empty() {
+        let (key, jid) = (text("key"), text("jid"));
+        let (body, mentions) = match self.words(request, "text") {
+            Ok(words) => words,
+            Err((code, reason)) => return refuse(request, code, &reason),
+        };
+        if body.is_null() {
             return refuse(request, "INVALID_ARGUMENT", &Value::Null);
         }
         let Some(quote) = self.quote_of(request) else {
@@ -384,16 +388,50 @@ impl World {
         let operation = json!({ "kind": "send", "jid": jid, "text": body });
         let record = self.record(request, &operation, Some(&message_id));
         if certain {
-            let kind = if quote.is_null() {
+            let kind = if quote.is_null() && mentions.is_null() {
                 "conversation"
             } else {
                 "extendedTextMessage"
             };
-            let content = json!({ "text": body, "quote": quote, "contentType": kind });
+            let mut content = json!({ "text": body, "quote": quote, "contentType": kind });
+            if mentions.is_array() {
+                content["mentions"] = mentions;
+            }
             self.list_sent(&to, &number, content);
             self.log("operation-sdk-returned", json!({ "key": key }));
         }
         self.reply_with(request, record)
+    }
+
+    /// A text or a caption, and who it mentions: null when there is none. Or why it is refused.
+    pub(crate) fn words(
+        &self,
+        request: &Value,
+        field: &str,
+    ) -> Result<(Value, Value), (&'static str, Value)> {
+        let words = &request[field];
+        if !words.is_object() {
+            let text = words.as_str().filter(|text| !text.is_empty());
+            return Ok((json!(text), Value::Null));
+        }
+        let text = words["text"].as_str().unwrap_or_default();
+        let mentions = words["mentions"].as_array().cloned().unwrap_or_default();
+        let written = mentions.iter().all(|one| {
+            let digits = one.as_str().and_then(|jid| jid.split('@').next());
+            digits.is_some_and(|digits| text.contains(&format!("@{digits}")))
+        });
+        if self.mood == Mood::Older || mentions.is_empty() || !written {
+            return Err(("INVALID_ARGUMENT", Value::Null));
+        }
+        let members = self.members();
+        let is_member = |one: &Value| {
+            let mut people = members.as_array().into_iter().flatten();
+            people.any(|member| member["jid"] == *one)
+        };
+        if !mentions.iter().all(is_member) {
+            return Err(("PRECONDITION_FAILED", json!("mentioned-not-in-group")));
+        }
+        Ok((json!(text), json!(mentions)))
     }
 
     /// The message that a request answers: null without one, and None when it is not there.

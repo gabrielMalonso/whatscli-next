@@ -31,6 +31,7 @@ import { MediaScene } from '../media/Media.tsx';
 import { Header, Strips } from './Header.tsx';
 import { Histories } from './history.ts';
 import type { History, Place } from './history.ts';
+import { silent, trimmed } from './mentions.ts';
 import { pinKey } from './message.ts';
 import type { Item, Message } from './message.ts';
 import { peopleOf } from './people.ts';
@@ -307,17 +308,17 @@ function Open({
     return key;
   };
   const ship = ({ items }: Tray): boolean => {
-    const text = writing.draft(jid)?.text.trim() ?? '';
+    const words = trimmed(writing.draft(jid) ?? silent);
     const quote = answered();
-    if (!text || items.some(takesText)) {
-      if (!shipping.send(holder, joinedNow, online, quote, text)) return false;
+    if (!words.text || items.some(takesText)) {
+      if (!shipping.send(holder, joinedNow, online, quote, words)) return false;
       writing.empty(jid);
       return true;
     }
     // No audio takes a text: it goes first, as a message, with the answer. Both can leave, or
     // neither does.
     return (
-      shipping.ready(holder, joinedNow, online, quote, text) &&
+      shipping.ready(holder, joinedNow, online, quote, words) &&
       sendText() &&
       shipping.send(holder, joinedNow, online, null)
     );
@@ -544,7 +545,7 @@ function Open({
           <ChoiceBar acts={acts} picks={picks} />
         ) : (
           <Composer
-            account={id}
+            account={account}
             whose={whose}
             writing={writing}
             jid={jid}
