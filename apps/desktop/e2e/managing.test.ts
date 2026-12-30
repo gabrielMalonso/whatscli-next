@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { chooseAccount, fits, openChat } from './support/conversation.ts';
+import {
+  chooseAccount,
+  fits,
+  openChat,
+  seesLast,
+} from './support/conversation.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -67,5 +72,33 @@ scenario(
     async function settings() {
       return page.find('dialog', 'Configurações');
     }
+  },
+);
+
+scenario(
+  'an account with a text that waits can leave the app',
+  async (world) => {
+    const page = await world.open();
+    const [first, second] = world.accounts;
+    await second.order('offline');
+    await chooseAccount(page, second.name);
+    await openChat(page, 'Dona Marmota');
+    await page.see('O runtime está sem conexão com o WhatsApp.');
+    await page.click('textbox', 'Mensagem');
+    await page.type('Guarde o mapa');
+    await page.press('Enter');
+    await seesLast(page, 'Guarde o mapa');
+    await page.click('button', 'Configurações');
+    await page.click(
+      'button',
+      new RegExp(`^${second.name}`),
+      await page.find('dialog', 'Configurações'),
+    );
+    await page.click('button', 'Remover conta');
+    await page.click('button', 'Remover');
+    await page.gone('button', new RegExp(`^${second.name}`));
+    await page.find('button', new RegExp(`^${first.name}, Conectada`));
+    await second.order('online');
+    assert.deepEqual(second.actions, []);
   },
 );

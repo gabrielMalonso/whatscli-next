@@ -96,6 +96,16 @@ export function unsentOf(
   return code === undefined ? null : { code, reason: null };
 }
 
+const unreached = new Set([
+  'SEND_NOT_WRITTEN',
+  'NOT_CONNECTED',
+  'NOT_RUNNING',
+  'TIMEOUT',
+]);
+/** Whether only the connection was missing, to WhatsApp or to the runtime. */
+export const isUnreached = ({ code, reason }: Refusal): boolean =>
+  reason === 'connection-not-open' || (reason === null && unreached.has(code));
+
 export const explain = ({ code, reason }: Refusal, other: string): string =>
   refusals[reason ?? ''] ?? refusals[code] ?? other;
 

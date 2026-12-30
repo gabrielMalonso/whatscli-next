@@ -107,12 +107,26 @@ Everything that is written stands in one box, always in two bands: the text abov
 
 | On screen                                    | What is known                                                                                              |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Clock                                        | On its way, or the runtime handed it to WhatsApp without an answer yet                                     |
+| Clock                                        | It waits for the connection, is on its way, or WhatsApp did not answer yet                                 |
 | Ticks                                        | What the runtime says of the message, as for any other                                                     |
 | "Não confirmada"                             | Nobody knows whether it left. It is never sent again, here or by the bridge, and there is no button for it |
-| "Não enviada", with the text back in its box | It is proven that nothing left: the runtime refused it, or was never asked                                 |
+| "Não enviada", with the text back in its box | It is proven that nothing left, and the reason is not the connection                                       |
 
 A message on its way is not part of the history. It goes away when the runtime lists it, found by its ID or by its key in the journal. After a change in the account, an unconfirmed one is looked up by its key (`request`), which only reads.
+
+### Without a connection
+
+A text can be written and sent without a connection, and leaves by itself when it comes back (owner request, 2026-12-30, to do as WhatsApp Web does; the owner has not reviewed this text yet). It shows with the clock from the start. This is for a text, also one that answers a message. A file, a voice message, a sticker, a reaction, an edit, a deletion and a forward are refused with the reason, as before.
+
+- **What goes again by itself** is only a text that is proven not to have left for want of a connection: the app never asked for it, the runtime could not be reached or refused it with `connection-not-open`, or its record says [`notSent: "connection-lost"`](../../../docs/internals/overview.md#a-message-that-never-left). Any other refusal gives the text back to its box, and one not confirmed is never sent again.
+- **The connection** is that of the account: its runtime answers, also over SSH, and is connected to WhatsApp. Each account waits for its own. The app tries when the connection comes back and, after a failure, also every 5 seconds while it believes that there is one, because the runtime can know of a loss before the app.
+- **The key.** A key that the runtime did not record is used again. After `connection-lost` the text gets a new key, and so a new ID, because the old one never sends again.
+- **A lost answer.** When the connection to the runtime ends before the answer, the app first asks for the record of the same key (`request`, which only reads), for as long as it takes to get an answer. If the record does not say what happened, the text is "Não confirmada".
+- **The order** of each chat holds. Those behind one that is "Não confirmada" go on; those behind a refused one go back to the box with it. If the record says only later that an unconfirmed one did not leave, its text goes back to the box, because others already went.
+- **Giving it up**: "Cancelar envio" in its menu, while it waits. The text goes back to the box, before what is written there.
+- **For how long**: there is no limit, but the texts live in memory only, as the drafts. Closing the app is held once while one waits, and then loses it. Taking the account out of the app gives them back to the boxes, and added again it sends nothing of before by itself.
+
+The comparison with WhatsApp Web comes from reading its public code on 2026-12-30: it keeps what was not accepted, and hands it over again, in order and without a limit, when the connection comes back. It was not observed live. It differs in two things: WhatsApp Web hands over again also what may have arrived, with the same ID, which the runtime never does; and it keeps the messages when the page is closed, but shows them as failed.
 
 **Closing the app while sending.** The first request to close is held, with a notice; the second closes. The runtime finishes a request it received also without the app, and the message is in the history the next time. If the request never reached it, nothing was sent and the text is lost. The app never sends anything when it opens. On macOS, Cmd+Q ends an app without asking its window: it is not held, and only gets two seconds for the request to reach the runtime.
 

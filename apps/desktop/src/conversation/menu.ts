@@ -127,6 +127,8 @@ export function menuOf(
     onPin: () => void;
     onEdit: () => void;
     onDelete: () => void;
+    /** Of one that waits here to be sent. */
+    onGiveUp: (() => void) | null;
   },
 ): MenuItem[] {
   const { chat, online, doing, changing, reread } = acting;
@@ -198,6 +200,12 @@ export function menuOf(
         apart: true,
         run: on.onDelete,
       },
+    on.onGiveUp && {
+      label: 'Cancelar envio',
+      icon: 'close',
+      apart: true,
+      run: on.onGiveUp,
+    },
   ];
   return items.filter((item) => !!item);
 }

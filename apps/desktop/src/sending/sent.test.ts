@@ -36,7 +36,10 @@ function setUp({
   sound.turn(on);
   const act: Act = () => Promise.resolve(world.answer);
   const ship: SendMedia = () => Promise.resolve(world.answer);
-  const writing = new Writing(act, call, account, () => world.now, sound);
+  const writing = new Writing(act, call, account, {
+    now: () => world.now,
+    sound,
+  });
   const shipping = new Shipping(
     {
       ship,
@@ -52,7 +55,7 @@ function setUp({
   );
   const send = (text: string) => {
     writing.write(chat, text);
-    writing.send(chat, true, () => null);
+    writing.send(chat, () => null);
   };
   return { world, asked, sound, shipping, send, writing };
 }

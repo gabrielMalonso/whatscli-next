@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as fc from 'fast-check';
-import type { Act, ActionCommand, Call } from '../bridge.ts';
+import type { Act, ActionCommand, BridgeEvent, Call } from '../bridge.ts';
 import { readMessages } from './message.ts';
 import type { Message } from './message.ts';
 import { quotable, withOutgoing, Writings } from './writing.ts';
 
 /**
- * Random orders of writing, answering, sending, results, late evidence and people whose two
- * addresses join and separate. The seed is fixed, so a run repeats; a failure prints the
+ * Random orders of writing, answering, sending, results, late evidence, connections that end and
+ * come back, texts given up while they wait, and people whose two addresses join and separate. The seed is fixed, so a run repeats; a failure prints the
  * shortest sequence that breaks a rule. Try others with
  *
  *   SEQUENCE_SEED=7 SEQUENCE_RUNS=20000 node --test src/conversation/writing.sequences.test.ts
@@ -39,15 +39,19 @@ const step = fc.oneof(
   { weight: 6, arbitrary: fc.record({ do: fc.constant('write' as const) }) },
   { weight: 2, arbitrary: fc.record({ do: fc.constant('quote' as const) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant('unquote' as const) }) },
+  { weight: 6, arbitrary: fc.record({ do: fc.constant('send' as const) }) },
+  // The connection ends or comes back, or a moment passes after a failure.
+  { weight: 1, arbitrary: fc.record({ do: fc.constant('drop' as const) }) },
+  { weight: 3, arbitrary: fc.record({ do: fc.constant('back' as const) }) },
+  { weight: 3, arbitrary: fc.record({ do: fc.constant('moment' as const) }) },
   {
-    weight: 6,
-    arbitrary: fc.record({
-      do: fc.constant('send' as const),
-      online: fc.oneof(
-        { weight: 5, arbitrary: fc.constant(true) },
-        { weight: 1, arbitrary: fc.constant(false) },
-      ),
-    }),
+    weight: 1,
+    arbitrary: fc.record({ do: fc.constant('give up' as const), index }),
+  },
+  // The runtime records that one without an answer never left.
+  {
+    weight: 2,
+    arbitrary: fc.record({ do: fc.constant('fail' as const), index }),
   },
   // The runtime has it, whether or not its answer ever comes.
   {
@@ -62,6 +66,10 @@ const step = fc.oneof(
       how: fc.constantFrom(
         'returned' as const,
         'refused' as const,
+        // Not even recorded, for want of a connection, so its key can be asked for again.
+        'unreached' as const,
+        // Recorded, with the proof that nothing left.
+        'unwritten' as const,
         'lost' as const,
       ),
     }),
@@ -81,7 +89,10 @@ type Asked = {
   command: Extract<ActionCommand, { command: 'send' }>;
   id: string;
   at: number;
-  answer: 'pending' | 'returned' | 'refused' | 'lost';
+  answer:
+    'pending' | 'returned' | 'refused' | 'unreached' | 'unwritten' | 'lost';
+  /** After it lost its answer, its record says that nothing left. */
+  failed: boolean;
   /** It left: the runtime lists it and has a record of its key. */
   arrived: boolean;
   reply(result: unknown): void;
@@ -113,15 +124,18 @@ const wordsOf = (text: string | null | undefined): string[] =>
 async function play(steps: readonly Step[], startsJoined: boolean) {
   const asked = new Map<string, Asked[]>(accounts.map((id) => [id, []]));
   let count = 0;
+  const online = new Map<string, boolean>(accounts.map((id) => [id, true]));
   const act: Act = (account, command) =>
     new Promise((reply, fail) => {
       assert.ok(command.command === 'send');
+      assert.ok(online.get(account), 'asked without a connection');
       asked.get(account)!.push({
         command,
         id: `id-${++count}`,
         at: Math.floor(Date.now() / 1000),
         answer: 'pending',
         arrived: false,
+        failed: false,
         reply,
         fail,
       });
@@ -134,10 +148,21 @@ async function play(steps: readonly Step[], startsJoined: boolean) {
   const call: Call = async (account, command) => {
     assert.equal(command.command, 'request', 'it only reads records of sends');
     const { key } = command as { key: string };
-    const known = asked.get(account)!.find((item) => item.command.key === key);
+    if (!online.get(account)) throw new Error('out of reach');
+    const known = asked
+      .get(account)!
+      .findLast((item) => item.command.key === key);
+    if (known?.failed)
+      return { attempt: 'uncertain', notSent: 'connection-lost' };
     return known?.arrived ? record(known) : null;
   };
-  const writings = new Writings(act, call);
+  const pauses: (() => void)[] = [];
+  const moment = () => {
+    for (const done of pauses.splice(0)) done();
+  };
+  const writings = new Writings(act, call, undefined, {
+    pause: () => new Promise((done) => pauses.push(done)),
+  });
 
   // Each account has its own screen, with one chat open.
   const screens = accounts.map((id) => ({
@@ -151,6 +176,8 @@ async function play(steps: readonly Step[], startsJoined: boolean) {
     words: [] as Word[],
     /** From which chat each key was sent. */
     from: new Map<string, string>(),
+    /** What came back to the box after others had already gone: its order is a new one. */
+    late: new Set<string>(),
   }));
   type Screen = (typeof screens)[number];
   let screen = screens[0]!;
@@ -190,20 +217,38 @@ async function play(steps: readonly Step[], startsJoined: boolean) {
     read(at);
   };
 
+  /** The connection of the account, as the bridge tells it. */
+  const connect = async (at: Screen, open: boolean) => {
+    online.set(at.id, open);
+    const state = { account: at.id, status: 'connected', online: open };
+    writings.receive({ type: 'state', ...state } as BridgeEvent);
+    await rest();
+  };
+
   const check = () => {
     for (const at of screens) {
       const sends = asked.get(at.id)!;
-      const keys = sends.map(({ command }) => command.key);
+      const keys = sends
+        .filter(({ answer }) => answer !== 'unreached')
+        .map(({ command }) => command.key);
       assert.equal(new Set(keys).size, keys.length, 'a key was asked twice');
       const outbox = at.writing.outbox();
+      // One that did not leave can have another key.
+      for (const { key, from } of outbox) at.from.set(key, from);
       const drafts = [pn, lid, other].flatMap((jid) =>
         wordsOf(at.writing.left([jid])?.text),
       );
-      const alive = sends.filter(({ answer }) => answer !== 'refused');
+      const alive = sends.filter(
+        ({ answer, failed, command }) =>
+          ['pending', 'returned', 'lost'].includes(answer) &&
+          // Until the app hears that it did not leave, it is one without an end.
+          (!failed || outbox.some(({ key }) => key === command.key)),
+      );
       const gone = alive.flatMap(({ command }) => wordsOf(command.text));
-      const waiting = outbox
-        .filter(({ key }) => !keys.includes(key))
-        .flatMap(({ text }) => wordsOf(text));
+      const notAsked = outbox.filter(({ state }) => state === 'waiting');
+      const waiting = notAsked.flatMap(({ text }) => wordsOf(text));
+      for (const { key } of notAsked)
+        assert.ok(!keys.includes(key), 'a key that was used would go again');
       // Every word is in one place: a box, the line, or a message that may have left.
       // Two places would be a message sent twice, and none a message lost.
       assert.deepEqual(
@@ -265,11 +310,13 @@ async function play(steps: readonly Step[], startsJoined: boolean) {
           ...alive
             .filter(({ command }) => command.jid === jid)
             .flatMap(({ command }) => wordsOf(command.text)),
-          ...outbox
-            .filter((item) => item.jid === jid && !keys.includes(item.key))
+          ...notAsked
+            .filter((item) => item.jid === jid)
             .flatMap(({ text }) => wordsOf(text)),
           ...wordsOf(at.writing.left([jid])?.text),
-        ].map((word) => Number(word.slice(1)));
+        ]
+          .filter((word) => !at.late.has(word))
+          .map((word) => Number(word.slice(1)));
         assert.deepEqual(
           order,
           order.toSorted((a, b) => a - b),
@@ -315,21 +362,47 @@ async function play(steps: readonly Step[], startsJoined: boolean) {
       }
       const before = writing.draft(jid);
       const known = new Set(writing.outbox().map(({ key }) => key));
-      const went = writing.send(jid, action.online, selectorOf);
+      const went = writing.send(jid, selectorOf);
       const added = writing.outbox().filter(({ key }) => !known.has(key));
       assert.equal(added.length, went ? 1 : 0);
       if (!went) assert.equal(writing.draft(jid), before, 'nothing changed');
-      if (!action.online) assert.equal(went, false);
       for (const item of added) {
         assert.equal(item.jid, before!.quote?.jid ?? jid, 'where it goes');
         at.from.set(item.key, jid);
       }
     } else if (action.do === 'unquote') writing.quote(jid, null);
-    else if (action.do === 'arrive') {
+    else if (action.do === 'drop') await connect(at, false);
+    else if (action.do === 'back') await connect(at, true);
+    else if (action.do === 'moment') moment();
+    else if (action.do === 'give up') {
+      const waiting = writing
+        .outbox()
+        .filter(({ state }) => state === 'waiting');
+      const item = pick(waiting, action.index);
+      if (!item) return;
+      for (const word of wordsOf(item.text)) at.late.add(word);
+      writing.giveUp(item.key);
+    } else if (action.do === 'fail') {
       const item = pick(
         asked
           .get(at.id)!
-          .filter(({ arrived, answer }) => !arrived && answer !== 'refused'),
+          .filter(
+            ({ answer, arrived, failed }) =>
+              answer === 'lost' && !arrived && !failed,
+          ),
+        action.index,
+      );
+      if (!item) return;
+      item.failed = true;
+      for (const word of wordsOf(item.command.text)) at.late.add(word);
+    } else if (action.do === 'arrive') {
+      const item = pick(
+        asked
+          .get(at.id)!
+          .filter(
+            ({ arrived, failed, answer }) =>
+              !arrived && !failed && ['pending', 'lost'].includes(answer),
+          ),
         action.index,
       );
       if (item) item.arrived = true;
@@ -344,7 +417,13 @@ async function play(steps: readonly Step[], startsJoined: boolean) {
         item.fail({ code: 'TIMEOUT', sent: 'unknown' });
       } else if (action.how === 'refused' && !item.arrived) {
         item.answer = 'refused';
+        item.fail({ sent: 'no', reason: 'mapping-conflict' });
+      } else if (action.how === 'unreached' && !item.arrived) {
+        item.answer = 'unreached';
         item.fail({ sent: 'no', reason: 'connection-not-open' });
+      } else if (action.how === 'unwritten' && !item.arrived) {
+        item.answer = 'unwritten';
+        item.fail({ code: 'SEND_NOT_WRITTEN', sent: 'no' });
       } else {
         item.answer = 'returned';
         item.arrived = true;
@@ -370,6 +449,9 @@ async function play(steps: readonly Step[], startsJoined: boolean) {
 
   // Everything gets an end: each send arrives, and each chat is read once more.
   for (const at of screens) {
+    await connect(at, true);
+    moment();
+    await rest();
     for (
       let item;
       (item = asked.get(at.id)!.find((i) => i.answer === 'pending'));
@@ -380,7 +462,7 @@ async function play(steps: readonly Step[], startsJoined: boolean) {
       await rest();
     }
     for (const item of asked.get(at.id)!)
-      if (item.answer !== 'refused') item.arrived = true;
+      if (item.answer === 'lost' && !item.failed) item.arrived = true;
     for (const jid of [pn, lid, other]) {
       at.jid = jid;
       await change(at);

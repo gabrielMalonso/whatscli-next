@@ -99,6 +99,7 @@ export function useActing({
   people,
   section,
   onReply,
+  giveUpOf,
 }: {
   chat: ChatAddress;
   online: boolean;
@@ -110,6 +111,8 @@ export function useActing({
   /** The conversation, whose text box gets the keyboard back. */
   section: RefObject<HTMLElement | null>;
   onReply: (message: Message) => void;
+  /** Gives up a message that waits here to be sent, or null for any other. */
+  giveUpOf: (message: Message) => (() => void) | null;
 }) {
   const { jids } = chat;
   const [menu, setMenu] = useState<{
@@ -209,6 +212,7 @@ export function useActing({
       onPin: () => setPinning(message),
       onEdit: () => setEdited(message),
       onDelete: () => setUnwanted([message]),
+      onGiveUp: giveUpOf(message),
     });
   };
   // The rows are drawn again only for what they show, so they get one function for ever.

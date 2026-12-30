@@ -43,15 +43,24 @@ function setup() {
   const requests = new Map<string, unknown>();
   const call: Call = async (_account, command) =>
     command.command === 'request' ? (requests.get(command.key) ?? null) : null;
-  const writing = new Writing(act, call, account, () => 2_000_000);
+  /** What was refused goes again only when the test says that a moment passed. */
+  let pass = () => {};
+  const writing = new Writing(act, call, account, {
+    now: () => 2_000_000,
+    pause: () => new Promise((done) => (pass = done)),
+  });
   const rest = async () => {
     for (let turn = 0; turn < 50; turn++) await Promise.resolve();
   };
-  const send = (jid = pn, online = true) =>
-    writing.send(jid, online, (quoted) =>
+  const send = (jid = pn) =>
+    writing.send(jid, (quoted) =>
       quotable(quoted, { account, jids: [pn], movedOn: () => false }),
     );
-  return { writing, asked, answers, requests, rest, send };
+  const moment = async () => {
+    pass();
+    await rest();
+  };
+  return { writing, asked, answers, requests, rest, send, moment };
 }
 const returned = (messageId = 'n1') => ({
   attempt: 'sdk-returned',
@@ -178,10 +187,6 @@ test('a refusal gives the text back, before what was written meanwhile', async (
   assert.match(writing.notice(pn)!, /^Não enviada: o número .* conflito/);
   writing.write(pn, 'Primeira');
   assert.equal(writing.draft(pn)!.refused, false);
-  // Without a connection it does not even leave the box.
-  assert.equal(send(pn, false), false);
-  assert.equal(writing.draft(pn)!.text, 'Primeira');
-  assert.match(writing.notice(pn)!, /Sem conexão/);
   writing.write(pn, 'á'.repeat(40_000));
   assert.equal(send(), false);
   assert.match(writing.notice(pn)!, /longa demais/);
@@ -218,13 +223,13 @@ test('several refused messages come back in the order they were written', async 
   }
   await rest();
   writing.write(pn, 'quatro');
-  answers[0]!.fail({ sent: 'no', reason: 'connection-not-open' });
+  answers[0]!.fail({ sent: 'no', reason: 'mapping-conflict' });
   await rest();
   // The later ones do not leave without the first.
   assert.equal(asked.length, 1);
   assert.deepEqual(writing.outbox(), []);
   assert.equal(writing.draft(pn)!.text, 'um\ndois\ntrês\nquatro');
-  assert.match(writing.notice(pn)!, /^Não enviadas: sem conexão/);
+  assert.match(writing.notice(pn)!, /^Não enviadas: o número/);
   assert.equal(send(), true);
   await rest();
   assert.equal(asked.length, 2);
@@ -268,13 +273,13 @@ test('an answer goes to the address that stores its message', async () => {
   writing.quote(pn, inLid);
   writing.write(pn, 'Às 18h');
   const chat = { account, jids: both, movedOn: () => false };
-  assert.ok(writing.send(pn, true, (quoted) => quotable(quoted, chat)));
+  assert.ok(writing.send(pn, (quoted) => quotable(quoted, chat)));
   await rest();
   assert.equal(asked[0]!.jid, lid);
   assert.deepEqual(asked[0]!.quote, { id: 'm1', fromMe: false });
   // The next text goes to the address the chat was opened with.
   writing.write(pn, 'Certo?');
-  writing.send(pn, true, () => null);
+  writing.send(pn, () => null);
   const [answer] = withOutgoing(
     [],
     writing.outbox(),
@@ -288,7 +293,7 @@ test('an answer goes to the address that stores its message', async () => {
   writing.quote(pn, inLid);
   writing.write(pn, 'Outra');
   assert.equal(
-    writing.send(pn, true, () => null),
+    writing.send(pn, () => null),
     false,
   );
   assert.match(writing.notice(pn)!, /não pode mais ser citada/);
@@ -443,16 +448,16 @@ test('a text refused after the two addresses separated is checked like any other
   writing.settle(pn, both);
   writing.write(pn, 'Certo');
   writing.quote(pn, message({ jid: lid }));
-  assert.ok(writing.send(pn, true, (quoted) => quotable(quoted, chat)));
+  assert.ok(writing.send(pn, (quoted) => quotable(quoted, chat)));
   await rest();
   writing.settle(pn, [pn]);
-  answers[0]!.fail({ sent: 'no', reason: 'connection-not-open' });
+  answers[0]!.fail({ sent: 'no', reason: 'mapping-conflict' });
   await rest();
   assert.equal(writing.draft(pn)!.text, 'Certo');
   assert.equal(writing.draft(pn)!.quote, null);
   assert.match(
     writing.notice(pn)!,
-    /se separaram. A resposta foi cancelada.*Não enviada: sem conexão/,
+    /se separaram. A resposta foi cancelada.*Não enviada: o número/,
   );
 });
 
@@ -468,11 +473,265 @@ test('two accounts with the same contact share nothing', async () => {
   assert.equal(two.draft(pn), null);
   assert.equal(two.left([pn]), null);
   two.write(pn, 'da segunda');
-  two.send(pn, true, () => null);
+  two.send(pn, () => null);
   await new Promise((done) => setTimeout(done));
   assert.deepEqual(asked, ['2']);
   assert.equal(one.draft(pn)!.text, 'da primeira');
   assert.equal(writings.of('1'), one);
+});
+
+test('texts written without a connection wait, and go in order when it comes back', async () => {
+  const { writing, asked, answers, rest, send } = setup();
+  writing.reach(false);
+  for (const text of ['um', 'dois', 'três']) {
+    writing.write(pn, text);
+    assert.equal(send(), true);
+  }
+  await rest();
+  assert.equal(asked.length, 0);
+  assert.deepEqual(states(writing), ['waiting', 'waiting', 'waiting']);
+  const [drawn] = withOutgoing([], writing.outbox(), account, false, noKey);
+  assert.equal(drawn!.status, 1);
+  writing.write(pn, 'quatro');
+  writing.reach(true);
+  for (const [index, text] of ['um', 'dois', 'três'].entries()) {
+    await rest();
+    assert.equal(asked.length, index + 1, 'one at a time');
+    assert.equal(asked[index]!.text, text);
+    answers[index]!.ok(returned(`n${index}`));
+  }
+  await rest();
+  assert.deepEqual(states(writing), ['sent', 'sent', 'sent']);
+  assert.equal(new Set(asked.map(({ key }) => key)).size, 3);
+  assert.equal(writing.draft(pn)!.text, 'quatro', 'the box is not touched');
+});
+
+test('a text that a lost connection kept from leaving goes again by itself', async () => {
+  const { writing, asked, answers, rest, send, moment } = setup();
+  for (const text of ['um', 'dois']) {
+    writing.write(pn, text);
+    send();
+  }
+  await rest();
+  // The runtime took nothing, so the key is still free.
+  answers[0]!.fail({ sent: 'no', reason: 'connection-not-open' });
+  await rest();
+  assert.equal(asked.length, 1, 'not at once');
+  assert.deepEqual(states(writing), ['waiting', 'waiting']);
+  assert.equal(writing.notice(pn), null);
+  await moment();
+  assert.equal(asked[1]!.key, asked[0]!.key);
+  // The record of this key says that nothing left, and it never sends again.
+  answers[1]!.fail({ code: 'SEND_NOT_WRITTEN', sent: 'no' });
+  await rest();
+  writing.reach(false);
+  await moment();
+  assert.equal(asked.length, 2, 'only with a connection');
+  writing.reach(true);
+  await rest();
+  assert.notEqual(asked[2]!.key, asked[0]!.key);
+  answers[2]!.ok(returned());
+  await rest();
+  assert.deepEqual(
+    asked.map(({ text }) => text),
+    ['um', 'um', 'um', 'dois'],
+  );
+  for (const code of ['NOT_CONNECTED', 'NOT_RUNNING', 'TIMEOUT']) {
+    answers.at(-1)!.fail({ code, sent: 'no' });
+    await rest();
+    assert.deepEqual(states(writing), ['sent', 'waiting'], code);
+    await moment();
+  }
+});
+
+test('one that loses its answer is asked about before any other goes', async () => {
+  for (const [record, texts, ends] of [
+    // Nobody knows: it stays so, and the ones behind it go.
+    [
+      { attempt: 'uncertain' },
+      ['um', 'dois', 'três'],
+      ['sent', 'uncertain', 'sending'],
+    ],
+    [null, ['um', 'dois', 'três'], ['sent', 'uncertain', 'sending']],
+    [returned('n2'), ['um', 'dois', 'três'], ['sent', 'sent', 'sending']],
+    // It did not leave: it goes again, still before them.
+    [
+      { attempt: 'uncertain', notSent: 'connection-lost' },
+      ['um', 'dois', 'dois'],
+      ['sent', 'sending', 'waiting'],
+    ],
+  ] as const) {
+    const { writing, asked, answers, requests, rest, send, moment } = setup();
+    for (const text of ['um', 'dois', 'três']) {
+      writing.write(pn, text);
+      send();
+    }
+    await rest();
+    answers[0]!.ok(returned('n1'));
+    await rest();
+    const { key } = asked[1]!;
+    requests.set(key, Promise.reject(new Error('NOT_CONNECTED')));
+    answers[1]!.fail({ code: 'NOT_CONNECTED', sent: 'unknown' });
+    writing.reach(false);
+    await rest();
+    assert.deepEqual(states(writing), ['sent', 'uncertain', 'waiting']);
+    assert.equal(asked.length, 2, 'the runtime did not answer yet');
+    requests.set(key, record);
+    writing.reach(true);
+    // Its account changed too, and that reads the same record.
+    await writing.check();
+    await rest();
+    await moment();
+    assert.deepEqual(
+      asked.map(({ text }) => text),
+      texts,
+    );
+    assert.deepEqual(states(writing), ends);
+    assert.equal(new Set(asked.map((one) => one.key)).size, 3);
+    assert.equal(writing.draft(pn), null);
+  }
+});
+
+test('one that waits can be given up, and its text comes back before what is written now', async () => {
+  const { writing, asked, answers, rest, send } = setup();
+  writing.reach(false);
+  for (const text of ['um', 'dois', 'três']) {
+    writing.write(pn, text);
+    send();
+  }
+  await rest();
+  writing.write(pn, 'quatro');
+  const [first, second] = writing.outbox();
+  writing.giveUp(second!.key);
+  assert.equal(writing.draft(pn)!.text, 'dois\nquatro');
+  writing.giveUp(first!.key);
+  assert.equal(writing.draft(pn)!.text, 'um\ndois\nquatro');
+  writing.reach(true);
+  await rest();
+  assert.deepEqual(
+    asked.map(({ text }) => text),
+    ['três'],
+  );
+  // It is on its way now, so it can no longer be given up.
+  writing.giveUp(writing.outbox()[0]!.key);
+  assert.deepEqual(states(writing), ['sending']);
+  answers[0]!.ok(returned());
+  await rest();
+  // With nothing left in the line, the next text begins another.
+  assert.equal(send(), true);
+  await rest();
+  assert.equal(asked[1]!.text, 'um\ndois\nquatro');
+});
+
+test('a text that waited and is refused comes back with those behind it, before what is written now', async () => {
+  const { writing, answers, rest, send } = setup();
+  writing.reach(false);
+  for (const text of ['um', 'dois']) {
+    writing.write(pn, text);
+    send();
+  }
+  writing.write(pn, 'três');
+  writing.reach(true);
+  await rest();
+  answers[0]!.fail({ sent: 'no', reason: 'mapping-conflict' });
+  await rest();
+  assert.equal(writing.draft(pn)!.text, 'um\ndois\ntrês');
+  assert.match(writing.notice(pn)!, /^Não enviadas: o número/);
+  assert.deepEqual(writing.outbox(), []);
+});
+
+test('an account without a connection holds the closing of the app, and no other account', async () => {
+  const asked: string[] = [];
+  const act: Act = async (from) => {
+    asked.push(from);
+    return returned();
+  };
+  const held: boolean[] = [];
+  const writings = new Writings(
+    act,
+    async () => null,
+    (waits) => held.push(waits),
+  );
+  const tell = (id: string, status: 'connected' | 'offline', online = true) =>
+    writings.receive({ type: 'state', account: id, status, online } as never);
+  const send = (id: string) => {
+    writings.of(id).write(pn, `da ${id}`);
+    writings.of(id).send(pn, () => null);
+  };
+  const rest = () => new Promise((done) => setTimeout(done));
+  // Known before the account has anything written.
+  tell('1', 'offline');
+  tell('2', 'connected');
+  send('1');
+  assert.deepEqual(held, [true]);
+  send('2');
+  await rest();
+  assert.deepEqual(asked, ['2']);
+  assert.ok(writings.waits());
+  // The runtime is back, but WhatsApp is not.
+  tell('1', 'connected', false);
+  await rest();
+  assert.deepEqual(asked, ['2']);
+  tell('1', 'connected');
+  await rest();
+  assert.deepEqual(asked, ['2', '1']);
+  assert.deepEqual(held, [true, false]);
+  // One that leaves the app sends nothing later, not even when it is added again.
+  tell('1', 'offline');
+  send('1');
+  writings.forget('1');
+  assert.deepEqual(held, [true, false, true, false]);
+  tell('1', 'connected');
+  await rest();
+  assert.equal(asked.length, 2);
+  assert.equal(writings.of('1').draft(pn)!.text, 'da 1');
+});
+
+test('one without an answer goes back to the box, and not again, once its account left the app', async () => {
+  for (const asks of [false, true]) {
+    const { writing, asked, answers, requests, rest, send, moment } = setup();
+    for (const text of ['um', 'dois']) {
+      writing.write(pn, text);
+      send();
+    }
+    await rest();
+    const { key } = asked[0]!;
+    let answer = (_record: unknown) => {};
+    requests.set(
+      key,
+      asks
+        ? new Promise((resolve) => (answer = resolve))
+        : Promise.reject(new Error('NOT_CONNECTED')),
+    );
+    answers[0]!.fail({ code: 'NOT_CONNECTED', sent: 'unknown' });
+    await rest();
+    writing.leave();
+    assert.deepEqual(states(writing), ['uncertain']);
+    assert.equal(writing.draft(pn)!.text, 'dois');
+    // Added again, it hears that the first did not leave.
+    const record = { attempt: 'uncertain', notSent: 'connection-lost' };
+    requests.set(key, record);
+    writing.reach(true);
+    send();
+    await rest();
+    answer(record);
+    await moment();
+    await writing.check();
+    await rest();
+    assert.deepEqual(
+      asked.map(({ text }) => text),
+      ['um', 'dois'],
+    );
+    assert.equal(writing.draft(pn)!.text, 'um');
+    // The new line of the chat is still one.
+    writing.write(pn, 'três');
+    send();
+    await rest();
+    assert.equal(asked.length, 2);
+    answers[1]!.ok(returned());
+    await rest();
+    assert.equal(asked[2]!.text, 'três');
+  }
 });
 
 test('what is on its way is the newest, and what nobody knows stays at its time', async () => {

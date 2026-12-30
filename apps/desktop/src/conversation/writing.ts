@@ -3,7 +3,12 @@ import { isChange } from '../bridge.ts';
 import { record as fields } from '../json.ts';
 import { text as string } from '../list/rows.ts';
 import { newKey } from '../actions/key.ts';
-import { explain, refusalOf, unsentOf } from '../actions/refusals.ts';
+import {
+  explain,
+  isUnreached,
+  refusalOf,
+  unsentOf,
+} from '../actions/refusals.ts';
 import type { Refusal } from '../actions/refusals.ts';
 import { Listeners } from '../listeners.ts';
 import { isLid, isPn, selectorIn, writable } from './address.ts';
@@ -48,10 +53,12 @@ export type Outgoing = {
   readonly quote: Message | null;
   readonly at: number;
   /**
-   * Accepted is WhatsApp's own answer. Uncertain is never sent again. Only a file stays here
-   * refused: a text goes back to its box.
+   * Waiting is for its turn or for the connection, and nothing of it left. Accepted is WhatsApp's
+   * own answer. Uncertain is never sent again. Only a file stays here refused: a text goes back to
+   * its box.
    */
-  readonly state: 'sending' | 'sent' | 'accepted' | 'uncertain' | 'refused';
+  readonly state:
+    'waiting' | 'sending' | 'sent' | 'accepted' | 'uncertain' | 'refused';
   readonly messageId: string | null;
   /** Then the text is its caption. */
   readonly file?: Attached;
@@ -91,6 +98,27 @@ export function quotable(message: Message, chat: ChatAddress): Selector | null {
   return selectorIn(message, chat, named);
 }
 
+/** One in the line of its chat, with the exact name of what it answers. */
+type Next = {
+  key: string;
+  readonly quote: Selector | null;
+  /** Its account left the app, so it does not go again. */
+  left?: true;
+};
+
+/** For how long nothing is asked again after a failure, unless the connection comes back. */
+const moment = (): Promise<void> =>
+  new Promise((done) => {
+    setTimeout(done, 5000);
+  });
+
+type Options = {
+  now?: () => number;
+  sound?: SentSound;
+  online?: boolean | undefined;
+  pause?: () => Promise<void>;
+};
+
 /** What is written and on its way in one account. It lives in memory only. */
 export class Writing extends Listeners {
   private readonly act: Act;
@@ -109,20 +137,20 @@ export class Writing extends Listeners {
   private shown: string | null = null;
   private readonly notices = new Map<string, string>();
   private outgoing: readonly Outgoing[] = [];
-  /** What waits in each chat, the one being sent first, so that none overtakes another. */
-  private readonly lines = new Map<
-    string,
-    { item: Outgoing; quote: Selector | null }[]
-  >();
+  /** What did not go yet in each chat, in order, so that none overtakes another. */
+  private readonly lines = new Map<string, Next[]>();
   private checking = false;
   private again = false;
+  private online: boolean;
+  /** Who waits for the connection to come back. */
+  private readonly resting = new Set<() => void>();
+  private readonly pause: () => Promise<void>;
 
   constructor(
     act: Act,
     call: Call,
     account: string,
-    now: () => number = Date.now,
-    sound?: SentSound,
+    { now = Date.now, sound, online = true, pause = moment }: Options = {},
   ) {
     super();
     this.act = act;
@@ -130,7 +158,37 @@ export class Writing extends Listeners {
     this.account = account;
     this.now = now;
     this.sound = sound;
+    this.online = online;
+    this.pause = pause;
   }
+
+  /** Whether a message can leave now: the runtime answers, and is connected to WhatsApp. */
+  reach(online: boolean): void {
+    if (online && !this.online) {
+      for (const wake of this.resting) wake();
+      this.resting.clear();
+    }
+    this.online = online;
+  }
+
+  /**
+   * Until the connection comes back. After a failure, also for just a moment: the app can hear of
+   * a loss later than the runtime, or not at all.
+   */
+  private rest(failed: boolean): Promise<void> {
+    return new Promise((wake) => {
+      this.resting.add(wake);
+      if (failed)
+        void this.pause().then(() => {
+          this.resting.delete(wake);
+          wake();
+        });
+    });
+  }
+
+  /** Whether a text was not even asked for yet, and would be lost with the app. */
+  readonly waits = (): boolean =>
+    this.outgoing.some(({ state }) => state === 'waiting');
 
   /** Everything on its way, oldest first. The same array until something changes. */
   readonly outbox = (): readonly Outgoing[] => this.outgoing;
@@ -260,24 +318,21 @@ export class Writing extends Listeners {
 
   /**
    * Sends what the box holds, once, and empties it at once, so a second Enter finds nothing.
-   * Returns whether something went out.
+   * Without a connection it waits here for one. Returns whether the box was emptied.
    */
   send(
     jid: string,
-    online: boolean,
     selectorOf: (message: Message) => Selector | null,
   ): boolean {
     const draft = this.draft(jid);
     const text = draft?.text.trim();
     if (!draft || !text || !writable(jid)) return false;
     const selector = draft.quote && selectorOf(draft.quote);
-    const problem = !online
-      ? 'Sem conexão com o WhatsApp. A mensagem continua aqui.'
-      : tooLong(text)
-        ? 'A mensagem é longa demais para uma só. Divida o texto.'
-        : draft.quote && !selector
-          ? 'Esta mensagem não pode mais ser citada. Cancele a resposta.'
-          : null;
+    const problem = tooLong(text)
+      ? 'A mensagem é longa demais para uma só. Divida o texto.'
+      : draft.quote && !selector
+        ? 'Esta mensagem não pode mais ser citada. Cancele a resposta.'
+        : null;
     if (problem) {
       this.notices.set(jid, problem);
       this.tell();
@@ -292,61 +347,128 @@ export class Writing extends Listeners {
       text,
       quote: draft.quote,
       at: Math.floor(this.now() / 1000),
-      state: 'sending',
+      state: 'waiting',
       messageId: null,
     };
     this.outgoing = [...this.outgoing, item];
     this.sound?.leaves(item.key);
     this.empty(jid);
+    const next = { key: item.key, quote: selector };
     const line = this.lines.get(jid);
-    if (line) line.push({ item, quote: selector });
+    if (line) line.push(next);
     else {
-      this.lines.set(jid, [{ item, quote: selector }]);
+      this.lines.set(jid, [next]);
       void this.deliver(jid);
     }
     return true;
   }
 
-  /** Sends what waits in a chat, one after another. */
+  /** Sends what waits in a chat, one after another, while there is a connection. */
   private async deliver(jid: string): Promise<void> {
     const line = this.lines.get(jid)!;
     for (let next; (next = line[0]);) {
-      const refusal = await this.ask(next.item, next.quote);
+      if (!this.online) {
+        await this.rest(false);
+        // The person can have given it up meanwhile.
+        continue;
+      }
+      const refusal = await this.ask(next);
+      if (refusal && isUnreached(refusal) && !next.left) {
+        this.keep(next, refusal);
+        await this.rest(true);
+        continue;
+      }
       line.shift();
+      if (!refusal) continue;
       // The ones behind it were never asked for, and must not go without it.
-      if (refusal)
-        this.refuse(
-          [next.item, ...line.splice(0).map(({ item }) => item)],
-          refusal,
-        );
+      const keys = new Set([next, ...line.splice(0)].map(({ key }) => key));
+      const items = this.outgoing.filter(({ key }) => keys.has(key));
+      if (items.length) this.refuse(items, refusal);
     }
-    this.lines.delete(jid);
+    // After the account left the app and came back, the chat can have another line.
+    if (this.lines.get(jid) === line) this.lines.delete(jid);
   }
 
   /** Asks once. Returns the failure only when it is proven that nothing was sent. */
-  private async ask(
-    item: Outgoing,
-    quote: Selector | null,
-  ): Promise<Refusal | null> {
+  private async ask(next: Next): Promise<Refusal | null> {
+    const { key, quote } = next;
+    this.update(key, {
+      state: 'sending',
+      at: Math.floor(this.now() / 1000),
+    });
+    const { jid, text } = this.outgoing.find((item) => item.key === key)!;
+    let record;
     try {
-      const answer = fields(
+      record = fields(
         await this.act(this.account, {
           command: 'send',
-          key: item.key,
-          jid: item.jid,
-          text: item.text,
+          key,
+          jid,
+          text,
           ...(quote ? { quote } : {}),
         }),
       );
-      this.learn(item.key, answer);
     } catch (error) {
       const refusal = refusalOf(error);
       if (refusal) return refusal;
-      this.update(item.key, { state: 'uncertain' });
-      // The runtime may have finished it, and its change was heard before this failure.
-      await this.check();
+      this.update(key, { state: 'uncertain' });
+      record = await this.consult(next);
     }
+    const unsent = unsentOf(record);
+    if (!unsent) this.learn(key, record);
+    return unsent;
+  }
+
+  /**
+   * What the runtime recorded for a send that lost its answer. Until it says, nothing goes behind
+   * that one, and nothing could: the runtime is out of reach.
+   */
+  private async consult(next: Next): Promise<Record<string, unknown> | null> {
+    while (!next.left)
+      try {
+        const command = { command: 'request', key: next.key } as const;
+        return fields(await this.call(this.account, command));
+      } catch {
+        await this.rest(true);
+      }
     return null;
+  }
+
+  /** Nothing of it left for want of a connection, so it waits for one, still the first. */
+  private keep(next: Next, { code }: Refusal): void {
+    const { key } = next;
+    // A key that the runtime recorded never sends again. One that it refused was not used.
+    if (code === 'SEND_NOT_WRITTEN') {
+      next.key = newKey();
+      this.sound?.learned(this.account, key, 'uncertain');
+      this.sound?.leaves(next.key);
+    }
+    this.update(key, { key: next.key, state: 'waiting' });
+  }
+
+  /** The account left the app. Added again, it sends nothing of before by itself. */
+  leave(): void {
+    this.reach(false);
+    this.giveUp();
+    for (const [next] of this.lines.values()) if (next) next.left = true;
+    this.lines.clear();
+  }
+
+  /** The person gives up one that waits, or all of them. The text goes back to its box. */
+  giveUp(only?: string): void {
+    const items = this.outgoing.filter(
+      ({ key, state }) => state === 'waiting' && key === (only ?? key),
+    );
+    if (!items.length) return;
+    this.outgoing = this.outgoing.filter((item) => !items.includes(item));
+    for (const { key, from } of items) {
+      const line = this.lines.get(from)!;
+      line.splice(
+        line.findIndex((next) => next.key === key),
+        1,
+      );
+    }
+    this.takeBack(items);
   }
 
   private update(key: string, change: Partial<Outgoing>): void {
@@ -364,7 +486,12 @@ export class Writing extends Listeners {
     const before = this.outgoing.find((item) => item.key === key);
     if (!before) return;
     const refusal = unsentOf(record);
-    if (refusal) return this.refuse([before], refusal);
+    if (refusal) {
+      // The first of a line is still being asked about there, and goes again.
+      if (this.lines.get(before.from)?.[0]?.key !== key)
+        this.refuse([before], refusal);
+      return;
+    }
     const change = {
       state,
       messageId: string(record?.messageId) ?? before.messageId,
@@ -465,31 +592,60 @@ export class Writing extends Listeners {
 /** One for each account, so nothing written in one can reach another. */
 export class Writings {
   private readonly accounts = new Map<string, Writing>();
+  private readonly online = new Map<string, boolean>();
   private readonly act: Act;
   private readonly call: Call;
-  private readonly sound: SentSound | undefined;
+  private readonly options: Omit<Options, 'online'>;
+  /** Told when closing the app begins or ends to lose a text. */
+  private readonly hold: (waits: boolean) => void;
+  private held = false;
 
-  constructor(act: Act, call: Call, sound?: SentSound) {
+  constructor(
+    act: Act,
+    call: Call,
+    hold: (waits: boolean) => void = () => {},
+    options: Omit<Options, 'online'> = {},
+  ) {
     this.act = act;
     this.call = call;
-    this.sound = sound;
+    this.hold = hold;
+    this.options = options;
   }
 
   of(account: string): Writing {
     const known = this.accounts.get(account);
     if (known) return known;
-    const writing = new Writing(
-      this.act,
-      this.call,
-      account,
-      Date.now,
-      this.sound,
-    );
+    const writing = new Writing(this.act, this.call, account, {
+      ...this.options,
+      online: this.online.get(account),
+    });
+    writing.subscribe(() => {
+      const held = this.waits();
+      if (held !== this.held) this.hold((this.held = held));
+    });
     this.accounts.set(account, writing);
     return writing;
   }
 
+  readonly waits = (): boolean =>
+    [...this.accounts.values()].some((writing) => writing.waits());
+
+  forget(account: string): void {
+    this.online.set(account, false);
+    this.accounts.get(account)?.leave();
+  }
+
+  private reach(account: string, online: boolean): void {
+    this.online.set(account, online);
+    this.accounts.get(account)?.reach(online);
+  }
+
   readonly receive = (event: BridgeEvent): void => {
+    if (event.type !== 'changed')
+      for (const { account, status, online } of event.type === 'state'
+        ? [event]
+        : event.accounts)
+        this.reach(account, status === 'connected' && !!online);
     if (isChange(event)) void this.accounts.get(event.account)?.check();
   };
 }
@@ -539,9 +695,14 @@ const asMessage = (item: Outgoing, account: string): Message => ({
   contentType: item.file ? `${item.file.kind}Message` : 'conversation',
   stubType: null,
   // A clock until there is evidence, and nothing at all when nobody knows.
-  status: { sending: 1, sent: 1, accepted: 2, uncertain: null, refused: 0 }[
-    item.state
-  ],
+  status: {
+    waiting: 1,
+    sending: 1,
+    sent: 1,
+    accepted: 2,
+    uncertain: null,
+    refused: 0,
+  }[item.state],
   heard: null,
   forwarded: false,
   starred: false,

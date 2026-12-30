@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import {
   delivered,
+  draft,
   messageWith,
   onOneLine,
   openChat,
   seesLast,
+  wordsOf,
 } from './support/conversation.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -71,6 +73,36 @@ scenario(
       ['send', chat, 'Guarde o mapa'],
       ['send', chat, 'Queime o mapa'],
     ]);
+    assert.deepEqual(other.actions, []);
+  },
+  { actions: ['send'] },
+);
+
+scenario(
+  'what is written without a connection leaves once when it comes back, in order',
+  async (world) => {
+    const page = await world.open();
+    const [account, other] = world.accounts;
+    const sent = () => account.actions.map(({ text }) => text);
+    await openChat(page, 'Capitão Cenoura');
+    await account.order('offline');
+    await page.see('O runtime está sem conexão com o WhatsApp.');
+    await page.click('textbox', 'Mensagem');
+    for (const text of ['Içar a vela', 'Olhar o mapa', 'Levantar a âncora']) {
+      await page.type(text);
+      await page.press('Enter');
+      await seesLast(page, text);
+    }
+    await page.type('Terra à vista');
+    // Given up, it comes back before what is being written.
+    await page.rightClick(await wordsOf(page, 'Olhar o mapa'));
+    await page.click('menuitem', 'Cancelar envio');
+    assert.deepEqual(sent(), []);
+    await account.order('online');
+    await delivered(page, 'Levantar a âncora');
+    assert.deepEqual(sent(), ['Içar a vela', 'Levantar a âncora']);
+    await page.find('textbox', 'Mensagem');
+    assert.equal(await draft(page), 'Olhar o mapa\nTerra à vista');
     assert.deepEqual(other.actions, []);
   },
   { actions: ['send'] },

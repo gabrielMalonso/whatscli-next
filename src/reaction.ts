@@ -1,6 +1,7 @@
 import type { WAMessageKey, WASocket } from 'baileys';
 import { refuse } from './errors.js';
 import { readForSend } from './group-for-send.js';
+import { neverWritten } from './not-sent.js';
 import { messageParticipant } from './output.js';
 import type { MessageSelector } from './protocol.js';
 import { receiptUserJid } from './send-route.js';
@@ -58,7 +59,13 @@ export function reactionKey(target: ReactionTarget): WAMessageKey {
 export async function readGroup(socket: WASocket, jid: string) {
   try {
     return await readForSend(socket, jid);
-  } catch {
+  } catch (error) {
+    if (neverWritten(error))
+      refuse(
+        'connection-not-open',
+        'WhatsApp connection was lost while the group was read; nothing was sent. Check status for recovery and retry once connection is open',
+        { next: 'status' },
+      );
     return refuse(
       'group-not-verified',
       'The group could not be read from WhatsApp; nothing was sent',
