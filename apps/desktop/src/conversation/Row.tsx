@@ -21,6 +21,7 @@ import { parseInline } from './format.ts';
 import { tellsMore } from './menu.ts';
 import {
   clock,
+  disappearingNotice,
   goneText,
   kindOf,
   mediaKind,
@@ -269,6 +270,16 @@ type RowProps = {
   onChoose: (chosen: Chosen) => void;
 };
 
+/** The mark of a message that WhatsApp takes away, with how long it lasts under the mouse. */
+function Disappearing({ seconds }: { seconds: number | null }) {
+  const notice = disappearingNotice(seconds);
+  return (
+    <span className="by" title={notice}>
+      <Icon name="timer" label={notice} />
+    </span>
+  );
+}
+
 const byAgent = 'Enviada por um agente';
 
 /** Drawn again only when its own message, names or sender change. */
@@ -374,6 +385,7 @@ export const Row = memo(function Row(props: RowProps) {
             )}
             {props.pinned && <Icon name="pin" label="Fixada" />}
             {message.starred && <Icon name="star" label="Favorita" />}
+            {message.disappearing && <Disappearing {...message.disappearing} />}
             <time
               title={
                 message.timestamp ? fullTime(message.timestamp) : undefined

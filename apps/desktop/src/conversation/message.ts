@@ -101,6 +101,8 @@ export type Message = {
   media: MediaInfo | null;
   /** To be seen once, on the phone. Its content may not have come, and then neither did its type. */
   viewOnce: boolean;
+  /** WhatsApp takes it away that long after it was sent; null when nobody said how long. */
+  disappearing: { seconds: number | null } | null;
   /** The last reaction of each person, as the runtime knows them. */
   reactions: {
     emoji: string;
@@ -190,6 +192,28 @@ function receiptsOf(value: unknown): Message['receipts'] {
 
 /** What a message to be seen once says, everywhere. A notification has the same (`wording.rs`). */
 export const onceNotice = 'Visualização única · abra no celular';
+const units = [
+  ['day', 86400],
+  ['hour', 3600],
+  ['minute', 60],
+  ['second', 1],
+] as const;
+/** The app keeps the message, so this says how long it lasts and not that it goes. */
+export function disappearingNotice(seconds: number | null): string {
+  const notice = 'Mensagem temporária';
+  if (!seconds || seconds < 0) return notice;
+  // The whole number of the largest one, but 24 hours and not one day, as WhatsApp says.
+  const [unit, size] = units.find(
+    ([unit, size]) =>
+      seconds % size === 0 && !(unit === 'day' && seconds === size),
+  )!;
+  const time = new Intl.NumberFormat('pt-BR', {
+    style: 'unit',
+    unit,
+    unitDisplay: 'long',
+  }).format(seconds / size);
+  return `${notice} · ${time}`;
+}
 /** Only when the runtime says so, never because the content is missing. */
 export const isOnce = (row: Fields): boolean =>
   !fields(row.deletion)?.source &&
@@ -249,6 +273,9 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
         sound: fields(media.sound) !== null,
       },
       viewOnce,
+      disappearing: fields(row.disappearing) && {
+        seconds: number(fields(row.disappearing)!.seconds),
+      },
       reactions,
       reaction: reactions.find(({ fromMe }) => fromMe)?.emoji ?? null,
       pins: typeof pin?.value === 'boolean' ? pin.value : null,

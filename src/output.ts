@@ -361,6 +361,22 @@ function contextOf(
   )?.contextInfo;
 }
 
+/**
+ * Whether WhatsApp takes the message away some time after it was sent, and how long that is.
+ * This CLI keeps it, and nothing here counts that time.
+ */
+function disappearingOf(
+  message: WAMessage,
+  content: proto.IMessage | undefined,
+): { disappearing?: { seconds: number | null } } {
+  if (!content || content.protocolMessage) return {};
+  const seconds =
+    contextOf(content)?.expiration || message.ephemeralDuration || null;
+  return seconds || message.message?.ephemeralMessage
+    ? { disappearing: { seconds } }
+    : {};
+}
+
 /** As sent, PN or LID: each is written in the text as `@` and its user part. */
 export function mentionsOf(content: proto.IMessage | undefined): {
   mentions?: string[];
@@ -484,6 +500,7 @@ export function messageOutput(
     ...(content && (options.edited || options.edit)
       ? { edited: true as const }
       : {}),
+    ...disappearingOf(message, content),
     ...(options.pin ? { pin: options.pin } : {}),
     ...(options.pinned ? { pinned: options.pinned } : {}),
     ...(options.starred ? { starred: true as const } : {}),

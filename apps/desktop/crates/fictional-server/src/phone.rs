@@ -6,7 +6,7 @@ use crate::{Chat, World, now};
 
 /// The runtime says none of these of a deleted message.
 pub(crate) fn unmark(message: &mut Value) {
-    for gone in ["receipts", "starred", "pinned"] {
+    for gone in ["receipts", "starred", "pinned", "disappearing"] {
         message.as_object_mut().and_then(|row| row.remove(gone));
     }
 }

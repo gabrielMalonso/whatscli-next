@@ -1328,6 +1328,41 @@ test('a mention of everyone is told by its mark, also in a quote, and never by t
   assert.equal(answer.quote!.mentionsEveryone, true);
 });
 
+test('decision: a disappearing message says how long it lasts, and nothing else does', () => {
+  const output = (content: proto.IMessage, fields: object = {}) =>
+    messageOutput({ ...message(), ...fields, message: content }).disappearing;
+  const text = (contextInfo: proto.IContextInfo) => ({
+    extendedTextMessage: { text: 'Fictional', contextInfo },
+  });
+  const week = 604_800;
+  assert.deepEqual(output(text({ expiration: week })), { seconds: week });
+  // History can give the time only beside the content.
+  assert.deepEqual(
+    output({ conversation: 'Fictional' }, { ephemeralDuration: 86_400 }),
+    { seconds: 86_400 },
+  );
+  const wrapped = (content: proto.IMessage) => ({
+    ephemeralMessage: { message: content },
+  });
+  assert.deepEqual(output(wrapped(text({}))), { seconds: null });
+  const { EPHEMERAL_SETTING } = proto.Message.ProtocolMessage.Type;
+  for (const content of [
+    text({}),
+    text({ expiration: 0 }),
+    text({ stanzaId: 'quoted-id', quotedMessage: text({ expiration: week }) }),
+    // The change of the chat's setting is no message.
+    wrapped({ protocolMessage: { type: EPHEMERAL_SETTING } }),
+  ])
+    assert.equal(output(content), undefined);
+  const deletion = {
+    status: 'deleted',
+    source: 'revoke',
+    observedAt: 1,
+  } as const;
+  const gone = { ...message(), message: text({ expiration: week }) };
+  assert.equal('disappearing' in messageOutput(gone, { deletion }), false);
+});
+
 test('mentions name the exact JIDs of the message, and only when there are any', () => {
   const mention = (
     mentionedJid: string[],

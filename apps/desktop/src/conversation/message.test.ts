@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   countsOf,
   dayLabel,
+  disappearingNotice,
   itemsOf,
   kindOf,
   place,
@@ -137,6 +138,29 @@ test('one to be seen once is known only by what the runtime says, and its captio
     [true, true, false, false, false],
   );
   assert.equal(once[1]!.text, null);
+});
+
+test('a disappearing message says how long it lasts only when that is known', () => {
+  const [week, unknown, none] = read(
+    { id: 'a', disappearing: { seconds: 604_800 } },
+    { id: 'b', disappearing: { seconds: null } },
+    { id: 'c' },
+  ).map(({ disappearing }) => disappearing);
+  assert.deepEqual(
+    [week, unknown, none],
+    [{ seconds: 604_800 }, { seconds: null }, null],
+  );
+  const notices = [604_800, 86_400, 7_776_000, 3600, 129_600, null].map(
+    disappearingNotice,
+  );
+  assert.deepEqual(notices, [
+    'Mensagem temporária · 7 dias',
+    'Mensagem temporária · 24 horas',
+    'Mensagem temporária · 90 dias',
+    'Mensagem temporária · 1 hora',
+    'Mensagem temporária · 36 horas',
+    'Mensagem temporária',
+  ]);
 });
 
 test('rows have day separators, groups, and one line for system events in a row', () => {

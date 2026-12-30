@@ -101,11 +101,16 @@ test('an edit is read in each form it can take, and keeps what guards the messag
     {
       extendedTextMessage: {
         text: 'Fictional typo',
-        contextInfo: { forwardingScore: 2, isForwarded: true },
+        contextInfo: {
+          forwardingScore: 2,
+          isForwarded: true,
+          expiration: 86_400,
+        },
       },
     },
     { conversation: 'Fictional new', messageContextInfo: info },
   );
   assert.equal(shown.forwarded, true);
+  assert.equal(message.extendedTextMessage?.contextInfo?.expiration, 86_400);
   assert.deepEqual(message.messageContextInfo, info);
 });
