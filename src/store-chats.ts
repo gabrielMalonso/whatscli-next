@@ -63,7 +63,7 @@ function unreadView(
 }
 
 /** What it needs from the store. */
-type Source = Pick<StoreRecords, 'statement' | 'get'> &
+type Source = Pick<StoreRecords, 'statement' | 'get' | 'inTransaction'> &
   Pick<
     Contacts,
     | 'knownPeer'
@@ -77,8 +77,21 @@ type Source = Pick<StoreRecords, 'statement' | 'get'> &
     'latestIncoming' | 'lastMessage'
   > & { chatPins: Pick<ChatPins, 'at' | 'all'> };
 
+/** Orders of the list kept at most, about 3 MB in all with 6,000 chats. */
+const KEPT_ORDERS = 8;
+
+/** The chats that some filters keep, and those with messages among the first `looked`. */
+type ChatOrder = { jids: string[]; talked: string[]; looked: number };
+
 /** What is answered about a chat. It changes nothing. */
 export class ChatViews {
+  /**
+   * The orders asked for since the last write, by their conditions, for the
+   * next pages. As with `knownPeer`, only what is committed gets here.
+   */
+  private readonly orders = new Map<string, ChatOrder>();
+  private changes = -1;
+
   constructor(private readonly store: Source) {}
 
   newestTimestamp(jid: string): number {
@@ -475,9 +488,10 @@ export class ChatViews {
         .join('');
     // The page of the pinned ones is of the order by pin, at the end.
     const [most, skip] = filters.pinned ? [Infinity, 0] : [limit, offset];
-    const rows = this.store
-      .statement(
-        `WITH known(pn,lid) AS MATERIALIZED (
+    const rows = () =>
+      this.store
+        .statement(
+          `WITH known(pn,lid) AS MATERIALIZED (
         -- Only of the numbers with a chat, but a conflict may be with any other.
         SELECT a.pn,a.lid FROM
           (SELECT c.jid AS pn,MIN(m.lid) AS lid FROM chats c JOIN identity_mappings m ON m.pn=c.jid
@@ -522,13 +536,21 @@ export class ChatViews {
           AND s.jid NOT IN (SELECT lid FROM person WHERE lid_row IS NOT NULL AND NOT pn_deleted)
       ) ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
       ORDER BY activity_timestamp DESC,jid COLLATE BINARY ASC LIMIT ? OFFSET ?`,
-      )
-      .all(
-        ...values,
-        ...(filters.pinned || filters.withMessages ? [-1, 0] : [limit, offset]),
-      )
-      .map((row) => String(row.jid));
-    const page = filters.withMessages ? this.talked(rows, most, skip) : rows;
+        )
+        .all(
+          ...values,
+          ...(filters.pinned || filters.withMessages
+            ? [-1, 0]
+            : [limit, offset]),
+        )
+        .map((row) => String(row.jid));
+    const page = filters.withMessages
+      ? this.talked(
+          this.order(JSON.stringify([clauses, values]), rows),
+          most,
+          skip,
+        )
+      : rows();
     const views = page.flatMap((jid) => {
       const chat = this.chatView(jid);
       if (!chat) return [];
@@ -577,20 +599,41 @@ export class ChatViews {
       .slice(offset, offset + limit);
   }
 
+  /** The order kept under `key`, or a new one if anything was written since. */
+  private order(key: string, read: () => string[]): ChatOrder {
+    const make = () => ({ jids: read(), talked: [], looked: 0 });
+    if (this.store.inTransaction()) return make();
+    // Not `changes()`, which two writes of one row each leave the same.
+    const changes = Number(
+      this.store.statement('SELECT total_changes() AS n').get()!.n,
+    );
+    if (changes !== this.changes) this.orders.clear();
+    this.changes = changes;
+    const kept = this.orders.get(key);
+    if (kept) return kept;
+    const order = make();
+    if (this.orders.size >= KEPT_ORDERS) this.orders.clear();
+    this.orders.set(key, order);
+    return order;
+  }
+
   /**
-   * A page of the `jids`, in their order, with a message to show as the last
-   * one under either JID of the person. It reads no chat after the page.
+   * A page of the order, only of the chats with a message to show as the last
+   * one under either JID of the person. It reads no chat after the page, nor
+   * again one that an earlier page read.
    */
-  private talked(jids: string[], limit: number, offset: number): string[] {
+  private talked(order: ChatOrder, limit: number, offset: number): string[] {
     const statement = this.store.statement(talkedSql);
     const has = (jid: string | null) =>
       jid !== null && statement.get(jid) !== undefined;
-    const found: string[] = [];
-    for (const jid of jids) {
-      if (found.length >= offset + limit) break;
-      if (has(jid) || has(this.store.knownPeer(jid))) found.push(jid);
+    const { jids, talked } = order;
+    // `looked` moves only after both reads: one that fails skips no chat.
+    for (; order.looked < jids.length; order.looked++) {
+      if (talked.length >= offset + limit) break;
+      const jid = jids[order.looked]!;
+      if (has(jid) || has(this.store.knownPeer(jid))) talked.push(jid);
     }
-    return found.slice(offset);
+    return talked.slice(offset, offset + limit);
   }
 
   /** Why a chat row exists without an SDK observation, if that is the case. */
