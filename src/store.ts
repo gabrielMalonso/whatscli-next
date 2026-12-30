@@ -2187,6 +2187,11 @@ export class Store {
     return this.contacts.observeMapping(pn, lid, source, observedAt);
   }
 
+  /** Who the key of a message shows to be who, without storing the message. */
+  observeMessageKey(key: WAMessageKey): void {
+    return this.contacts.observeMessageIdentities(key);
+  }
+
   observeSdkMapping(id: string, value: unknown): void {
     return this.contacts.observeSdkMapping(id, value);
   }
