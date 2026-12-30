@@ -152,7 +152,10 @@ export function createRuntime(
   const media = new MediaService(store, {
     network: options.connect,
     ready: () =>
-      !stopped && connection === 'open' && receivedPendingNotifications,
+      !stopped &&
+      connection === 'open' &&
+      !isClosing() &&
+      receivedPendingNotifications,
     connected,
     me: () => auth.state.creds.me,
     keep: Boolean(options.keepMedia),
@@ -515,15 +518,17 @@ export function createRuntime(
         'The linked WhatsApp account is not the expected account; nothing was done',
       );
   }
+  /** The SDK writes nothing any more, and tells it only when the closing ends, up to 30 s later. */
+  const isClosing = () => connection === 'open' && !!socket?.ws?.isClosing;
   function connected(): WASocket {
-    if (stopped || !socket || connection !== 'open')
+    if (stopped || !socket || connection !== 'open' || isClosing())
       throw new CommandError(
         'PRECONDITION_FAILED',
         'WhatsApp connection is not open; nothing was sent or changed. Check status for recovery and retry once connection is open',
         {
           details: {
             reason: 'connection-not-open',
-            connection,
+            connection: isClosing() ? 'close' : connection,
             recovery: recovery.state,
             next: 'status',
           },
@@ -557,7 +562,7 @@ export function createRuntime(
     sendChatPatch,
     sendChanges,
     link: () =>
-      owner && connection === 'open' && !stopped
+      owner && connection === 'open' && !isClosing() && !stopped
         ? {
             token: owner,
             settled: receivedPendingNotifications,
@@ -565,7 +570,9 @@ export function createRuntime(
           }
         : undefined,
     comesBack: () =>
-      ['connecting', 'waiting-retry'].includes(recovery.state) && !stopped,
+      (isClosing() ||
+        ['connecting', 'waiting-retry'].includes(recovery.state)) &&
+      !stopped,
     fatal,
     media,
   });
