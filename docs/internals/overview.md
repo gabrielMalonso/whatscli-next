@@ -227,7 +227,7 @@ A client of the socket can ask to be answered when something changes, instead of
 `notSent: "connection-lost"` rests on the order of the pinned SDK: `sendMessage` asks WhatsApp for the members of the group, the devices of each person and their keys, and writes the message last. `neverWritten` (`src/not-sent.ts`) takes only the errors that come before that:
 
 - a question without an answer, which the SDK gives up after 60 s and names in the error (`msgId`);
-- a connection that is not open. The SDK refuses to write to one that it is closing, some seconds before it tells anybody that it closed;
+- a connection that is not open. The SDK refuses to write to one that it is closing, up to 30 s before it tells anybody that it closed. The runtime looks at that before each command: a new send is then refused with `connection-not-open` and nothing is recorded, and a [queued change](#how-changes-wait) waits for the next connection;
 - a connection that closed while a question waited.
 
 **What stays in doubt**: a writing that fails or never ends, a broken connection that the SDK reports in the same way for a question and for the message (`ECONNRESET`), and a message that was written to a connection that was already dead. The last one happens to a person who got a message some minutes before, because the SDK then knows the devices and asks nothing: the record is `sdk-returned`, without an acceptance.
