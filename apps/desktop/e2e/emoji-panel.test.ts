@@ -31,6 +31,11 @@ scenario(
     assert.deepEqual(await page.all('group', 'Tons de pele'), []);
     await page.press('Shift', 'Enter');
     await page.find('group', 'Tons de pele', panel);
+    // As when the scroll that brought it back is told late.
+    await page.run(() => {
+      document.querySelector('#emoji')!.dispatchEvent(new Event('scroll'));
+    });
+    await page.find('group', 'Tons de pele', panel);
     await page.press('Escape');
     await holds(page, 'Oi, ate');
     await page.click('button', 'Limpar busca', panel);
