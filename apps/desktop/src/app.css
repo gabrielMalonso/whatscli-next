@@ -431,8 +431,8 @@ textarea + scroll-bar > i {
   }
 }
 
-/* One pane at a time: in a narrow window, and for a chat opened from the page of the agents, which it
-   goes back to. The other keeps its place and size, so its scrolling stays. */
+/* One pane at a time, in a narrow window. The other keeps its place and size, so its scrolling
+   stays. */
 .chats.one-pane {
   grid-template-columns: minmax(0, 1fr);
 

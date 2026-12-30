@@ -105,6 +105,11 @@ scenario(
     await page.see('E outra, agora');
     await page.press('Escape');
     await page.gone('dialog', 'Agentes');
+    // The arrow that led back is gone too, and the keyboard goes to the text of the chat.
+    assert.equal(
+      await page.run(() => document.activeElement!.tagName),
+      'TEXTAREA',
+    );
   },
 );
 

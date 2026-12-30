@@ -249,8 +249,7 @@ function Chats({
     });
   const [reading, setReading] = useState(clicked);
   const [panel, setPanel] = useState<PanelKind | null>(null);
-  const isNarrow = useSyncExternalStore(onNarrow, () => narrow.matches);
-  const onePane = isNarrow;
+  const onePane = useSyncExternalStore(onNarrow, () => narrow.matches);
   // Before the list is drawn in the place of the chat, so that nothing moves once it is there.
   const aside = onePane && !reading && onBack === null;
   useLayoutEffect(() => model.setAside(aside), [model, aside]);
@@ -720,7 +719,10 @@ export function App({
             onOther={choices.open}
             onMessage={choices.openAt}
             onKey={onKey}
-            onBack={choice.agents === 'chat' ? () => onAgents(true) : null}
+            // The arrow goes with the chat, and cannot have the keyboard again.
+            onBack={
+              choice.agents === 'chat' ? () => choices.showAgents(true) : null
+            }
             onElsewhere={onAgentsClose}
             onAlone={setAlone}
           />
