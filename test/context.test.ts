@@ -272,6 +272,48 @@ test('single and multiple cards expose shared names/phones with missing, incompl
   );
 });
 
+test('a waid only completes the number it ends with, written without its country', () => {
+  const whole = (...lines: string[]) => {
+    const card = messageOutput({
+      ...message(),
+      message: {
+        contactMessage: {
+          vcard: ['BEGIN:VCARD', 'FN:Fictional', ...lines, 'END:VCARD'].join(
+            '\n',
+          ),
+        },
+      },
+    }).contacts?.cards[0];
+    // What was written stays as it was.
+    assert.equal(card?.phones.length, lines.length);
+    return card?.wholePhones;
+  };
+  assert.deepEqual(
+    whole(
+      'TEL;type=CELL;waid=442055501010:020 5550 1010',
+      'TEL;waid=12025550102:555-0102',
+    ),
+    { '020 5550 1010': '+442055501010', '555-0102': '+12025550102' },
+  );
+  // A Brazilian mobile, with and without the ninth digit.
+  assert.deepEqual(whole('TEL;waid=551155550101:11 95555-0101'), undefined);
+  assert.deepEqual(whole('TEL;waid=551185550101:(11) 98555-0101'), {
+    '(11) 98555-0101': '+5511985550101',
+  });
+  assert.deepEqual(whole('TEL;waid=5511985550101:8555-0101'), {
+    '8555-0101': '+5511985550101',
+  });
+  // Another number, one with its country, too few digits, and none at all.
+  for (const line of [
+    'TEL;waid=12025550103:555-0102',
+    'TEL;waid=12025550102:+1 202 555-0102',
+    'TEL;waid=12025550102:0102',
+    'TEL;waid=0102:555-0102',
+    'TEL:555-0102',
+  ])
+    assert.equal(whole(line), undefined, line);
+});
+
 test('received cards do not create verification or PN/LID associations', async () => {
   const f = fixture();
   try {

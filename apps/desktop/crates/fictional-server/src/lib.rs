@@ -357,10 +357,15 @@ impl World {
             })
         };
         let card = |name: &str, phones: &[&str]| {
-            json!({
+            let mut card = json!({
                 "displayName": name, "name": name, "phones": phones,
                 "state": if phones.is_empty() { "incomplete" } else { "available" },
-            })
+            });
+            // The one that the card completes.
+            if phones.contains(&"555-0197") {
+                card["wholePhones"] = json!({ "555-0197": "+12025550197" });
+            }
+            card
         };
         let quote = |participant: &str, state: &str, text: Value, kind: Value| {
             json!({

@@ -7,7 +7,7 @@ const read = (...cards: unknown[]) => contactsOf({ contacts: { cards } });
 test('a shared contact keeps its name and every number, as written', () => {
   const phones = [
     '+5527900000101',
-    '+55 27 90000-0101',
+    '+55 (27) 90000 0101',
     '+1 202 555 0199',
     '3000-0107',
   ];
@@ -16,6 +16,15 @@ test('a shared contact keeps its name and every number, as written', () => {
       name: 'Robô Limonada',
       phones: ['+55 27 90000-0101', '+1 202 555 0199', '3000-0107'],
     },
+  ]);
+});
+
+test('a number without its country shows whole when the card completes it', () => {
+  const phones = ['(27) 90000-0101', '3000-0107'];
+  const wholePhones = { '(27) 90000-0101': '+5527900000101' };
+  assert.deepEqual(read({ name: 'Robô', phones, wholePhones })[0]?.phones, [
+    '+55 27 90000-0101',
+    '3000-0107',
   ]);
 });
 
