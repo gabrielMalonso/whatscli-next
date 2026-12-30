@@ -1,0 +1,168 @@
+/* The accounts, under the name of the list, and what is at its foot. The list leaves them their
+   room, and what takes its place covers them. */
+.accounts,
+.tools {
+  position: relative;
+  z-index: 1;
+  grid-area: 1 / 1;
+  display: flex;
+  gap: calc(var(--space) / 2);
+  align-items: center;
+  width: var(--column);
+  padding: 0 calc(var(--column-edge) + var(--space) / 2);
+
+  &[inert] {
+    visibility: hidden;
+  }
+
+  /* As the list, until what covers them is drawn. */
+  .layout:not(.reading) > &[inert] {
+    animation: place-stays calc(var(--time-page) * 0.4);
+  }
+}
+
+/* It scrolls when they do not fit. */
+.accounts {
+  align-self: start;
+  margin-top: calc(var(--strip) + var(--separator));
+  height: var(--accounts-height);
+  /* Clear of the line of the conversation. */
+  border-right: var(--separator) solid transparent;
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scroll-padding: 0 var(--space-large);
+}
+
+.tools {
+  align-self: end;
+  height: var(--tools-height);
+
+  button {
+    display: grid;
+    place-items: center;
+    width: var(--control);
+    height: var(--control);
+    border: 0;
+    border-radius: var(--radius-full);
+  }
+
+  .icon {
+    width: var(--icon-menu);
+    height: var(--icon-menu);
+  }
+}
+
+/* Its picture. The one on screen says its name too, which opens beside it as a drawer. */
+.account {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: calc(var(--space) * 0.375);
+  border: 0;
+  border-radius: var(--radius-inside);
+  background: none;
+  color: var(--text-soft);
+  font: inherit;
+  font-weight: var(--font-weight-strong);
+
+  > .tile {
+    width: var(--tool);
+    height: var(--tool);
+    border-radius: var(--radius-small);
+  }
+
+  /* It is no account, so it has no color of one. */
+  > .account-all {
+    padding: 0;
+    background: var(--selected);
+    color: inherit;
+  }
+
+  .unread {
+    right: calc(var(--space) * -0.75);
+    box-shadow: 0 0 0 var(--ring) var(--background);
+  }
+}
+
+/* As wide as its name, or as nothing. */
+.drawer {
+  display: grid;
+  grid-template-columns: 0fr;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+
+  > span {
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  /* With its own width from the start: the room grows over it. */
+  bdi {
+    display: inline-block;
+    max-width: 10em;
+    /* Clear of the count. */
+    margin: 0 calc(var(--space) * 1.25);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .account {
+    transition:
+      scale var(--time-over) var(--ease),
+      background-color var(--time-drawer) var(--ease-back);
+  }
+
+  .accounts[data-arranging] > .account:not([data-held]) {
+    transition: transform var(--time-row) var(--row-ease);
+  }
+
+  /* The one width that moves: the others make its room. See docs/motion.md. It hides once closed. */
+  .drawer {
+    transition:
+      grid-template-columns var(--time-drawer) var(--ease-back),
+      opacity calc(var(--time-drawer) * 0.6) ease-out,
+      visibility var(--time-drawer);
+  }
+}
+
+.account:hover {
+  background: var(--hover);
+}
+
+.account[aria-current='true'] {
+  background: var(--selected);
+  color: var(--text);
+
+  > .drawer {
+    grid-template-columns: 1fr;
+    opacity: 1;
+    visibility: visible;
+    /* The room first, and then the words. */
+    transition-delay: 0s, calc(var(--time-drawer) * 0.2), 0s;
+  }
+}
+
+/* The chats of another account come from the side that it is at. With less motion they only show. */
+.place[data-side] .all {
+  --side: var(--far-side);
+
+  animation:
+    motion-side var(--time-drawer) var(--ease-back),
+    motion-show var(--time-drawer) ease-out;
+}
+
+.place[data-side='left'] .all {
+  --side: calc(-1 * var(--far-side));
+}
+
+/* What is dragged follows the mouse, over the others, which make it room. */
+.account[data-held] {
+  z-index: 1;
+  background: var(--surface);
+  box-shadow: var(--menu-shadow);
+  scale: var(--lift);
+}

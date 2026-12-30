@@ -38,9 +38,13 @@
   align-items: center;
   height: var(--strip);
   /* As wide as the column, so that all of it drags the window. */
-  margin: 0 0 var(--separator) calc(-1 * var(--column-edge));
+  margin: 0 0 calc(var(--separator) + var(--accounts-room))
+    calc(-1 * var(--column-edge));
   padding: 0 calc(var(--inside-row) + var(--between-columns)) 0
-    calc(var(--inside-row) + var(--column-edge));
+    max(
+      calc(var(--inside-row) + var(--column-edge)),
+      calc(var(--buttons-width) + var(--space))
+    );
 
   /* The name gives its place to the filter, which is always whole. */
   > div {
@@ -207,8 +211,6 @@
 .all {
   position: relative;
   isolation: isolate;
-  /* So that the last block ends where the text box does. */
-  margin-bottom: var(--window-edge);
 }
 
 /* Chats of the same time, or results of the same kind. Its rows count from its top. */

@@ -7,7 +7,7 @@
   overscroll-behavior: contain;
   /* Below its heading. */
   scroll-padding-top: var(--row-heading);
-  padding: 0 var(--between-columns) var(--window-edge) 0;
+  padding: 0 var(--between-columns) 0 0;
   background: var(--background);
   /* Over the rows that pass below it. */
   box-shadow: 0 calc(-1 * var(--separator)) var(--line);
@@ -78,7 +78,7 @@
   position: fixed;
   /* The room around them hides the list too. */
   box-sizing: content-box;
-  padding: 0 var(--between-columns) var(--window-edge) 0;
+  padding: 0 var(--between-columns) 0 0;
   background: var(--background);
   animation: motion-gone var(--time-away-back) var(--ease-back) forwards;
 }

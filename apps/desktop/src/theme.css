@@ -262,7 +262,7 @@
      line of the conversation. */
   --window-edge: 12px;
   --between-columns: 8px;
-  /* From the line of the accounts to the rows of the list; and from there to what is in them, which is where its title
+  /* From the edge of the window to the rows of the list; and from there to what is in them, which is where its title
      and headings begin too. Where all of the conversation begins, from the edge of its pane. */
   --column-edge: 8px;
   --inside-row: 12px;
@@ -310,17 +310,24 @@
      scrolls. */
   --writing-max: calc(7lh + 1.5 * var(--space));
   --editing-max: calc(5lh + var(--writing));
-  --accounts-width: 64px;
+  /* Under it, over the list: the accounts. At the foot of the list: the settings and the agents. */
+  --accounts-height: 56px;
+  --tools-height: 48px;
   /* How large the page is drawn. Only macOS says it, for the buttons of the window. */
   --zoom: 1;
   /* The corner of the window that its own buttons are over: see .window-buttons, below. */
   --buttons-width: 0px;
   --buttons-height: 0px;
+  /* Where a head in that corner begins. */
+  --beside-buttons: max(
+    var(--space-large),
+    calc(var(--buttons-width) + var(--space))
+  );
   --list-width: clamp(368px, calc(36vw + 48px), 492px);
   --reading-width: 560px;
   --welcome-width: 320px;
   /* The settings: their sections, and what is in one. */
-  --sections-width: 216px;
+  --sections-width: 280px;
   --page-width: 604px;
   --panel-width: 360px;
   --conversation-width: 880px;
@@ -334,8 +341,6 @@
   --avatar-message: 34px;
   --icon: 16px;
   --icon-menu: 18px;
-  /* The gear below the accounts: it is as large as they are. */
-  --icon-gear: 26px;
   --mark: 10px;
   /* A number in a mark, and the mark of an unread chat without one. */
   --count: 18px;
@@ -423,6 +428,8 @@
   --time-chat: 140ms;
   --time-page: 150ms;
   --time-page-back: 100ms;
+  /* The name of an account that opens beside its picture as another closes, and the chats that come with it. */
+  --time-drawer: 220ms;
   /* The words of an audio, that open under it one after the other, and close. */
   --time-words: 420ms;
   --time-words-back: 200ms;
@@ -458,6 +465,7 @@
   --far-panel: 28px;
   --far-row: 6px;
   --far-chat: 10px;
+  --far-side: 14px;
   --far-page: 12px;
   --far-answer: 14px;
   --far-away: 26px;
@@ -586,19 +594,14 @@
 }
 
 /*
- * macOS draws the buttons of the window over the page, but not in full screen. The Rust side says
- * both with these classes. The place of the buttons is in tauri.conf.json, in the middle of the bar
- * of accounts, which is wider on macOS, also in full screen: the list keeps its width (owner,
- * 2026-12-29). They are in the middle of the strip along the top. They keep their size and place
- * with any zoom, so the strip does too, but never less than a photo and the room around it take: from
- * 125% on they are a little over its middle.
+ * macOS draws the buttons of the window over the page, but not in full screen, which the Rust side
+ * says with this class. Their place is in tauri.conf.json: in the middle of the strip along the
+ * top, whose first 80 px are theirs. What is in the strip there begins after them. They keep their
+ * size and place with any zoom, so the strip does too, but never less than a photo and the room
+ * around it take: from 125% on they are a little over its middle.
  */
-:root.macos {
-  --accounts-width: max(64px, 80px / var(--zoom));
-}
-
 :root.window-buttons {
-  --buttons-width: var(--accounts-width);
+  --buttons-width: calc(80px / var(--zoom));
   --strip: max(56px / var(--zoom), 48px);
   --buttons-height: var(--strip);
 }
@@ -622,6 +625,7 @@
   --time-chat: 80ms;
   --time-page: 90ms;
   --time-page-back: 60ms;
+  --time-drawer: 140ms;
   --time-words: 220ms;
   --time-words-back: 130ms;
   --ease-words: var(--ease);
@@ -643,6 +647,7 @@
   --far-panel: 14px;
   --far-row: 3px;
   --far-chat: 5px;
+  --far-side: 7px;
   --far-page: 6px;
   --far-answer: 7px;
   --far-away: 13px;
@@ -668,6 +673,7 @@
   --time-chat: 150ms;
   --time-page: 210ms;
   --time-page-back: 150ms;
+  --time-drawer: 300ms;
   --time-words: 540ms;
   --time-words-back: 260ms;
   --ease-words: var(--ease-pop);
@@ -688,6 +694,7 @@
   --far-panel: 42px;
   --far-row: 9px;
   --far-chat: 15px;
+  --far-side: 21px;
   --far-page: 18px;
   --far-answer: 21px;
   --far-away: 39px;
@@ -714,6 +721,7 @@
     --time-chat: 80ms;
     --time-page: 80ms;
     --time-page-back: 80ms;
+    --time-drawer: 80ms;
     --time-words: 0ms;
     --time-words-back: 0ms;
     --lens: 0;

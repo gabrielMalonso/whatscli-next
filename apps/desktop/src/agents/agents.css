@@ -5,11 +5,8 @@
   min-width: 0;
   animation: motion-show var(--time-page) ease-out;
 
-  > header {
-    justify-content: space-between;
-  }
-
   > header > div {
+    margin-left: auto;
     display: flex;
     gap: calc(var(--space) / 2);
   }
@@ -383,15 +380,10 @@
   }
 }
 
-/* The robot in the bar of the accounts, and the mark that something needs the person. */
-.account .robot {
+/* The robot at the foot of the list, and the mark that something needs the person. */
+.tools .robot {
   position: relative;
   display: grid;
-
-  .icon {
-    width: calc(var(--icon) * 1.5);
-    height: calc(var(--icon) * 1.5);
-  }
 
   i {
     position: absolute;

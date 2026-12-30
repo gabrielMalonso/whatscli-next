@@ -19,7 +19,7 @@ scenario(
     // What is drawn is not what a screen reader hears, so both are looked at.
     const drawn = () =>
       page.run((button) => {
-        const { textContent } = button;
+        const { textContent } = button.querySelector('.tile')!;
         const sign = button.querySelector('svg');
         return [textContent, sign !== null];
       }, offline);

@@ -6,11 +6,12 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { describe, partOf } from './account.tsx';
 import type { Part } from './account.tsx';
 import { AccountPicture } from './AccountPicture.tsx';
-import { allInWords, isOn, nameIn } from './accounts.ts';
+import { isOn, nameIn } from './accounts.ts';
 import type { AccountView, Accounts } from './accounts.ts';
 import type { Agents } from './agents/agents.ts';
 import type { Field } from './agents/fields.ts';
@@ -20,8 +21,10 @@ import type { Doing, Doings } from './actions/doing.ts';
 import type { Markings } from './actions/marking.ts';
 import { Asking } from './asking/Asking.tsx';
 import { BarAccounts } from './bar/BarAccounts.tsx';
+import { Everything } from './bar/Everything.tsx';
 import type { Order } from './bar/order.ts';
-import type { Color } from './bridge.ts';
+import { useSide } from './bar/side.ts';
+import { Tools } from './bar/Tools.tsx';
 import { isLid } from './conversation/address.ts';
 import { Conversation } from './conversation/Conversation.tsx';
 import { giveBack, typeInto } from './conversation/typing.ts';
@@ -54,68 +57,7 @@ import { Toaster } from './toasts/Toaster.tsx';
 import type { Toasts } from './toasts/toasts.ts';
 import { everyAccount, watch } from './notifications.ts';
 import type { Choices } from './notifications.ts';
-import { unreadIn, unreadText } from './unread.ts';
 import { Visits } from './visits.ts';
-
-/** Every account in one list. Its count is only of those that say theirs. */
-function Everything({
-  views,
-  color,
-  current,
-  onChoose,
-}: {
-  views: readonly AccountView[];
-  color: Color;
-  current: boolean;
-  onChoose: () => void;
-}) {
-  const unread = unreadIn(views);
-  return (
-    <button
-      type="button"
-      className="account"
-      title={allInWords(views)}
-      aria-current={current}
-      onClick={onChoose}
-    >
-      <span {...tinted(color, 'tile account-all')} aria-hidden="true">
-        <Icon name="all" />
-        {unread.count > 0 && (
-          <span className="unread">{unreadText(unread)}</span>
-        )}
-      </span>
-    </button>
-  );
-}
-
-/** What agents did, in every account. A mark says that something of it needs the person. */
-function Robot({
-  agents,
-  current,
-  onChoose,
-}: {
-  agents: Agents;
-  current: boolean;
-  onChoose: () => void;
-}) {
-  const needed = useSyncExternalStore(agents.subscribe, agents.needsYou);
-  return (
-    <button
-      type="button"
-      className="account only-icon"
-      title={needed ? 'Agentes, algo precisa de você' : 'Agentes'}
-      aria-current={current}
-      // As the settings: the keyboard goes back to where it was.
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onChoose}
-    >
-      <span className="robot" aria-hidden="true">
-        <Icon name="agent" />
-        {needed && <i />}
-      </span>
-    </button>
-  );
-}
 
 /** For the person to run: the app only copies it. */
 function Command({ text }: { text: string }) {
@@ -178,6 +120,28 @@ function Details({ part: { account, color } }: { part: Part }) {
   );
 }
 
+/** An account with no chats to show: the place of the list has only its name. */
+function Without({
+  tabbed,
+  part,
+  children,
+}: {
+  tabbed: boolean;
+  part: Part;
+  children: ReactNode;
+}) {
+  return (
+    <div className="chats without">
+      <div className="list">
+        <header>
+          <h1>{tabbed ? 'Conversas' : part.account.name}</h1>
+        </header>
+      </div>
+      {children}
+    </div>
+  );
+}
+
 /**
  * Gives the text box the keyboard, to continue a kept draft from its end. The order matters:
  * in some WebKits, moving the caret of a box that has no keyboard takes it.
@@ -227,6 +191,7 @@ function Before({
 /** The list and the conversation. In a narrow window, only one of them is on screen. */
 function Chats({
   parts,
+  tabbed,
   model,
   finder,
   places,
@@ -239,9 +204,12 @@ function Chats({
   onMessage,
   onKey,
   onBack,
+  onAlone,
 }: {
   /** One account, or all of them for the list of all. */
   parts: readonly Part[];
+  /** The accounts are over the list. */
+  tabbed: boolean;
   model: ListModel | AllChats;
   /** What the search window reads from, and where else it leads. */
   finder: AllChats;
@@ -262,6 +230,8 @@ function Chats({
   onKey: () => void;
   /** Goes back to the page of the agents, which the chat came from: then no list is beside it. */
   onBack: (() => void) | null;
+  /** Whether the conversation has all of the window, without the list. Always the same function. */
+  onAlone: (alone: boolean) => void;
 }) {
   const opened = useSyncExternalStore(model.subscribe, model.openedSnapshot);
   const [seen, setSeen] = useState<{ opened: typeof opened; way: Way | null }>({
@@ -281,6 +251,11 @@ function Chats({
   // Before the list is drawn in the place of the chat, so that nothing moves once it is there.
   const aside = onePane && !reading && onBack === null;
   useLayoutEffect(() => model.setAside(aside), [model, aside]);
+  const alone = onePane && (reading || onBack !== null);
+  useLayoutEffect(() => {
+    onAlone(alone);
+    return () => onAlone(false);
+  }, [alone, onAlone]);
   const rows = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -366,6 +341,7 @@ function Chats({
     >
       <List
         parts={parts}
+        tabbed={tabbed}
         model={model}
         box={rows}
         onOpen={showChat}
@@ -544,6 +520,8 @@ export function App({
   const [visits] = useState(() => new Visits());
   const { values } = usePreferences();
   const { settings } = choice;
+  /** The conversation is on screen, and not the list. */
+  const [alone, setAlone] = useState(false);
   /** The page of the agents, or a chat that was opened from it. */
   const amongAgents = choice.agents !== null;
   const covered = settings || choice.agents === 'page';
@@ -555,10 +533,16 @@ export function App({
   const active = views.filter(isOn);
   const several = active.length > 1;
   const all = several && choice.account === everyAccount;
+  /** One account alone needs no way to it. */
+  const tabbed = views.length > 1;
   const current =
     views.find((view) => view.account === choice.account) ??
     active[0] ??
     views[0];
+  const side = useSide(
+    [everyAccount, ...views.map(({ account }) => account)],
+    all ? everyAccount : (current?.account ?? null),
+  );
   const color =
     all || !current ? values.color : colorOf(values, views, current);
   // Before the screen is drawn again, so that no account shows for a moment in another's color.
@@ -643,62 +627,72 @@ export function App({
     all ||
     (isOn(current) && (current.status === 'connected' || !!model.opened));
   return (
-    <div className="layout">
-      <nav className="accounts" aria-label="Contas">
-        {several && (
-          <Everything
-            views={active}
-            color={values.color}
-            current={all && !settings && !amongAgents}
-            onChoose={() => choices.choose(everyAccount)}
-          />
-        )}
-        <BarAccounts
-          views={views}
-          values={values}
-          current={all || settings || amongAgents ? null : current}
-          order={order}
-          onChoose={choices.choose}
-          // The first one is on screen until one is chosen, and another can be the first now.
-          onArrange={() => {
-            if (choice.account !== everyAccount) choices.stay(current.account);
+    <div
+      className={[
+        'layout',
+        tabbed && 'tabbed',
+        alone && 'reading',
+        settings ? 'in-settings' : (alone || covered) && 'alone',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
+      {tabbed && (
+        <nav
+          className="accounts"
+          aria-label="Contas"
+          inert={covered || alone}
+          // A mouse whose wheel only goes up and down.
+          onWheel={({ currentTarget, deltaX, deltaY, shiftKey }) => {
+            if (!deltaX && !shiftKey) currentTarget.scrollLeft += deltaY;
           }}
-        />
-        <Robot
-          agents={agents}
-          current={amongAgents && !settings}
-          // From a chat that was opened there, it goes back.
-          onChoose={() => onAgents(settings || choice.agents !== 'page')}
-        />
-        <button
-          type="button"
-          className="account only-icon"
-          title="Adicionar conta"
-          onClick={onAdd}
         >
-          <Icon name="plus" />
-        </button>
-        <button
-          type="button"
-          className="account gear only-icon"
-          title="Configurações"
-          aria-current={settings}
-          // The keyboard stays where it was, to go back there.
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => onSettings(!settings)}
-        >
-          <Icon name="gear" />
-        </button>
-      </nav>
-      <div ref={place} className="place" inert={covered}>
+          {several && (
+            <Everything
+              views={active}
+              color={values.color}
+              current={all}
+              onChoose={() => choices.choose(everyAccount)}
+            />
+          )}
+          <BarAccounts
+            views={views}
+            values={values}
+            current={all ? null : current}
+            order={order}
+            onChoose={choices.choose}
+            // The first one is on screen until one is chosen, and another can be the first now.
+            onArrange={() => {
+              if (choice.account !== everyAccount)
+                choices.stay(current.account);
+            }}
+          />
+        </nav>
+      )}
+      <Tools
+        agents={agents}
+        inert={covered || alone}
+        onSettings={() => onSettings(true)}
+        onAgents={() => onAgents(true)}
+      />
+      <div
+        ref={place}
+        className="place"
+        inert={covered}
+        data-side={side.from}
+        onAnimationEnd={side.onEnd}
+      >
         {/* An open conversation stays, and says itself why the account is down. */}
         {!all && !isOn(current) ? (
-          <Off part={parts[0]!} />
+          <Without tabbed={tabbed} part={parts[0]!}>
+            <Off part={parts[0]!} />
+          </Without>
         ) : showsChats ? (
           <Chats
             key={`${all ? everyAccount : current.account} ${choice.clicks}`}
             clicked={choice.clicked}
             parts={parts}
+            tabbed={tabbed}
             model={model}
             finder={finder}
             places={places}
@@ -710,10 +704,13 @@ export function App({
             onMessage={choices.openAt}
             onKey={onKey}
             onBack={choice.agents === 'chat' ? () => onAgents(true) : null}
+            onAlone={setAlone}
           />
         ) : (
           <>
-            <Details part={parts[0]!} />
+            <Without tabbed={tabbed} part={parts[0]!}>
+              <Details part={parts[0]!} />
+            </Without>
             {/* Its account has nothing to show, but there are the others. */}
             <Finder
               parts={parts}

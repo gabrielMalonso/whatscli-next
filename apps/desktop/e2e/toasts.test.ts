@@ -12,7 +12,7 @@ import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
-/** Which of these the last toast covers, once it is in its place. */
+/** Which of these the last toast covers, once it is in its place, where it has room for its words. */
 const covered = async (page: Page, ...parts: string[]): Promise<string[]> => {
   await until('the toast to be still', () =>
     page.run(() =>
@@ -23,6 +23,8 @@ const covered = async (page: Page, ...parts: string[]): Promise<string[]> => {
   );
   return page.run((parts) => {
     const toast = document.querySelector('.toast')!.getBoundingClientRect();
+    if (toast.width < 200 || toast.left < 0 || toast.right > innerWidth)
+      return [`no room: ${toast.left} to ${toast.right}`];
     return parts.filter((part) => {
       const box = [...document.querySelectorAll(part)]
         .at(-1)!

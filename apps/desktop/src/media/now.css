@@ -95,7 +95,7 @@
 }
 
 .now-playing.at-page {
-  grid-area: 2 / 2;
+  grid-area: 2 / 1;
 
   /* As wide as below the list. */
   .audio {

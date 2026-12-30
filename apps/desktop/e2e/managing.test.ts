@@ -28,6 +28,8 @@ scenario(
     // The test started its runtime, so the app leaves it on, but asks nothing more of it.
     const asked = second.commands.length;
     await first.receive('Clube', 'A reunião é no telhado');
+    await page.press('Escape');
+    await page.gone('dialog', 'Configurações');
     await chooseAccount(page, first.name);
     await page.see('A reunião é no telhado');
     assert.equal(second.commands.length, asked);

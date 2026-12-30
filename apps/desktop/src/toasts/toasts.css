@@ -7,7 +7,7 @@
 
   position: fixed;
   inset: auto;
-  left: calc(var(--accounts-width) + (var(--room) - var(--wide)) / 2);
+  left: calc((var(--room) - var(--wide)) / 2);
   width: var(--wide);
   height: 0;
   padding: 0;
@@ -36,14 +36,14 @@
 
 .toasts[data-edge='top'] {
   --way: -1;
-  --room: 100vw - var(--accounts-width);
+  --room: 100%;
 
   top: calc(var(--clear) + var(--space));
 }
 
 @media (max-width: 760px) {
   .toasts {
-    --room: 100vw - var(--accounts-width);
+    --room: 100%;
   }
 }
 

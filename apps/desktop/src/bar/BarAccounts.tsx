@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { describe } from '../account.tsx';
@@ -10,6 +10,8 @@ import { Icon } from '../list/icons.tsx';
 import { colorOf } from '../settings/preferences.ts';
 import { tinted } from '../tint.tsx';
 import { unreadInWords, unreadText } from '../unread.ts';
+import './bar.css';
+import { Drawer } from './Drawer.tsx';
 import { drag, slide } from './dragging.ts';
 import type { Order } from './order.ts';
 import { moved } from './places.ts';
@@ -22,7 +24,10 @@ function countOf({ status, unread }: AccountView): [string, string] | null {
   return [unreadText(unread), unreadInWords(unread)];
 }
 
-/** One account in the bar: its picture or initials. All the rest is in its name and in the hint. */
+/**
+ * One account over the list: its picture, and its name when it is the one on screen. All the rest is
+ * in the name of the button and in the hint, and only what is wrong is drawn.
+ */
 function Account({
   account,
   called,
@@ -50,8 +55,9 @@ function Account({
       data-account={account.account}
       // Also its name: what is drawn inside is hidden, so nothing is said twice.
       title={words}
+      aria-label={words}
       aria-current={current}
-      aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+      aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
       onClick={onChoose}
       onPointerDown={onPress}
       onKeyDown={onKey}
@@ -59,10 +65,13 @@ function Account({
       <span {...tinted(color, 'tile')} aria-hidden="true">
         <AccountPicture account={account} />
         {count && <span className="unread">{count[0]}</span>}
-        {isOn(account) && (
-          <span className={`sign ${tone}`}>{sign && <Icon name={sign} />}</span>
+        {isOn(account) && sign && (
+          <span className={`sign ${tone}`}>
+            <Icon name={sign} />
+          </span>
         )}
       </span>
+      <Drawer name={account.name} />
     </button>
   );
 }
@@ -88,6 +97,21 @@ export function BarAccounts({
   /** Where the last one went, for a screen reader. */
   const [told, setTold] = useState('');
   const giveUp = useRef<() => void>(null);
+  const chosen = current?.account;
+  // Where they do not all fit, the one on screen can be cut: at once, and once its name is open.
+  useEffect(() => {
+    const bar = document.querySelector('.accounts')!;
+    const reach = () =>
+      bar
+        .querySelector(':scope > [aria-current=true]')
+        ?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    const onEnd = ({ propertyName }: Event & { propertyName?: string }) => {
+      if (propertyName === 'grid-template-columns') reach();
+    };
+    reach();
+    bar.addEventListener('transitionend', onEnd);
+    return () => bar.removeEventListener('transitionend', onEnd);
+  }, [chosen]);
   const numbers = views.map(({ account }) => account);
   // One came, left or was turned off meanwhile: what is dragged goes back.
   const all = views.map((view) => `${view.account} ${isOn(view)}`).join();
@@ -116,17 +140,17 @@ export function BarAccounts({
   const onKey = (event: KeyboardEvent<HTMLElement>, account: string) => {
     const { key, altKey, ctrlKey, metaKey, shiftKey, currentTarget } = event;
     if (!altKey || ctrlKey || metaKey || shiftKey) return;
-    if (key !== 'ArrowUp' && key !== 'ArrowDown') return;
+    if (key !== 'ArrowLeft' && key !== 'ArrowRight') return;
     event.preventDefault();
     giveUp.current?.();
     const from = numbers.indexOf(account);
-    const to = from + (key === 'ArrowUp' ? -1 : 1);
+    const to = from + (key === 'ArrowLeft' ? -1 : 1);
     if (to < 0 || to >= numbers.length) return tell(numbers, account);
     const settle = slide(currentTarget.parentElement!, currentTarget);
     arrange(moved(numbers, from, to), account);
     // From its place, not from where the key before is still taking it.
     for (const motion of currentTarget.getAnimations()) motion.cancel();
-    currentTarget.scrollIntoView({ block: 'nearest' });
+    currentTarget.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     settle();
   };
   return (

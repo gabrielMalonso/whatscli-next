@@ -8,7 +8,7 @@ import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
-/** The numbers of the accounts, from the top of the bar. */
+/** The numbers of the accounts, from the start of the bar. */
 const inBar = (page: Page): Promise<string[]> =>
   page.run(() =>
     [...document.querySelectorAll<HTMLElement>('.accounts [data-account]')].map(
@@ -53,8 +53,8 @@ scenario(
         await middleOf(page, to),
       ];
       await page.point(start, 'down');
-      await page.point({ x: start.x + 3, y: start.y + 9 });
-      await page.point({ x: end.x + 9, y: end.y + 2 });
+      await page.point({ x: start.x + 9, y: start.y + 3 });
+      await page.point({ x: end.x + 2, y: end.y + 9 });
       await page.drawn();
       return end;
     };
@@ -68,9 +68,9 @@ scenario(
     await page.press('Escape');
     await page.point(over, 'up');
     over = await drag(second, first);
-    await page.point({ x: over.x + 400, y: over.y });
+    await page.point({ x: over.x, y: over.y + 400 });
     await page.drawn();
-    await page.point({ x: over.x + 400, y: over.y }, 'up');
+    await page.point({ x: over.x, y: over.y + 400 }, 'up');
     assert.deepEqual(await inBar(page), [first, second, third]);
     await inConversation(page, 'Clube do Balão');
 
@@ -95,10 +95,10 @@ scenario(
         .querySelector<HTMLElement>(`.accounts [data-account="${number}"]`)!
         .focus();
     }, second);
-    await page.press('Alt', 'ArrowUp');
-    await page.press('Alt', 'ArrowUp');
-    await page.press('Alt', 'ArrowUp');
-    await page.press('Alt', 'ArrowDown');
+    await page.press('Alt', 'ArrowLeft');
+    await page.press('Alt', 'ArrowLeft');
+    await page.press('Alt', 'ArrowLeft');
+    await page.press('Alt', 'ArrowRight');
     assert.deepEqual(await inBar(page), [third, second, first]);
     assert.deepEqual(
       await page.run(() => [

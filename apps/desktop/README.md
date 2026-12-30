@@ -34,13 +34,13 @@ This installs nothing for the CLI, and installing the CLI installs nothing for t
 
 ## The accounts
 
-They stand in a narrow bar on the left, each with its initials, how many of its chats are unread, and a sign: a plain mark when it is connected, a clock while it connects, a triangle when its runtime has no WhatsApp, a barred circle when it holds another account, and a cross when it does not answer. A `?` in place of the number means that it is not known. An account that is off is faded, and stays out of everything else. Pointing at one shows its whole name and says the same in words.
+They stand in a row over the list, under its name, each its [profile picture](docs/media.md#profile-pictures), or its initials in [its color](docs/settings.md#a-color-for-each-account); the one on screen says its name too. On the corner stands how many of its chats are unread, and, only when something is wrong, a mark: a clock while it connects, a triangle when its runtime has no WhatsApp, a barred circle when it holds another account, and a cross when it does not answer. A `?` in place of the number means that it is not known. An account that is off is faded, and stays out of everything else. Pointing at one shows its whole name and says the same in words. Where they do not fit, the row scrolls. One account alone has no row.
 
-With more than one account, the first of the bar is **Todas**: the chats of every account in one list, by time, with the same filters and search. Each row says its account, and so do the header of the open chat, its panel, and the text box, with the number that answers under the mouse. The same person in two accounts is two chats. A draft, an answer, a reaction or a mark stays in the account of its chat, and there is no way to answer by another one. When an account is down, the list names it and goes on with the others; a count with a `+` can then have more.
+With more than one account, the first is **Todas**: the chats of every account in one list, by time, with the same filters and search. Each row says its account, and so do the header of the open chat, its panel, and the text box, with the number that answers under the mouse. The same person in two accounts is two chats. A draft, an answer, a reaction or a mark stays in the account of its chat, and there is no way to answer by another one. When an account is down, the list names it and goes on with the others; a count with a `+` can then have more.
 
 ## The chat list
 
-Its top is one line: the name of the account, with its number, or how many accounts there are, under the mouse and for a screen reader; beside it the filter, whose menu has Tudo, Não lidas, Do agente and Arquivadas and, after a line, Favoritas; and the magnifying glass, which opens [the search window](#the-search-window). Any filter but Tudo has the color of the app, so that nobody forgets that only some chats are there. The menu is a list of `src/list/List.tsx`, where another filter, such as the groups, is one more line.
+Its top is one line: "Conversas", or the name of the only account, with the number of the account on screen, or how many accounts there are, under the mouse and for a screen reader; beside it the filter, whose menu has Tudo, Não lidas, Do agente and Arquivadas and, after a line, Favoritas; and the magnifying glass, which opens [the search window](#the-search-window). Any filter but Tudo has the color of the app, so that nobody forgets that only some chats are there. The menu is a list of `src/list/List.tsx`, where another filter, such as the groups, is one more line.
 
 It has the chats of WhatsApp Web's main list. Chats without messages, or with only system notices, and status posts are hidden: the app asks the runtime for `withMessages`, and hides what an older one still sends. A person is one row when [the runtime joins](../../docs/user/identity.md#one-person-one-conversation) their phone-number and LID chats; the app never joins them itself, so an older runtime shows two.
 
@@ -75,7 +75,7 @@ The chats stand in blocks, each with a heading: Fixadas, De volta, Esperando voc
 | Esc                     | Leave the starred messages, back to the list          |
 | `1` to `4`              | Choose a filter, in the list                          |
 | Tab                     | From the chosen chat to the buttons of its row        |
-| Alt+Up, Alt+Down        | Move the [account](docs/accounts.md#their-order)      |
+| Alt+Left, Alt+Right     | Move the [account](docs/accounts.md#their-order)      |
 | Ctrl+, or Cmd+,         | Open [the settings](docs/settings.md)                 |
 | Ctrl or Cmd with +, −   | [Zoom](docs/settings.md#zoom) in or out; with 0, back |
 | Shift+F10, menu key     | Menu of the chosen chat, in the list                  |
@@ -91,7 +91,7 @@ An outline shows where the keyboard is after Tab or the arrows, until the next c
 
 Two clicks beside a message answer it, and one on a quote goes to [its message](docs/conversation.md#reading).
 
-In a narrow window the list and the conversation take turns on screen. Going back to the list leaves the chat, whose row then says "Rascunho:" and is in its new place from the first moment, so nothing moves under the finger.
+At its foot, under the chats that are [put off](docs/snoozing.md), stand [the settings](docs/settings.md) and [what agents did](docs/agents.md). In a narrow window the list and the conversation take turns on screen. Going back to the list leaves the chat, whose row then says "Rascunho:" and is in its new place from the first moment, so nothing moves under the finger.
 
 On macOS the window has no title bar: drag it, or click twice to zoom it, by the strip along its top. While another app is in front, the first press only brings the window forward. Its red button only hides it: the accounts stay on, and the Dock brings it back.
 

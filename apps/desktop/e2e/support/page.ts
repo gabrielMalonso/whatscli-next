@@ -491,11 +491,23 @@ export class Page {
   async rightClick(over: Element): Promise<void> {
     this.rightClicked = true;
     await this.reach(over);
+    // The driver lets go of the left button in place of this one, which makes a click that no mouse
+    // does. It reaches what is under the corner of the menu that opened.
+    await this.run(() => {
+      const drop = (event: Event) => event.stopImmediatePropagation();
+      addEventListener('click', drop, { capture: true });
+      addEventListener(
+        'right-clicked',
+        () => removeEventListener('click', drop, { capture: true }),
+        { once: true },
+      );
+    });
     await this.mouse(
       { type: 'pointerMove', x: 0, y: 0, duration: 0, origin: over },
       { type: 'pointerDown', button: 2 },
       { type: 'pointerUp', button: 2 },
     );
+    await this.run(() => dispatchEvent(new Event('right-clicked')));
   }
 
   /** Puts the pointer over an element. */

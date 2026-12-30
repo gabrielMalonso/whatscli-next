@@ -651,9 +651,12 @@
       padding: var(--space-large) var(--space-large) var(--space-page);
     }
 
-    .options > header,
     .options > .problem {
-      padding: 0 var(--space-large);
+      padding-inline: var(--space-large);
+    }
+
+    .options > header {
+      padding-right: var(--space-large);
     }
 
     .colors {

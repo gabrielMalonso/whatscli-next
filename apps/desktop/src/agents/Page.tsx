@@ -271,6 +271,14 @@ export function Page({
   return (
     <dialog open className="agents" aria-label="Agentes">
       <header>
+        <button
+          type="button"
+          className="only-icon"
+          aria-label="Voltar às conversas"
+          onClick={onClose}
+        >
+          <Icon name="back" />
+        </button>
         <h1>Agentes</h1>
         <div role="group" aria-label="Mostrar">
           {filters.map(([one, icon, label]) => (

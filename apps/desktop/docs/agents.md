@@ -1,6 +1,6 @@
 # The page of the agents
 
-The robot in the bar of the accounts, right after the last one, opens what agents did in every account. Asked for by the owner on 2026-12-29, who approved a sample and has not reviewed this text yet. The page only shows: nothing is sent, repeated or marked from it.
+The robot at the foot of the list, beside the settings, opens what agents did in every account. Asked for by the owner on 2026-12-29, who approved a sample and has not reviewed this text yet. The page only shows: nothing is sent, repeated or marked from it. It takes all of the window, and Esc or its arrow goes back.
 
 ## Who is an agent
 

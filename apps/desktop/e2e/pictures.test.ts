@@ -168,7 +168,7 @@ scenario(
   },
 );
 
-/** What the bar draws of an account, by a word of its name. */
+/** What the row over the list draws of an account, by a word of its name. */
 const tile = (page: Page, name: string) =>
   page.run((name) => {
     const button = [...document.querySelectorAll('.account')].find((one) =>
@@ -202,7 +202,7 @@ const tile = (page: Page, name: string) =>
   }, name);
 
 scenario(
-  'the bar shows the picture of each account, under its count and its state, or its initials',
+  'over the list each account has its picture, under its count and what is wrong, or its initials',
   async (world) => {
     const page = await world.open();
     const [first, second] = world.accounts;
@@ -213,7 +213,8 @@ scenario(
       whole: true,
       letters: 'LE',
       count: true,
-      state: true,
+      // Nothing is wrong with it.
+      state: false,
     });
     // One without a picture, and one that nothing answers for.
     for (const [name, letters] of [
@@ -240,7 +241,8 @@ scenario(
       await page.find('button', new RegExp(`^${account.name}, Desconectada`));
     };
     await down(first);
-    assert.equal(await pictureOf(first.name), picture);
+    const off = await tile(page, first.name);
+    assert.deepEqual([off.picture, off.state], [picture, true]);
     await first.order('face 2');
     await second.order('face 1');
     await down(second);

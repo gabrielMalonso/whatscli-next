@@ -2,7 +2,7 @@
 type Place = { edge: 'top' | 'bottom'; clear: number };
 
 /**
- * Over the end of the list, above the chats that are away. Where only the conversation is on
+ * Over the end of the list, above the chats that are away and what is below them. Where only the conversation is on
  * screen, at its top: at its end they would cover the text box, or the last message. A panel that
  * takes its place has its own box there, and nothing at the foot.
  */
@@ -20,10 +20,12 @@ function placeNow(): Place {
     const { bottom } = [...tops].at(-1)!.getBoundingClientRect();
     return { edge: 'top', clear: bottom };
   }
-  const away = list?.querySelector<HTMLElement>('.away');
-  // The audio that plays elsewhere is below them, also where there is no list.
-  const now = document.querySelector<HTMLElement>('.now-playing');
-  const clear = (away?.offsetHeight ?? 0) + (now?.offsetHeight ?? 0);
+  const clear = [
+    list?.querySelector<HTMLElement>('.away'),
+    // The audio that plays elsewhere is below them, also where there is no list.
+    document.querySelector<HTMLElement>('.now-playing'),
+    document.querySelector<HTMLElement>('.tools:not([inert])'),
+  ].reduce((sum, part) => sum + (part?.offsetHeight ?? 0), 0);
   return { edge: 'bottom', clear };
 }
 

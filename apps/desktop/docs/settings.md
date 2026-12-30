@@ -1,6 +1,6 @@
 # Settings
 
-The gear below the accounts, as large as they are, opens them at **Contas**, and so does Cmd+, (Ctrl+, on Linux). They take the place of the list and the conversation, which wait behind as they were: the draft, the place of the scrolling, the open panel. An audio that plays stops, as when leaving a chat. Esc, the arrow and the gear go back, and an account of the bar goes to it. In a narrow window, the sections and the content take turns on screen.
+The gear at the foot of the list opens them at **Contas**, and so does Cmd+, (Ctrl+, on Linux). They take all of the window, and the list and the conversation wait behind as they were: the draft, the place of the scrolling, the open panel. An audio that plays stops, as when leaving a chat. Esc and the arrow go back. In a narrow window, the sections and the content take turns on screen.
 
 But for **Contas**, they are for all the accounts together, only in this app, on this computer. Nothing of them goes to WhatsApp or to a runtime.
 
@@ -31,7 +31,7 @@ Asked by the owner on 2026-12-29, to tell the accounts apart; this text is not y
 
 - On the screen of an account, its color is that of the whole app.
 - In "Todas", the screen has the color of the app. The open chat has that of the account that answers: the messages, the text box, and the menus and windows that open from it.
-- The sign of an account always has its color, with its count, in the bar, the rows and the settings. In the bar, its [picture](media.md#profile-pictures) takes the place of the letters.
+- The sign of an account always has its color, with its count over the list, in the rows and in the settings, and its [picture](media.md#profile-pictures) takes the place of the letters over the list and in the settings.
 
 The state of a connection stays green, yellow or red. The color is never the only sign: the name of the account stays wherever [it has to be](../../../docs/decisions.md).
 
