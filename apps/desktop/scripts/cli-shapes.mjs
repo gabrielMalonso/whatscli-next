@@ -152,6 +152,8 @@ const source = {
         waveform: '',
       },
     },
+    // To be seen once, and its content did not come.
+    { viewOnce: true },
     // src/sticker-favorite.ts: only with `include`, of a sticker that can be a favorite.
     { media: { sticker: { sha256: '', favorite: true } } },
     { media: { sticker: { sha256: '', favorite: null } } },

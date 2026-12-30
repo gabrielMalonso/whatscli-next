@@ -110,6 +110,7 @@ test('kinds follow the terminal interface', () => {
     { id: 'e', contentType: 'reactionMessage' },
     { id: 'f', contentType: null, deletion: { source: 'revoke' } },
     { id: 'g', contentType: null, deletion: { source: 'messages.delete' } },
+    { id: 'h', contentType: null, viewOnce: true },
   ).map(kindOf);
   assert.deepEqual(kinds, [
     'normal',
@@ -119,7 +120,23 @@ test('kinds follow the terminal interface', () => {
     'hidden',
     'normal',
     'hidden',
+    'normal',
   ]);
+});
+
+test('one to be seen once is known only by what the runtime says, and its caption is not shown', () => {
+  const once = read(
+    { id: 'a', contentType: null, viewOnce: true },
+    { id: 'b', text: 'Legenda', media: { viewOnce: true } },
+    { id: 'c', contentType: null },
+    { id: 'd', contentType: null, stubType: 2 },
+    { id: 'e', media: { viewOnce: true }, deletion: { source: 'revoke' } },
+  );
+  assert.deepEqual(
+    once.map(({ viewOnce }) => viewOnce),
+    [true, true, false, false, false],
+  );
+  assert.equal(once[1]!.text, null);
 });
 
 test('rows have day separators, groups, and one line for system events in a row', () => {

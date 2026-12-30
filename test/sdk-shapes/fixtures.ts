@@ -414,6 +414,18 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'view-once-unavailable',
+    input:
+      'A stanza from Ana with only <unavailable type="view_once"/>: a message to be seen once, whose content goes to the phone alone.',
+    run: async (sdk) => {
+      await sdk.receive({
+        tag: 'message',
+        attrs: { ...fromAna('FICTIONAL-ONCE'), t: String(T0), type: 'media' },
+        content: [{ tag: 'unavailable', attrs: { type: 'view_once' } }],
+      });
+    },
+  },
+  {
     name: 'sticker-reupload',
     input:
       "The CLI's request for a sticker of the favorites, through the SDK's own relay: the account's phone decrypts it (`request`) and answers with a new link. The answer is modeled after the protobuf of WhatsApp; no real phone was seen giving one.",

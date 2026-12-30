@@ -1236,6 +1236,36 @@
       "[4] messages.upsert.type = \"notify\""
     ]
   },
+  "view-once-unavailable": {
+    "input": "A stanza from Ana with only <unavailable type=\"view_once\"/>: a message to be seen once, whose content goes to the phone alone.",
+    "shape": [
+      "[0] messages.upsert = {}",
+      "[0] messages.upsert.messages = Array(1)",
+      "[0] messages.upsert.messages[0] = {}",
+      "[0] messages.upsert.messages[0].broadcast = false",
+      "[0] messages.upsert.messages[0].category = undefined",
+      "[0] messages.upsert.messages[0].key = {}",
+      "[0] messages.upsert.messages[0].key.addressingMode = \"lid\"",
+      "[0] messages.upsert.messages[0].key.fromMe = false",
+      "[0] messages.upsert.messages[0].key.id = \"FICTIONAL-ONCE\"",
+      "[0] messages.upsert.messages[0].key.isViewOnce = true",
+      "[0] messages.upsert.messages[0].key.participant = \"\"",
+      "[0] messages.upsert.messages[0].key.participantAlt = undefined",
+      "[0] messages.upsert.messages[0].key.participantUsername = undefined",
+      "[0] messages.upsert.messages[0].key.remoteJid = \"200000000000101@lid\"",
+      "[0] messages.upsert.messages[0].key.remoteJidAlt = \"12025550101@s.whatsapp.net\"",
+      "[0] messages.upsert.messages[0].key.remoteJidUsername = undefined",
+      "[0] messages.upsert.messages[0].messageTimestamp = 1767225600",
+      "[0] messages.upsert.messages[0].pushName = \"Ana Fictícia\"",
+      "[0] messages.upsert.messages[0].statusKind = undefined",
+      "[0] messages.upsert.type = \"notify\"",
+      "[1] contacts.update = Array(1)",
+      "[1] contacts.update[0] = {}",
+      "[1] contacts.update[0].id = \"200000000000101@lid\"",
+      "[1] contacts.update[0].notify = \"Ana Fictícia\"",
+      "[1] contacts.update[0].verifiedName = undefined"
+    ]
+  },
   "sticker-reupload": {
     "input": "The CLI's request for a sticker of the favorites, through the SDK's own relay: the account's phone decrypts it (`request`) and answers with a new link. The answer is modeled after the protobuf of WhatsApp; no real phone was seen giving one.",
     "shape": [

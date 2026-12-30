@@ -318,6 +318,7 @@ scenario(
         'Mensagem apagada',
         'Conteúdo indisponível',
         'Aguardando esta mensagem',
+        'Visualização única · abra no celular',
         'Várias reações',
       ],
     );

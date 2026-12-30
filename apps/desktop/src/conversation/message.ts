@@ -98,6 +98,8 @@ export type Message = {
   cards: string[];
   card: Card | null;
   media: MediaInfo | null;
+  /** To be seen once, on the phone. Its content may not have come, and then neither did its type. */
+  viewOnce: boolean;
   /** The last reaction of each person, as the runtime knows them. */
   reactions: {
     emoji: string;
@@ -185,6 +187,13 @@ function receiptsOf(value: unknown): Message['receipts'] {
   return delivered ? { delivered, read: read ?? 0 } : null;
 }
 
+/** What a message to be seen once says, everywhere. A notification has the same (`wording.rs`). */
+export const onceNotice = 'Visualização única · abra no celular';
+/** Only when the runtime says so, never because the content is missing. */
+export const isOnce = (row: Fields): boolean =>
+  !fields(row.deletion)?.source &&
+  (row.viewOnce === true || fields(row.media)?.viewOnce === true);
+
 /** Reads one page as the runtime gives it, newest first. `chat` is the chat asked for. */
 export const readMessages = (answer: unknown, chat: string): Message[] =>
   rows(answer).map((row) => {
@@ -194,6 +203,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
     const fromMe = row.fromMe === true;
     const participant = string(row.participant) || null;
     const media = fields(row.media);
+    const viewOnce = isOnce(row);
     const pin = fields(row.pin);
     const deletion = string(fields(row.deletion)?.source);
     return {
@@ -204,7 +214,8 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
       participant,
       timestamp: number(row.timestamp),
       deletion,
-      text: string(row.text),
+      // As the runtime does in the list of chats: its caption belongs on the phone too.
+      text: viewOnce ? null : string(row.text),
       mentions: mentionsOf(row),
       contentType: string(row.contentType),
       stubType: number(row.stubType),
@@ -239,6 +250,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
         sticker: stickerOf(media.sticker),
         sound: fields(media.sound) !== null,
       },
+      viewOnce,
       reactions,
       reaction: reactions.find(({ fromMe }) => fromMe)?.emoji ?? null,
       pins: typeof pin?.value === 'boolean' ? pin.value : null,
@@ -311,7 +323,7 @@ export function kindOf(
 ): 'hidden' | 'system' | 'waiting' | 'normal' {
   // Deleted only for the account: it is gone, as in WhatsApp.
   if (message.deletion === deletedHere) return 'hidden';
-  if (message.deletion) return 'normal';
+  if (message.deletion || message.viewOnce) return 'normal';
   // 2 is CIPHERTEXT, the only system stub that stands for a person's message.
   if (message.stubType === 2) return 'waiting';
   if (message.stubType) return 'system';
