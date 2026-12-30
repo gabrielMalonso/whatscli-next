@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { initAuthCreds, proto } from 'baileys';
 import type { ChatUpdate, WAMessage } from 'baileys';
@@ -13,6 +10,7 @@ import { CliReads } from '../src/store-cli-reads.js';
 import { Store } from '../src/store.js';
 import { mutation, patchReply } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
+import { temporary } from './helpers.js';
 
 // A `read` the server accepted counts as read, but never over a message its
 // range did not cover. See docs/decisions.md and docs/internals/read-unread.md.
@@ -48,7 +46,7 @@ const onceUpserted: NonNullable<ChatUpdate['conditional']> = (data) =>
 
 /** A chat with an unread count and one stored incoming message at `base`. */
 function fixture(unreadCount: number | null = 2) {
-  const directory = mkdtempSync(join(tmpdir(), 'effective-read-'));
+  const directory = temporary();
   const store = new Store(directory);
   store.set('auth', 'creds', {
     ...initAuthCreds(),

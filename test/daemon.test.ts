@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Store } from '../src/store.js';
-import { runCli, spawnDaemon } from './helpers.js';
+import { runCli, spawnDaemon, temporary } from './helpers.js';
 
 test(
   'CLI stop waits for delayed SDK cleanup and writer release before reporting stopped',
   { timeout: 10000 },
   async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'whatscli-stop-'));
+    const directory = temporary();
     const { child, exited, diagnostics } = spawnDaemon(directory, 'daemon');
     const cli = async (...args: string[]) => {
       const { code, result } = await runCli(directory, args);

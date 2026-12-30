@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import {
   generateWAMessage,
   getGroupMetadataUsernames,
@@ -23,6 +20,7 @@ import { createRuntime } from '../../src/runtime.js';
 import { Store } from '../../src/store.js';
 import type { RequestRecord } from '../../src/store.js';
 import { appStateSeam, patchReply } from './app-state.js';
+import { temporary } from '../helpers.js';
 
 // Fictional identities only.
 export const me = '12025550199:7@s.whatsapp.net';
@@ -79,8 +77,7 @@ export function fixture(
     patched?: () => BinaryNode | undefined | Promise<BinaryNode | undefined>;
   } = {},
 ) {
-  const directory =
-    options.directory ?? mkdtempSync(join(tmpdir(), 'whatscli-send-'));
+  const directory = options.directory ?? temporary();
   if (!options.directory) {
     const seed = new Store(directory);
     const creds = initAuthCreds();

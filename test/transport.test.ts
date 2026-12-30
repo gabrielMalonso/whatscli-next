@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { parseRequest, RequestError } from '../src/protocol.js';
+import { temporary } from './helpers.js';
 
-const temporary = () => mkdtempSync(join(tmpdir(), 'whatscli-wire-'));
 const runFile = promisify(execFile);
 const group = '120363000000000001@g.us';
 

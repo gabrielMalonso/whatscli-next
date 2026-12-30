@@ -2,17 +2,16 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import { CommandError, runtimeExitCode } from '../src/errors.js';
 import { Store } from '../src/store.js';
+import { temporary } from './helpers.js';
 
 const runFile = promisify(execFile);
-const temporary = (): string => mkdtempSync(join(tmpdir(), 'whatscli-fg-'));
 
 async function invoke(
   directory: string,

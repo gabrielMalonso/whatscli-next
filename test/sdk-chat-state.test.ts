@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { initAuthCreds, makeEventBuffer, proto } from 'baileys';
 import type { WAMessage, WAPatchCreate, WASocket } from 'baileys';
@@ -12,6 +9,7 @@ import { object } from '../src/protocol.js';
 import { Store } from '../src/store.js';
 import { appStateSeam, mutation } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
+import { temporary } from './helpers.js';
 
 const jid = '12025550101@s.whatsapp.net';
 const other = '12025550102@s.whatsapp.net';
@@ -19,7 +17,7 @@ const me = { id: '12025550199@s.whatsapp.net', name: 'Fictional owner' };
 const logger = pino({ level: 'silent' });
 
 function fixture(modify?: (patch: WAPatchCreate) => Promise<void>) {
-  const directory = mkdtempSync(join(tmpdir(), 'sdk-chat-state-'));
+  const directory = temporary();
   const seed = new Store(directory);
   seed.set('auth', 'creds', { ...initAuthCreds(), me });
   seed.observeChat({ id: jid, archived: false, unreadCount: 0 });
@@ -159,7 +157,7 @@ for (const value of [true, false]) {
 }
 
 test('uncorrelated or mismatched local echoes cannot manufacture an SDK report', () => {
-  const store = new Store(mkdtempSync(join(tmpdir(), 'sdk-chat-state-')));
+  const store = new Store(temporary());
   try {
     store.observeChat({ id: jid, archived: false, unreadCount: 0 });
     const operation = { kind: 'archive', jid, value: true } as const;
@@ -207,7 +205,7 @@ test('uncorrelated or mismatched local echoes cannot manufacture an SDK report',
 });
 
 test('legacy invocation-context reports remain readable without acquiring stronger provenance', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'legacy-sdk-report-'));
+  const directory = temporary();
   const seed = new Store(directory);
   seed.observeChat({ id: jid, archived: false });
   const report = {
@@ -322,7 +320,7 @@ for (const interrupted of ['archive', 'send'] as const) {
     `recovery created during ${interrupted} keeps replacement socket observations outside the old invocation`,
     { timeout: 5000 },
     async () => {
-      const directory = mkdtempSync(join(tmpdir(), 'sdk-socket-context-'));
+      const directory = temporary();
       const seed = new Store(directory);
       seed.observeChat({
         id: jid,

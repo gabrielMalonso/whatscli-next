@@ -3,15 +3,14 @@ import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
+import { temporary } from './helpers.js';
 
 type Step = { id?: string; run?: string };
 
@@ -21,7 +20,7 @@ test('CI looks at every commit of a push, and checks everything when it cannot c
     jobs: { changes: { steps: Step[] } };
   };
   const step = jobs.changes.steps.find(({ id }) => id === 'areas')!;
-  const root = mkdtempSync(join(tmpdir(), 'ci-areas-'));
+  const root = temporary();
   try {
     const git = (...args: string[]) =>
       execFileSync(

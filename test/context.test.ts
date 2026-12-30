@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createCipheriv, createHmac } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
@@ -29,9 +28,8 @@ import { perform } from '../src/operations.js';
 import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { decode, encode, Store } from '../src/store.js';
-import { revocation } from './helpers.js';
+import { revocation, temporary } from './helpers.js';
 
-const temporary = () => mkdtempSync(join(tmpdir(), 'context-'));
 const pn = '12025550101@s.whatsapp.net';
 const other = '12025550102@s.whatsapp.net';
 const lid = '123450001@lid';

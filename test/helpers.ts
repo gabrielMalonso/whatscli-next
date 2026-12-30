@@ -15,6 +15,14 @@ import { object } from '../src/protocol.js';
 const runFile = promisify(execFile);
 type Json = Record<string, unknown>;
 
+/**
+ * A new temporary directory, which `pnpm test` removes at the end of the run. Its
+ * path is short, also from a long worktree: the socket of a daemon must fit in it.
+ * Not `tempDir` for a test with a daemon: its hook can run before the one that
+ * stops the daemon.
+ */
+export const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-'));
+
 /** Create a private temporary directory and automatically clean it up when the test finishes. */
 export function tempDir(t: TestContext, prefix = 'whatscli-test-'): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));

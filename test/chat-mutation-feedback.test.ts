@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import type { WAPatchCreate } from 'baileys';
 import { createRuntime } from '../src/runtime.js';
@@ -10,6 +7,7 @@ import { formatResponse } from '../src/response.js';
 import { Store } from '../src/store.js';
 import { patchReply } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
+import { temporary } from './helpers.js';
 
 const jid = '12025550101@s.whatsapp.net';
 type Reply =
@@ -23,7 +21,7 @@ type Reply =
   | 'commit-error';
 
 function fixture(reply: Reply = 'matched', includeSend = false) {
-  const directory = mkdtempSync(join(tmpdir(), 'chat-feedback-'));
+  const directory = temporary();
   const seed = new Store(directory);
   seed.observeChat({ id: jid, unreadCount: 0, archived: false });
   seed.observeMessage({
@@ -335,7 +333,7 @@ test('patches the CLI did not send and other collections do not manufacture resp
 });
 
 test('the store takes a response only for a known read or archive request, and only with valid versions', () => {
-  const store = new Store(mkdtempSync(join(tmpdir(), 'chat-feedback-')));
+  const store = new Store(temporary());
   try {
     const base = {
       messageId: null,
@@ -384,7 +382,7 @@ test('the store takes a response only for a known read or archive request, and o
 });
 
 test('pending-intent queue membership is explicit and paginated before projection; observed-only preserves strict queries', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'chat-queue-'));
+  const directory = temporary();
   let store = new Store(directory);
   try {
     for (const [id, timestamp] of [

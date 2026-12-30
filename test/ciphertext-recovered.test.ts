@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -12,6 +10,7 @@ import { object } from '../src/protocol.js';
 import { Store } from '../src/store.js';
 import { patchReply } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
+import { temporary } from './helpers.js';
 
 const me = '12025550100@s.whatsapp.net';
 const jid = '12025550101@s.whatsapp.net';
@@ -49,7 +48,7 @@ const decoded = (...args: Parameters<typeof resendBytes>): WAMessage =>
   proto.WebMessageInfo.decode(resendBytes(...args)) as WAMessage;
 
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'ciphertext-recovered-'));
+  const directory = temporary();
   const store = new Store(directory);
   store.set('auth', 'creds', { ...initAuthCreds(), me: { id: me } });
   store.observeChat({ id: jid, unreadCount: 1, archived: false });

@@ -2,13 +2,11 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
-  mkdtempSync,
   readFileSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { proto } from 'baileys';
@@ -20,8 +18,8 @@ import { perform } from '../src/operations.js';
 import { chatOutput, messageOutput } from '../src/output.js';
 import { savePairingQr } from '../src/pairing.js';
 import { decode, encode, Store } from '../src/store.js';
+import { temporary } from './helpers.js';
 
-const temporary = (): string => mkdtempSync(join(tmpdir(), 'test-'));
 const alice = '12025550101@s.whatsapp.net';
 const bob = '12025550102@s.whatsapp.net';
 const lid = '123456789012345@lid';

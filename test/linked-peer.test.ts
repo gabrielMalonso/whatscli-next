@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { generateWAMessage } from 'baileys';
 import type { WAMessage, WASocket } from 'baileys';
@@ -12,9 +9,7 @@ import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { LinkedPeer, RequestRecord } from '../src/store.js';
 import type { PendingChatState } from '../src/store-types.js';
-import { runCli } from './helpers.js';
-
-const temporary = () => mkdtempSync(join(tmpdir(), 'linked-peer-'));
+import { runCli, temporary } from './helpers.js';
 
 // Fictional identities only.
 const pn = '12025550101@s.whatsapp.net';

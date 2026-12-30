@@ -9,14 +9,12 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -30,9 +28,8 @@ import { createRuntime } from '../src/runtime.js';
 import { rpc, RpcError } from '../src/rpc.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
-import { runProbe, spawnDaemon } from './helpers.js';
+import { runProbe, spawnDaemon, temporary } from './helpers.js';
 
-const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-backup-'));
 const runFile = promisify(execFile);
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';

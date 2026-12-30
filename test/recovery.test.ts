@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -23,12 +21,12 @@ import { object } from '../src/protocol.js';
 import { encode, Store } from '../src/store.js';
 import type { VersionResolution, VersionResolver } from '../src/wa-version.js';
 import type { RequestRecord } from '../src/store.js';
+import { temporary } from './helpers.js';
 
 type SocketOptions = Parameters<
   NonNullable<Parameters<typeof createRuntime>[1]>
 >[0];
 
-const temporary = () => mkdtempSync(join(tmpdir(), 'recovery-'));
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';
 const me = '12025550199:1@s.whatsapp.net';

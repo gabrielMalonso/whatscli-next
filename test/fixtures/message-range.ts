@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { proto, toNumber } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { Store } from '../../src/store.js';
 import { patchIntent } from './app-state.js';
 import { connected } from './connected.js';
+import { temporary } from '../helpers.js';
 
 // The message ranges that the CLI sends, beside WhatsApp Web's comparison of
 // them. All chats, IDs and times are fictional.
@@ -126,7 +124,7 @@ export function fixture(
   messages: Seed[],
   prepare?: (store: Store) => void,
 ) {
-  const directory = mkdtempSync(join(tmpdir(), 'read-range-'));
+  const directory = temporary();
   const seed = new Store(directory);
   seed.observeChat({ id: chat, unreadCount: 3, archived: false });
   for (const message of messages)
