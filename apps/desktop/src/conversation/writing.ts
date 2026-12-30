@@ -185,8 +185,12 @@ export class Writing extends Listeners {
     this.toDisk = keep;
   }
 
+  /**
+   * Kept once what is being done is whole: a name that is chosen goes in the box first, and only
+   * then is it a mention. An app that ended between the two would bring it back as plain text.
+   */
   protected override tell(): void {
-    void this.save(false);
+    queueMicrotask(() => void this.save(false));
     super.tell();
   }
 

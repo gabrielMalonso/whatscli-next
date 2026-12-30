@@ -149,7 +149,7 @@ The comparison with WhatsApp Web comes from reading its public code on 2026-12-3
 
 What stands in the box of each chat, with the message it answers, is there again when the app opens, also after a crash or a restart of the computer (owner request, 2026-12-30; the owner has not reviewed this text yet). `kept.ts` says what is kept and reads it back, and `drafts.rs` keeps it.
 
-- **When.** Each change goes at once to the Rust side, which writes the file within a second, and as the app ends. Just before a text is asked for, the app waits for the file.
+- **When.** Each change goes at once to the Rust side, which writes the file within a second, and as the app ends. Just before a text is asked for, the app waits for the file. What one gesture changes goes together: a name chosen from the list is never there without its mention.
 - **A text that waited for the connection** comes back to its box, before what was being written. The app sends nothing by itself as it opens. The list says "Não enviada:" there, as for one that was given up.
 - **A text that was on its way** can have left. It comes back as "Não confirmada", in its place in the chat, and the app asks for its key (`request`, which only reads). It goes to the box only with the [proof](../../../docs/internals/overview.md#a-message-that-never-left) that it did not leave, and the box says why. Without a record it stays "Não confirmada", with its words to be copied, and is never sent again. It is kept for a day after it was sent.
 - **Only text.** Files, stickers and voice messages that wait are not kept.
