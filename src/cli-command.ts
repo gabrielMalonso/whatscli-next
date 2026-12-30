@@ -49,18 +49,21 @@ export function commandOf(
     const waitAckMs = Number(value);
     return waitAckMs === 0 ? {} : { waitAckMs };
   };
-  const quote = (): { quote?: MessageSelector } => {
-    if (!quoteOptions.some((field) => field in values)) return {};
-    const fromMe = required(values['quote-from-me'], 'quote-from-me');
-    if (!['true', 'false'].includes(fromMe))
+  const fromMe = (name: 'from-me' | 'quote-from-me'): boolean => {
+    const value = required(values[name], name);
+    if (!['true', 'false'].includes(value))
       throw new CommandError(
         'INVALID_ARGUMENT',
-        '--quote-from-me must be true or false',
+        `--${name} must be true or false`,
       );
+    return value === 'true';
+  };
+  const quote = (): { quote?: MessageSelector } => {
+    if (!quoteOptions.some((field) => field in values)) return {};
     return {
       quote: {
         id: required(values['quote-id'], 'quote-id'),
-        fromMe: fromMe === 'true',
+        fromMe: fromMe('quote-from-me'),
         ...(values['quote-participant'] === undefined
           ? {}
           : { participant: values['quote-participant'] }),
@@ -68,21 +71,13 @@ export function commandOf(
     };
   };
   /** The one exact message that a command acts on. */
-  const target = (): MessageSelector => {
-    const fromMe = required(values['from-me'], 'from-me');
-    if (!['true', 'false'].includes(fromMe))
-      throw new CommandError(
-        'INVALID_ARGUMENT',
-        '--from-me must be true or false',
-      );
-    return {
-      id: required(values.id, 'id'),
-      fromMe: fromMe === 'true',
-      ...(values.participant === undefined
-        ? {}
-        : { participant: required(values.participant, 'participant') }),
-    };
-  };
+  const target = (): MessageSelector => ({
+    id: required(values.id, 'id'),
+    fromMe: fromMe('from-me'),
+    ...(values.participant === undefined
+      ? {}
+      : { participant: required(values.participant, 'participant') }),
+  });
   switch (action) {
     case 'backup':
       only('out', 'with-media');
@@ -238,40 +233,30 @@ export function commandOf(
       const include = values.include && {
         include: ['receipt-people' as const],
       };
-      if (values.after !== undefined) {
-        only('jid', 'after', 'limit', 'include', 'max-text');
-        command = {
-          command: action,
-          jid: jid(),
-          limit: count('limit', 20),
-          offset: 0,
-          afterId:
-            values.after === 'none' ? null : required(values.after, 'after'),
-          ...include,
-        };
-        break;
-      }
-      if (values.has !== undefined || values.before !== undefined) {
-        only('jid', 'has', 'before', 'limit', 'include', 'max-text');
-        command = {
-          command: action,
-          jid: jid(),
-          limit: count('limit', 20),
-          offset: 0,
-          ...(values.has === undefined ? {} : { has: hasOf(values.has) }),
-          ...(values.before === undefined
-            ? {}
-            : { beforeId: required(values.before, 'before') }),
-          ...include,
-        };
-        break;
-      }
-      only('jid', 'limit', 'offset', 'include', 'max-text');
+      const page =
+        values.after !== undefined
+          ? ['after']
+          : values.has !== undefined || values.before !== undefined
+            ? ['has', 'before']
+            : ['offset'];
+      only('jid', ...page, 'limit', 'include', 'max-text');
       command = {
         command: action,
         jid: jid(),
         limit: count('limit', 20),
         offset: count('offset', 0),
+        ...(values.after === undefined
+          ? {}
+          : {
+              afterId:
+                values.after === 'none'
+                  ? null
+                  : required(values.after, 'after'),
+            }),
+        ...(values.has === undefined ? {} : { has: hasOf(values.has) }),
+        ...(values.before === undefined
+          ? {}
+          : { beforeId: required(values.before, 'before') }),
         ...include,
       };
       break;
@@ -433,14 +418,6 @@ export function commandOf(
       break;
     case 'download':
       only('jid', 'id', 'out', 'from-me', 'participant', 'sound');
-      if (
-        values['from-me'] !== undefined &&
-        !['true', 'false'].includes(values['from-me'])
-      )
-        throw new CommandError(
-          'INVALID_ARGUMENT',
-          '--from-me must be true or false',
-        );
       command = {
         command: action,
         jid: jid(),
@@ -450,7 +427,7 @@ export function commandOf(
           : { path: resolve(required(values.out, 'out')) }),
         ...(values['from-me'] === undefined
           ? {}
-          : { fromMe: values['from-me'] === 'true' }),
+          : { fromMe: fromMe('from-me') }),
         ...(values.participant === undefined
           ? {}
           : { participant: required(values.participant, 'participant') }),
