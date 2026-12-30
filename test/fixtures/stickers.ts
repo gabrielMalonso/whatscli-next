@@ -44,3 +44,6 @@ export const frame = (
 const loop = chunk('ANIM', Buffer.alloc(6));
 /** Two colors, one after the other. */
 export const animated = webp(canvas(2), loop, frame(RED), frame(GREEN));
+/** As many different stickers as a test needs. */
+export const sticker = (name: string) =>
+  webp(canvas(2), chunk('EXIF', Buffer.from(name)));

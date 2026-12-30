@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { TestContext } from 'node:test';
 import type { WAMessage } from 'baileys';
 import { parseCommand } from '../src/protocol.js';
 import type { Command } from '../src/protocol.js';
 import type { RequestRecord } from '../src/store.js';
 import { patchReply } from './fixtures/app-state.js';
 import { mediaKey } from './fixtures/media-files.js';
-import { animated, canvas, chunk, still, webp } from './fixtures/stickers.js';
+import { animated, still, sticker } from './fixtures/stickers.js';
 import {
   collection,
   favorite,
@@ -15,22 +14,12 @@ import {
   jid,
   NOW,
   stickerMessage,
-  stickerRuntime,
+  running,
+  whole,
 } from './fixtures/sticker-runtime.js';
 import { fakeDaemon, runCli, tempDir } from './helpers.js';
 
-const sticker = (name: string) =>
-  webp(canvas(2), chunk('EXIF', Buffer.from(name)));
-type Runtime = ReturnType<typeof stickerRuntime>;
-
-function running(
-  t: TestContext,
-  options: Parameters<typeof stickerRuntime>[0] = {},
-) {
-  const runtime = stickerRuntime(options);
-  t.after(runtime.close);
-  return runtime;
-}
+type Runtime = ReturnType<typeof running>;
 const byHash = (file: Buffer, value = true, key = 'k'): Command => ({
   command: 'favorite-sticker',
   key,
@@ -68,8 +57,6 @@ const attempts = async (runtime: Runtime) =>
     after: 0,
     kind: 'operation-attempt',
   })) as { data: Record<string, unknown> }[];
-const whole = ({ known, coming }: { known: boolean; coming: number }) =>
-  known && !coming;
 
 test('a sticker is a favorite here once WhatsApp accepts it, by its hash or by a message, and is taken out the same way', async (t) => {
   const server = collection();

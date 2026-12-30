@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   encodeSyncdPatch,
@@ -17,8 +18,8 @@ import type {
   WASocket,
 } from 'baileys';
 import { applyAppStatePage } from 'baileys/lib/Utils/app-state.js';
+import type { MediaStream } from '../../src/media.js';
 import type { recentStickers } from '../../src/sent-stickers.js';
-import type { AppStateNotice } from '../../src/app-state.js';
 import type { Command } from '../../src/protocol.js';
 import { createRuntime } from '../../src/runtime.js';
 import type { FavoriteStickers } from '../../src/favorite-stickers.js';
@@ -157,7 +158,7 @@ type Favorites = ReturnType<FavoriteStickers['list']>;
 type Recent = ReturnType<typeof recentStickers>;
 
 /** A runtime with a fictional socket, files, clock and disk. */
-export function stickerRuntime(
+function stickerRuntime(
   options: {
     directory?: string;
     messages?: WAMessage[];
@@ -297,7 +298,6 @@ export function stickerRuntime(
   };
   const later = new Set<{ at: number; callback: () => void }>();
   const events = new EventEmitter();
-  let notice: ((notice: AppStateNotice) => void) | undefined;
   const live = createRuntime(
     {
       dataDir: directory,
@@ -318,7 +318,6 @@ export function stickerRuntime(
       },
     },
     (config) => {
-      notice = config.onAppState;
       appState.connect(config);
       return {
         ev: events,
@@ -443,7 +442,6 @@ export function stickerRuntime(
     /** An answer of WhatsApp to an own change. */
     answer: appState.reply,
     events,
-    live,
     execute: (command: Command) => live.execute(command),
     favorites,
     recent: async (limit?: number) => (await list('recent', limit)) as Recent,
@@ -459,7 +457,7 @@ export function stickerRuntime(
     },
     /** Another device changed something, and the SDK tells of it as it does. */
     notify: (version: number, ...changes: WAPatchCreate[]) =>
-      notice!({
+      appState.notify({
         kind: 'sync',
         collection: changes[0]!.type,
         version,
@@ -494,6 +492,31 @@ export function stickerRuntime(
     },
   };
 }
+
+/** The runtime of one test, which closes it. */
+export function running(
+  t: TestContext,
+  options: Parameters<typeof stickerRuntime>[0] = {},
+) {
+  const runtime = stickerRuntime(options);
+  t.after(runtime.close);
+  return runtime;
+}
+
+export const hello: WAMessage = {
+  key: { remoteJid: jid, id: 'hello', fromMe: false },
+  messageTimestamp: NOW / 1000,
+  message: { conversation: 'Hello' },
+};
+/** The bytes of a download. */
+export const read = async (stream: unknown) => {
+  const chunks: Buffer[] = [];
+  for await (const part of (stream as MediaStream).chunks()) chunks.push(part);
+  return Buffer.concat(chunks);
+};
+/** The favorites were read, and none is on its way. */
+export const whole = ({ known, coming }: { known: boolean; coming: number }) =>
+  known && !coming;
 
 /** The second file of a sticker, as a message and a favorite have it; `path` begins with `audio-`. */
 export const soundOf = (

@@ -7,6 +7,7 @@ import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import {
   generateWAMessage,
@@ -78,6 +79,15 @@ export function stored<T>(directory: string, use: (store: Store) => T): T {
     store.close();
   }
 }
+
+/** Waits until `done` answers yes, and fails when it takes too long. */
+export const eventually = async (done: () => unknown) => {
+  for (let turn = 0; turn < 500; turn++) {
+    if (await done()) return;
+    await delay(5);
+  }
+  assert.fail('Not in time');
+};
 
 /** A promise that waits until the test releases it. */
 export function gate<T = void>() {

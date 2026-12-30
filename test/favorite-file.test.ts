@@ -1,30 +1,29 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { MediaStream } from '../src/media.js';
 import type { Command } from '../src/protocol.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { encrypted } from './fixtures/media-files.js';
 import { opus } from './fixtures/sounds.js';
-import { canvas, chunk, webp } from './fixtures/stickers.js';
+import { sticker } from './fixtures/stickers.js';
 import {
   collection,
   favorite,
   hashOf,
   jid,
-  NOW,
   reuploaded,
   soundOf,
   stickerMessage,
-  stickerRuntime,
+  running,
+  read,
+  whole,
+  hello,
 } from './fixtures/sticker-runtime.js';
+import { eventually } from './helpers.js';
 
 const HOUR = 60 * 60_000;
-const sticker = (name: string) =>
-  webp(canvas(2), chunk('EXIF', Buffer.from(name)));
 /** The hash that a record has of its file as WhatsApp holds it. */
 const closed = async (file: Buffer) => ({
   fileEncSha256: createHash('sha256')
@@ -35,25 +34,11 @@ const closed = async (file: Buffer) => ({
 const [first, now] = [sticker('first'), sticker('written again')];
 const name = hashOf(first);
 
-function running(
-  t: TestContext,
-  options: Parameters<typeof stickerRuntime>[0] = {},
-) {
-  const runtime = stickerRuntime(options);
-  t.after(runtime.close);
-  return runtime;
-}
-type Runtime = ReturnType<typeof stickerRuntime>;
-const drawn = async (runtime: Runtime, one: string) => {
-  const stream = (await runtime.execute({
-    command: 'download',
-    sticker: one,
-    stream: true,
-  })) as MediaStream;
-  const chunks: Buffer[] = [];
-  for await (const part of stream.chunks()) chunks.push(part);
-  return Buffer.concat(chunks);
-};
+type Runtime = ReturnType<typeof running>;
+const drawn = async (runtime: Runtime, one: string) =>
+  read(
+    await runtime.execute({ command: 'download', sticker: one, stream: true }),
+  );
 /** What a client that draws the chat is told of the only sticker there. */
 const mark = async (runtime: Runtime) =>
   (
@@ -72,8 +57,6 @@ const change = async (
     ...{ command: 'favorite-sticker', key, value },
     ...what,
   } as Command)) as RequestRecord;
-const whole = ({ known, coming }: { known: boolean; coming: number }) =>
-  known && !coming;
 
 test('a favorite whose file has another hash than its name is the one that its record points to', async (t) => {
   const server = collection();
@@ -86,13 +69,7 @@ test('a favorite whose file has another hash than its name is the one that its r
   const runtime = running(t, {
     server,
     files: { now, shown: now, 'audio-song': opus('song', 3) },
-    messages: [
-      {
-        key: { remoteJid: jid, id: 'hello', fromMe: false },
-        messageTimestamp: NOW / 1000,
-        message: { conversation: 'Hello' },
-      },
-    ],
+    messages: [hello],
   });
   const { items } = await runtime.until(({ items }) =>
     Boolean(items?.[0]?.sound && items[0].sound.kept),
@@ -129,12 +106,7 @@ test('a favorite whose file has another hash than its name is the one that its r
     sha256: name,
     sound: { seconds: 3 },
   });
-  for (let turn = 0; ; turn++) {
-    const [one] = (await runtime.favorites()).items!;
-    if (one!.label === 'Sun') break;
-    assert.ok(turn < 500);
-    await delay(5);
-  }
+  await runtime.until(({ items }) => items![0]!.label === 'Sun');
 
   // Whichever way it is told, WhatsApp's own record changes, and no other appears.
   const message = { jid, target: { id: 'shown', fromMe: true } };
@@ -184,15 +156,13 @@ test('the recent ones name a favorite as the favorites do, once, with its file',
     ],
   });
   const { items } = await runtime.until(({ items }) => items?.length === 1);
-  for (let turn = 0; ; turn++) {
+  await eventually(async () => {
     const { files } = (await runtime.execute({
       command: 'media',
       action: 'status',
     })) as { files: number };
-    if (files === 3) break;
-    assert.ok(turn < 500);
-    await delay(5);
-  }
+    return files === 3;
+  });
   const recent = await runtime.recent();
   assert.deepEqual(
     recent.items.map(({ sha256 }) => sha256),

@@ -2,15 +2,13 @@ import assert from 'node:assert/strict';
 import { rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chatModificationToAppPatch, proto } from 'baileys';
-import type { WAMessage } from 'baileys';
 import type { MediaStream } from '../src/media.js';
 import { parseCommand } from '../src/protocol.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
-import { animated, canvas, chunk, still, webp } from './fixtures/stickers.js';
+import { animated, still, sticker } from './fixtures/stickers.js';
 import {
   collection,
   favorite,
@@ -19,34 +17,14 @@ import {
   NOW,
   reuploaded,
   stickerMessage,
-  stickerRuntime,
+  running,
+  hello,
+  read,
 } from './fixtures/sticker-runtime.js';
-import { fakeDaemon, gate, runCli, tempDir } from './helpers.js';
+import { eventually, fakeDaemon, gate, runCli, tempDir } from './helpers.js';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-/** As many different stickers as a test needs. */
-const sticker = (name: string) =>
-  webp(canvas(2), chunk('EXIF', Buffer.from(name)));
-
-function running(
-  t: TestContext,
-  options: Parameters<typeof stickerRuntime>[0] = {},
-) {
-  const runtime = stickerRuntime(options);
-  t.after(runtime.close);
-  return runtime;
-}
-const hello: WAMessage = {
-  key: { remoteJid: jid, id: 'hello', fromMe: false },
-  messageTimestamp: NOW / 1000,
-  message: { conversation: 'Hello' },
-};
-const read = async (stream: unknown) => {
-  const chunks: Buffer[] = [];
-  for await (const part of (stream as MediaStream).chunks()) chunks.push(part);
-  return Buffer.concat(chunks);
-};
 /** The same MAC, over a content that does not open any more. */
 const damaged = (snapshot: proto.SyncdSnapshot) => {
   const { value } = snapshot.records[0]!;
@@ -465,13 +443,8 @@ test('media delete-all takes the favorites too, also those on their way, and the
   });
   const deleteAll = (confirmFiles: number) =>
     runtime.execute({ command: 'media', action: 'delete-all', confirmFiles });
-  const asked = async (count: number) => {
-    for (let turn = 0; turn < 500 && runtime.asked.length < count; turn++)
-      await delay(5);
-    assert.equal(runtime.asked.length, count);
-  };
   await runtime.until(({ items }) => items?.length === 1);
-  await asked(2);
+  await eventually(() => runtime.asked.length === 2);
   await deleteAll(1);
   arrival.release(moving!);
   await delay(20);
@@ -482,13 +455,13 @@ test('media delete-all takes the favorites too, also those on their way, and the
   });
   // One whose download fails after the deletion is not tried again either.
   runtime.notify(4, favorite(failing!, 'failing'));
-  await asked(3);
+  await eventually(() => runtime.asked.length === 3);
   await deleteAll(0);
   failure.release(500);
   await delay(20);
   // Nor one that WhatsApp refuses after the deletion.
   runtime.notify(5, favorite(gone!, 'gone'));
-  await asked(4);
+  await eventually(() => runtime.asked.length === 4);
   await deleteAll(0);
   refusal.release(404);
   await delay(20);
@@ -698,13 +671,8 @@ test('a phone that does not answer is left alone, and its answer still counts la
     files: { renewed: first!, late: last! },
   });
   runtime.state.phone = undefined;
-  const asked = async (count: number) => {
-    for (let turn = 0; turn < 500 && runtime.phoned.length < count; turn++)
-      await delay(5);
-    assert.equal(runtime.phoned.length, count);
-  };
   await runtime.favorites();
-  await asked(1);
+  await eventually(() => runtime.phoned.length === 1);
   assert.partialDeepStrictEqual(await runtime.favorites(), {
     items: [],
     coming: 6,
@@ -718,7 +686,7 @@ test('a phone that does not answer is left alone, and its answer still counts la
   });
   runtime.advance(59 * MINUTE);
   await delay(20);
-  await asked(1);
+  assert.equal(runtime.phoned.length, 1);
   // Nobody else speaks for the phone.
   runtime.answerPhone('ASKED-1', [reuploaded(first!, 'renewed')], false);
   await delay(20);
