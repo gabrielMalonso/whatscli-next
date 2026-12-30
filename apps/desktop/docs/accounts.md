@@ -45,7 +45,7 @@ An account is dragged along its row over the list, also one that is off (owner, 
 A runtime that is on is always the one used. When there is none, the app takes the first of these:
 
 1. **The folder of whatscli-next that the person chose**, which must be built. It is kept in `runtimes.json`, as `cli`, and runs with the Node.js of the computer. When it is gone the account says so, with a button to show another.
-2. **What came inside the app**: the runtime and its Node.js, always both, in `Contents/Resources/runtime` of the `.app`. When one of its files is missing, or other users can change it, the account does not turn on: the app takes no other in its place.
+2. **What came inside the app**: the runtime and its Node.js, always both, in `Contents/Resources/runtime` of the `.app`. When one of its programs is missing, or other users can change it, the account does not turn on: the app takes no other in its place.
 3. **What is installed on the computer**, only in an app that brings none, as the plain executable of `pnpm app` and `pnpm app:build`. The app looks for `whatscli` in `PATH` and in the usual places of programs, and for a Node.js 24.18 or later 24 there, in Homebrew, nvm, fnm, mise and Volta. When it does not find the CLI, the account says so, with a button to show its folder.
 
 It runs `node CLI --data-dir DIRECTORY start`, where `CLI` is `cli.js` inside the app or `dist/src/cli.js` of a folder, and nothing else of it.

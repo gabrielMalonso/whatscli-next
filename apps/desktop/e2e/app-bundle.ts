@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -74,12 +75,13 @@ async function place(context: TestContext) {
     processes.end();
     // Nothing of a test that failed stays on.
     await cli(own, 'stop').catch(() => null);
-    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+    const log = join(data, 'daemon.log');
     // Its types do not have it yet.
     if (!(context as { passed?: boolean }).passed)
       context.diagnostic(
-        `${processes.log}\n${readFileSync(join(data, 'daemon.log'), 'utf8')}`,
+        `${processes.log}\n${existsSync(log) ? readFileSync(log, 'utf8') : 'The runtime never started'}`,
       );
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   });
 
   const built = join(repository, 'dist/src');
