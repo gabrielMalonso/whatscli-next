@@ -6,10 +6,15 @@ const bars =
   '.list > header, .conversation > header, .panel > header, .agents > header, .viewer > header';
 /** What the mouse does something else with, in those bars. */
 const taken = 'button, input, .conversation > header :is(h2, .detail)';
-const isBar = ({ target }: MouseEvent): boolean =>
+/** Over the settings the strip is of their window, which begins below it. */
+const isOver = (target: Element, y: number): boolean =>
+  target.matches('.large') && y < parseFloat(getComputedStyle(target).top);
+export const isBar = ({ target, clientY }: MouseEvent): boolean =>
   document.documentElement.classList.contains('window-buttons') &&
   target instanceof Element &&
-  (target.matches(bare) || (!!target.closest(bars) && !target.closest(taken)));
+  (target.matches(bare) ||
+    isOver(target, clientY) ||
+    (!!target.closest(bars) && !target.closest(taken)));
 /** How far the mouse goes, in px, before a click is a drag. */
 const slack = 3;
 /** How long a click waits for a second one, in ms. */

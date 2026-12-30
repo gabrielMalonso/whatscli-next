@@ -14,6 +14,7 @@ import type { Lists } from '../list/lists.ts';
 import type { Way } from '../list/way.ts';
 import { leave } from '../motion.ts';
 import type { Mutes } from '../muting/mutes.ts';
+import { isBar } from '../titlebar.ts';
 import { usePreferences } from './context.ts';
 import type { Use } from './controls.tsx';
 import { Accounts } from '../managing/Accounts.tsx';
@@ -99,7 +100,10 @@ export function Settings({
       // Around it, where only what is behind the window is.
       onMouseDown={(event) => {
         if (event.target !== event.currentTarget) return;
+        if (isBar(event.nativeEvent)) return;
         event.preventDefault();
+        // What is being written is kept as the person leaves it.
+        (document.activeElement as HTMLElement | null)?.blur();
         onClose();
       }}
     >

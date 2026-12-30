@@ -248,6 +248,9 @@ scenario(
     await page.click('button', 'Configurações');
     await page.find('dialog', 'Configurações');
     await clear('the settings');
+    // The strip still takes the window there, and a press on it does not close them.
+    assert.deepEqual(await heldFast(page), []);
+    await page.find('dialog', 'Configurações');
     await page.press('Escape');
     await page.gone('dialog', 'Configurações');
 

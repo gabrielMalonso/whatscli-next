@@ -40,10 +40,22 @@ scenario(
     await page.find('option', /^Dona Marmota/);
     assert.equal('active' in world.listed[1]!, false);
 
+    // A click around the window keeps the name that is being written.
+    await page.click('button', 'Configurações');
+    await page.click('button', new RegExp(`^${second.name}`), await settings());
+    await page.click('textbox', 'Nome');
+    await page.press('Control', 'a');
+    await page.type('Oficina');
+    await page.clickAt(5, 200);
+    await page.gone('dialog', 'Configurações');
+    await until('the name to be kept', () =>
+      Promise.resolve(world.listed[1]!.name === 'Oficina'),
+    );
+
     await page.resize(480, 640);
     await page.click('button', 'Configurações');
     await page.click('button', 'Contas');
-    await page.click('button', new RegExp(`^${second.name}`), await settings());
+    await page.click('button', /^Oficina/, await settings());
     await page.see('Ligada por fora do app');
     await fits(page);
     await page.click('textbox', 'Nome');
