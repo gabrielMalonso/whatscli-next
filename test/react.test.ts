@@ -20,7 +20,6 @@ import {
   text,
 } from './fixtures/send-runtime.js';
 
-process.umask(0o077);
 const { ERROR, SERVER_ACK, DELIVERY_ACK, READ } = proto.WebMessageInfo.Status;
 
 const react = (

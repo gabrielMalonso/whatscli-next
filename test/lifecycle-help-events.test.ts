@@ -9,7 +9,6 @@ import { parseRequest } from '../src/protocol.js';
 import { Store } from '../src/store.js';
 import { fakeDaemon, runCli, spawnDaemon } from './helpers.js';
 
-process.umask(0o077);
 const temporary = (): string => mkdtempSync(join(tmpdir(), 'whatscli-life-'));
 
 const invoke = (directory: string, ...args: string[]) =>

@@ -14,7 +14,6 @@ import type { LinkedPeer, RequestRecord } from '../src/store.js';
 import type { PendingChatState } from '../src/store-types.js';
 import { runCli } from './helpers.js';
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'linked-peer-'));
 
 // Fictional identities only.

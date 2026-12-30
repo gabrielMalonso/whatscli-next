@@ -10,7 +10,6 @@ import { CommandError, errorResponse } from '../src/errors.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'reliability-'));
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';

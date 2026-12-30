@@ -10,7 +10,6 @@ import { decode, encode } from '../src/store-codec.js';
 import { Store } from '../src/store.js';
 import { tempDir } from './helpers.js';
 
-process.umask(0o077);
 const reviver = (text: string): unknown =>
   JSON.parse(text, BufferJSON.reviver) as unknown;
 

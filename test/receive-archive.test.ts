@@ -10,7 +10,6 @@ import { pino } from 'pino';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 
-process.umask(0o077);
 const jid = '12025550101@s.whatsapp.net';
 const lid = '900000000000101@lid';
 const logger = pino({ level: 'silent' });

@@ -20,8 +20,6 @@ import {
   T0,
 } from './sdk-shapes/harness.js';
 
-process.umask(0o077);
-
 type Members = NonNullable<UserFacingSocketConfig['cachedGroupMetadata']>;
 
 /** The pinned SDK, offline, with a server that counts who asks for the group. */

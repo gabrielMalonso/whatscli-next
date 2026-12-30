@@ -21,7 +21,6 @@ import { chatOutput, messageOutput } from '../src/output.js';
 import { savePairingQr } from '../src/pairing.js';
 import { decode, encode, Store } from '../src/store.js';
 
-process.umask(0o077);
 const temporary = (): string => mkdtempSync(join(tmpdir(), 'test-'));
 const alice = '12025550101@s.whatsapp.net';
 const bob = '12025550102@s.whatsapp.net';

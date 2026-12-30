@@ -4,7 +4,6 @@ import type { BaileysEventMap } from 'baileys';
 import { fakeDaemon, runCli, tempDir } from './helpers.js';
 import { bob, fixture, group, lid, pn, text } from './fixtures/send-runtime.js';
 
-process.umask(0o077);
 const base = 1700000000;
 type Receipt = BaileysEventMap['message-receipt.update'][number]['receipt'];
 

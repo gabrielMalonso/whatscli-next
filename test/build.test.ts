@@ -19,7 +19,6 @@ import { stampBuild } from '../scripts/stamp-build.js';
 import { tempDir } from './helpers.js';
 
 const runFile = promisify(execFile);
-process.umask(0o077);
 mkdirSync('.tmp', { recursive: true });
 const fixture = () => mkdtempSync(resolve('.tmp/build-'));
 

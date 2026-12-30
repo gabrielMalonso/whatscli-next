@@ -16,7 +16,6 @@ import {
   text,
 } from './fixtures/send-runtime.js';
 
-process.umask(0o077);
 const now = Math.floor(Date.now() / 1000);
 const mine = { id: 'recent', fromMe: true };
 

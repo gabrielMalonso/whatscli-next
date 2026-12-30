@@ -6,7 +6,6 @@ import type { WAMessage, WAMessageKey } from 'baileys';
 import { Store } from '../src/store.js';
 import { revocation, tempDir } from './helpers.js';
 
-process.umask(0o077);
 // Fictional identities only.
 const group = '120363000000000077@g.us';
 const lid = '900000000000201@lid';

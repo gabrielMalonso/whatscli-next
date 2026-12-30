@@ -8,8 +8,6 @@ import { test } from 'node:test';
 import { Store } from '../src/store.js';
 import { runCli, spawnDaemon } from './helpers.js';
 
-process.umask(0o077);
-
 test(
   'CLI stop waits for delayed SDK cleanup and writer release before reporting stopped',
   { timeout: 10000 },

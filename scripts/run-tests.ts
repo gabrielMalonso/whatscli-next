@@ -72,6 +72,8 @@ const parent = disk ?? (process.platform === 'darwin' ? '/tmp' : tmpdir());
 const directory = mkdtempSync(
   join(realpathSync(parent), disk ? memoryPrefix : 'wt-'),
 );
+// The tests inherit it: the CLI refuses files that others can read.
+process.umask(0o077);
 const child = spawn(process.execPath, ['--test', ...args], {
   stdio: 'inherit',
   env: { ...process.env, TMPDIR: directory },

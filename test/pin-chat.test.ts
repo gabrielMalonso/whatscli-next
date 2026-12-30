@@ -16,7 +16,6 @@ import {
   text,
 } from './fixtures/send-runtime.js';
 
-process.umask(0o077);
 const second = 1700000000;
 const others = ['3', '4', '5'].map((digit) => `90000000000020${digit}@lid`);
 const [ana, bia, caio] = others as [string, string, string];

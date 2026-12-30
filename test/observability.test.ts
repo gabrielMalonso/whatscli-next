@@ -20,8 +20,6 @@ import {
 import { observeProcess } from '../src/observability-runtime.js';
 import { runCli, tempDir } from './helpers.js';
 
-process.umask(0o077);
-
 async function cli(directory: string, ...args: string[]) {
   return (await runCli(directory, args)).result;
 }

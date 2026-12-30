@@ -16,7 +16,6 @@ import { connected } from './fixtures/connected.js';
 
 // One proven person is one conversation (docs/decisions.md, identity).
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'joined-'));
 
 // Fictional identities only.

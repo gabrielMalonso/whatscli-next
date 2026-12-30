@@ -16,7 +16,6 @@ import type { RequestRecord } from '../src/store.js';
 import { publicResponse, uncertain } from './fixtures/responses.js';
 import { fakeDaemon, runCli } from './helpers.js';
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'wait-ack-'));
 const group = '120363000000000001@g.us';
 const me = '12025550199@s.whatsapp.net';

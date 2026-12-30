@@ -16,7 +16,6 @@ import type { RequestRecord } from '../src/store.js';
 import { appStateServer } from './sdk-shapes/fixtures.js';
 import { jids, offlineSdk, T0 } from './sdk-shapes/harness.js';
 
-process.umask(0o077);
 const chats = Array.from(
   { length: 60 },
   (_, n) => `2000000000002${n + 10}@lid`,

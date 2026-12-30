@@ -25,7 +25,6 @@ import {
 import { animated, canvas, chunk, still, webp } from './fixtures/stickers.js';
 import { fakeDaemon, runCli, tempDir } from './helpers.js';
 
-process.umask(0o077);
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const sticker = (name: string) =>

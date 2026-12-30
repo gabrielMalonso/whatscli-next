@@ -14,7 +14,6 @@ import { Store } from '../src/store.js';
 import { connected } from './fixtures/connected.js';
 import { fakeDaemon, runCli } from './helpers.js';
 
-process.umask(0o077);
 const jid = '12025550101@s.whatsapp.net';
 
 const incoming = (id: string, at: number, text = 'Fictional reply') =>

@@ -23,7 +23,6 @@ import {
 } from './fixtures/sticker-runtime.js';
 import { fakeDaemon, runCli, tempDir } from './helpers.js';
 
-process.umask(0o077);
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 /** As many different stickers as a test needs. */

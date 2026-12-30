@@ -35,7 +35,6 @@ import type { RequestRecord } from '../src/store.js';
 import { appStateSeam, patchIntent, patchReply } from './fixtures/app-state.js';
 import { formatResponse } from '../src/response.js';
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'send-route-'));
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';

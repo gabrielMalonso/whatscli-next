@@ -17,7 +17,6 @@ import { connected } from './fixtures/connected.js';
 // message reads the conversation; a manual unread marker leaves only through
 // app-state or a newer incoming message. See docs/internals/web-parity.md.
 
-process.umask(0o077);
 const jid = '12025550101@s.whatsapp.net';
 const peerLid = '900000000000101@lid';
 const control = '12025550102@s.whatsapp.net';

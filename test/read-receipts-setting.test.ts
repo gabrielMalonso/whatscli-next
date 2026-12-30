@@ -10,7 +10,6 @@ import type { WASocket } from 'baileys';
 import { pino } from 'pino';
 import { createRuntime } from '../src/runtime.js';
 
-process.umask(0o077);
 type Answer = Record<string, string> | Error;
 
 test('status says whether the account shows read receipts, and null when it was not observed', async () => {

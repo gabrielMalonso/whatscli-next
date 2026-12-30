@@ -12,8 +12,6 @@ import type { Operation } from '../src/store.js';
 
 // A message this CLI sent moves its chat, as in WhatsApp (docs/decisions.md).
 
-process.umask(0o077);
-
 // Fictional identities only.
 const jid = '12025550101@s.whatsapp.net';
 const other = '12025550102@s.whatsapp.net';

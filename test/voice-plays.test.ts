@@ -9,7 +9,6 @@ import { tempDir } from './helpers.js';
 import { bob, fixture, group, lid, me, pn } from './fixtures/send-runtime.js';
 import { jids, offlineSdk, stanza, T0 } from './sdk-shapes/harness.js';
 
-process.umask(0o077);
 const { READ, PLAYED } = proto.WebMessageInfo.Status;
 const base = 1700000000;
 const myLid = '900000000000299@lid';

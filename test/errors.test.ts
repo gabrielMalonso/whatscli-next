@@ -15,7 +15,6 @@ import { Store } from '../src/store.js';
 import type { Operation } from '../src/store.js';
 import { fakeDaemon, runCli, runProbe, spawnDaemon } from './helpers.js';
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-errors-'));
 const jid = '123450001@lid';
 

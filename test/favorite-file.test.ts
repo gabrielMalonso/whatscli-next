@@ -22,7 +22,6 @@ import {
   stickerRuntime,
 } from './fixtures/sticker-runtime.js';
 
-process.umask(0o077);
 const HOUR = 60 * 60_000;
 const sticker = (name: string) =>
   webp(canvas(2), chunk('EXIF', Buffer.from(name)));

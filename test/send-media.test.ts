@@ -23,7 +23,6 @@ import {
   waveform,
 } from './fixtures/media-daemon.js';
 
-process.umask(0o077);
 const ready = { id: 'media', ok: true, ready: true };
 const refusal = (reason: string) => ({
   ok: false,

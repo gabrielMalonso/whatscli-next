@@ -20,7 +20,6 @@ import { parseCommand } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 
-process.umask(0o077);
 // Fictional identities only.
 const me = '12025550199@s.whatsapp.net';
 const myLid = '900000000000299@lid';

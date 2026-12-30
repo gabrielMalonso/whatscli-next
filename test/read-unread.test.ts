@@ -16,7 +16,6 @@ import { Store } from '../src/store.js';
 import { patchIntent } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
 
-process.umask(0o077);
 const pn = '12025550101@s.whatsapp.net';
 const me = { id: '12025550199@s.whatsapp.net', name: 'Fictional owner' };
 const logger = pino({ level: 'silent' });

@@ -25,7 +25,6 @@ export function cliRuntime(
     ) => Promise<void>;
   } = {},
 ) {
-  process.umask(0o077);
   const directory = mkdtempSync(join(tmpdir(), 'sdk-shapes-'));
   const seed = new Store(directory);
   seed.set('auth', 'creds', {

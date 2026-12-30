@@ -11,7 +11,6 @@ import { connected } from './fixtures/connected.js';
 
 // How many unread messages a chat has: docs/internals/read-unread.md.
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'unread-messages-'));
 
 // Fictional identities only.

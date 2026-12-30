@@ -11,7 +11,6 @@ import { Store } from '../src/store.js';
 import { patchReply } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
 
-process.umask(0o077);
 const jid = '12025550101@s.whatsapp.net';
 type Reply =
   | 'matched'

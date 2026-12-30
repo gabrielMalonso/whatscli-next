@@ -13,7 +13,6 @@ import { Store } from '../src/store.js';
 import { patchReply } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
 
-process.umask(0o077);
 const me = '12025550100@s.whatsapp.net';
 const jid = '12025550101@s.whatsapp.net';
 const CIPHERTEXT = proto.WebMessageInfo.StubType.CIPHERTEXT;

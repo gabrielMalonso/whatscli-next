@@ -8,7 +8,6 @@ import { Store } from '../src/store.js';
 import { appStateSeam } from './fixtures/app-state.js';
 import { tempDir } from './helpers.js';
 
-process.umask(0o077);
 // Fictional identities only.
 const group = '120363000000000077@g.us';
 const person = '900000000000201@lid';

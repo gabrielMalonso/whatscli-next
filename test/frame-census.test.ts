@@ -10,7 +10,6 @@ import { frameCensus, shapeFromXml } from '../src/frame-census.js';
 import type { FrameRecord } from '../src/frame-census.js';
 import { createRuntime } from '../src/runtime.js';
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-census-'));
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';

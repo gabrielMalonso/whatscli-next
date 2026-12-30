@@ -13,7 +13,6 @@ import { createRuntime } from '../src/runtime.js';
 import { encode, Store } from '../src/store.js';
 import type { Operation } from '../src/store.js';
 
-process.umask(0o077);
 const temporary = (): string => mkdtempSync(join(tmpdir(), 'pending-'));
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';
