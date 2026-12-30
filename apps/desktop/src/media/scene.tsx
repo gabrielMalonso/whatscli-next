@@ -16,6 +16,7 @@ import { OpenFiles, canRetry, isExpired, reasonOf } from './files.ts';
 import type { Failed, File, Files, Show } from './files.ts';
 import { Heard } from './heard.ts';
 import { Player } from './player.ts';
+import { Sights } from './sights.ts';
 
 export const openFiles = new OpenFiles({
   bring: async (account, ticket, request, onArrived) =>
@@ -26,6 +27,7 @@ export const openFiles = new OpenFiles({
 });
 export const heard = new Heard();
 export const player = new Player(new Audio(), heard.add);
+export const sights = new Sights();
 
 export type Scene = {
   account: string;

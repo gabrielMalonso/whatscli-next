@@ -15,13 +15,16 @@ function placeNow(): Place {
   if (list && header && !sees(list) && sees(header)) {
     // With what the conversation says below it: that it is late, and the pinned message.
     const tops = chats!.querySelectorAll(
-      '.conversation > :is(header, .strip, .pinned)',
+      '.conversation > :is(header, .strip, .pinned), .now-playing',
     );
     const { bottom } = [...tops].at(-1)!.getBoundingClientRect();
     return { edge: 'top', clear: bottom };
   }
   const away = list?.querySelector<HTMLElement>('.away');
-  return { edge: 'bottom', clear: away?.offsetHeight ?? 0 };
+  // The audio that plays elsewhere is below them, also where there is no list.
+  const now = document.querySelector<HTMLElement>('.now-playing');
+  const clear = (away?.offsetHeight ?? 0) + (now?.offsetHeight ?? 0);
+  return { edge: 'bottom', clear };
 }
 
 /** The same, but beyond an open menu that would be under them: the person is about to use it. */

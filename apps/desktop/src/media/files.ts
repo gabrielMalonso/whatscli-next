@@ -161,9 +161,16 @@ export class Files extends Listeners {
     this.tell();
   }
 
+  /** Another chat is open. What is still in use, as an audio that plays, stays until it is not. */
   close(): void {
     this.closed = true;
-    for (const [key, entry] of this.entries) this.drop(key, entry);
+    for (const [key, entry] of this.entries)
+      if (!entry.users) this.drop(key, entry);
+  }
+
+  /** Nothing is here, nor on its way. */
+  get empty(): boolean {
+    return this.entries.size === 0;
   }
 
   private drop(key: string, entry: Entry): void {
@@ -180,7 +187,7 @@ export class Files extends Listeners {
 
   private settle(key: string, entry: Entry): void {
     if (entry.users || this.entries.get(key) !== entry) return;
-    if (!this.connected || entry.file.state === 'waiting')
+    if (this.closed || !this.connected || entry.file.state === 'waiting')
       this.drop(key, entry);
     this.trim();
     this.pump();
@@ -198,7 +205,7 @@ export class Files extends Listeners {
   }
 
   private pump(): void {
-    if (!this.connected || this.closed) return;
+    if (!this.connected) return;
     const entries = [...this.entries.values()];
     const coming = entries.filter(({ ticket }) => ticket !== null);
     let free = atOnce - coming.length;
@@ -252,6 +259,8 @@ export class Files extends Listeners {
 /** One per account: another chat lets go of the files of the last one. */
 export class OpenFiles {
   private readonly open = new Map<string, { chat: object; files: Files }>();
+  /** Of chats that were left, while something of them is in use. */
+  private leaving: Files[] = [];
   private readonly connected = new Set<string>();
   private readonly source: Source;
   private readonly limit: number | undefined;
@@ -270,6 +279,8 @@ export class OpenFiles {
       if (connected) this.connected.add(account);
       else this.connected.delete(account);
       this.open.get(account)?.files.setConnected(connected);
+      for (const files of this.leaving)
+        if (files.account === account) files.setConnected(connected);
     }
   };
 
@@ -282,7 +293,11 @@ export class OpenFiles {
   of(account: string, chat: object): Files {
     const known = this.open.get(account);
     if (known?.chat === chat) return known.files;
-    known?.files.close();
+    this.leaving = this.leaving.filter((files) => !files.empty);
+    if (known) {
+      known.files.close();
+      this.leaving.push(known.files);
+    }
     const files = new Files(
       this.source,
       account,

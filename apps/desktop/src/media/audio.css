@@ -1,5 +1,16 @@
 /* An audio, its drawing, and its words. */
-.conversation {
+:is(.conversation, .now-playing) {
+  .loading {
+    position: relative;
+    width: calc(var(--icon) * 2);
+    height: calc(var(--icon) * 2);
+    border: calc(2 * var(--separator)) solid var(--message-soft);
+    border-top-color: transparent;
+    border-radius: var(--radius-turning);
+    corner-shape: var(--corner-turning);
+    animation: media-loading 1s linear infinite;
+  }
+
   /* One line. The bubble has the width of it, whatever else is in the message, and `.meta` is at
      its end when both fit: see .audio-in, below. */
   .audio {

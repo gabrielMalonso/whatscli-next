@@ -222,7 +222,7 @@ scenario(
 );
 
 scenario(
-  'a file that comes after the person left the chat plays nothing',
+  'of the files that come after the person left the chat, only an audio plays',
   async (world) => {
     const page = await world.open();
     const [account] = world.accounts;
@@ -246,17 +246,24 @@ scenario(
       answer();
       await until('the answers', () => account.pending.length === 0);
       await page.drawn();
-      const players = await page.run(() =>
-        [...(window as unknown as { all: Set<HTMLMediaElement> }).all].map(
-          (player) => player.paused && !player.hasAttribute('src'),
-        ),
-      );
-      assert.ok(players.every(Boolean), 'something plays');
     };
+    const playing = () =>
+      page.run(
+        () =>
+          [...(window as unknown as { all: Set<HTMLMediaElement> }).all].filter(
+            (player) => !player.paused || player.hasAttribute('src'),
+          ).length,
+      );
     await openChat(page, chat);
     await leave(/^Tocar o vídeo/, await messageWith(page, '0:12 · 200 kB'));
+    assert.equal(await playing(), 0);
     await openChat(page, chat);
     await leave('Tocar', await songIn(page));
+    const line = await page.find('group', 'Tocando');
+    assert.equal(await playing(), 1);
+    await page.click('button', 'Fechar', line);
+    await page.gone('group', 'Tocando');
+    assert.equal(await playing(), 0);
   },
 );
 

@@ -4,7 +4,7 @@
   grid-template-columns: minmax(0, 1fr);
   /* The header and what can stand under it, then the messages and the text box. */
   grid-template-rows:
-    auto auto auto auto [messages] minmax(0, 1fr)
+    auto auto auto auto auto [messages] minmax(0, 1fr)
     [writing] auto;
   flex: 1;
   min-width: 0;

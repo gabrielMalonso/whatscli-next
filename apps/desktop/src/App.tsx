@@ -30,6 +30,7 @@ import { Finder } from './finder/Finder.tsx';
 import type { Action } from './finder/finding.ts';
 import type { Forwardings } from './forward/forwarding.ts';
 import { Fix, Off } from './managing/Off.tsx';
+import { NowPlaying } from './media/NowPlaying.tsx';
 import type { Mutes } from './muting/mutes.ts';
 import { usePreferences } from './settings/context.ts';
 import type { Snoozes } from './snoozing/snoozes.ts';
@@ -233,7 +234,9 @@ function Chats({
   covered,
   signed,
   visits,
+  playingIn,
   onOther,
+  onMessage,
   onKey,
   onBack,
 }: {
@@ -250,7 +253,11 @@ function Chats({
   /** The conversation says of which account it is. */
   signed: boolean;
   visits: Visits;
+  /** The account of an audio that plays, on screen or not. */
+  playingIn: (account: string) => Part | null;
   onOther: Choices['open'];
+  /** The same for one message. */
+  onMessage: Choices['openAt'];
   /** Goes to where the key of Groq is kept. Always the same function. */
   onKey: () => void;
   /** Goes back to the page of the agents, which the chat came from: then no list is beside it. */
@@ -332,6 +339,18 @@ function Chats({
     else model.openChat(...chat);
     showChat();
   };
+  const inList = !onePane || !(reading || onBack);
+  const nowPlaying = !covered && (
+    <NowPlaying
+      partOf={playingIn}
+      here={parts.length > 1 ? null : parts[0]!.account.account}
+      at={inList ? 'list' : 'chat'}
+      onGo={(account, { jid, id }) => {
+        const here = parts.some((part) => part.account.account === account);
+        (here ? goTo : onMessage)(account, jid, id!);
+      }}
+    />
+  );
   return (
     <div
       className={[
@@ -349,6 +368,7 @@ function Chats({
         onOpen={showChat}
         onSearch={() => openFinder.current?.()}
       />
+      {inList && nowPlaying}
       <main className="reading-pane">
         <button
           ref={back}
@@ -376,6 +396,7 @@ function Chats({
               box={box}
               panel={panel}
               onPanel={setPanel}
+              under={!inList && nowPlaying}
               onKey={onKey}
               onChat={(jid) => goTo(part.account.account, jid)}
             />
@@ -572,6 +593,10 @@ export function App({
     snoozes,
   });
   const parts = all ? active.map(partFor) : [partFor(current)];
+  const playingIn = (number: string) => {
+    const view = active.find(({ account }) => account === number);
+    return view ? partFor(view) : null;
+  };
   const model = everything ?? parts[0]!.model;
   const finder = lists.finder(parts.map(({ account }) => account.account));
   const goTo = (account: string) => {
@@ -611,6 +636,9 @@ export function App({
     { icon: 'agent', label: 'Agentes', run: () => onAgents(true) },
     { icon: 'gear', label: 'Configurações', run: () => onSettings(true) },
   ];
+  const showsChats =
+    all ||
+    (isOn(current) && (current.status === 'connected' || !!model.opened));
   return (
     <div className="layout">
       <nav className="accounts" aria-label="Contas">
@@ -663,7 +691,7 @@ export function App({
         {/* An open conversation stays, and says itself why the account is down. */}
         {!all && !isOn(current) ? (
           <Off part={parts[0]!} />
-        ) : all || current.status === 'connected' || model.opened ? (
+        ) : showsChats ? (
           <Chats
             key={`${all ? everyAccount : current.account} ${choice.clicks}`}
             clicked={choice.clicked}
@@ -674,7 +702,9 @@ export function App({
             covered={covered}
             signed={all || (several && amongAgents)}
             visits={visits}
+            playingIn={playingIn}
             onOther={choices.open}
+            onMessage={choices.openAt}
             onKey={onKey}
             onBack={choice.agents === 'chat' ? () => onAgents(true) : null}
           />
@@ -722,6 +752,14 @@ export function App({
           section={choice.section}
           onAdd={onAdd}
           onClose={onClose}
+        />
+      )}
+      {(covered || !showsChats) && (
+        <NowPlaying
+          partOf={playingIn}
+          here={several ? null : current.account}
+          at="page"
+          onGo={(account, { jid, id }) => choices.openAt(account, jid, id!)}
         />
       )}
       <Toaster toasts={toasts} parts={parts} />

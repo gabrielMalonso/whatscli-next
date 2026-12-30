@@ -20,7 +20,7 @@ What the app says of an action, such as "Conversa arquivada", with "Desfazer". A
 
 ## Where
 
-- **Over the end of the list**, above the chats that are away, open or not (`src/toasts/place.ts`). In a window with one pane, or a chat that was opened from the page of the agents, the conversation has no list beside it: they come from above, below the header, what the conversation says under it and the pinned message, unless the panel is over it. So they never cover the text box or the last message.
+- **Over the end of the list**, above the chats that are away, open or not, and the [audio that plays elsewhere](media.md#an-audio-out-of-its-conversation) (`src/toasts/place.ts`). In a window with one pane, or a chat that was opened from the page of the agents, the conversation has no list beside it: they come from above, below the header, what the conversation says under it and the pinned message, unless the panel is over it. So they never cover the text box or the last message.
 - **The last one is in front**, with up to two showing behind it. The mouse or the keyboard on them shows them all.
 - **Over everything**, also a menu, a window or an open photo, which a click on them does not close. For a menu that opens where they stand they make room. The keyboard stays where it was. With Tab they come last, and it goes back when the one that had it goes.
 - **Dragged** to a side, or to the edge that they came from, one goes. What quotes a text that was not sent is dragged by its drawing, so that the text can be selected.

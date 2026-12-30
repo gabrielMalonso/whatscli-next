@@ -46,7 +46,9 @@ export function useSounding(
   url: string | null,
   box: RefObject<HTMLElement | null>,
 ) {
-  const playing = useSyncExternalStore(player.subscribe, () => player.of(key));
+  const playing = useSyncExternalStore(player.subscribe, () =>
+    player.of(files.account, key),
+  );
   const trouble = useSyncExternalStore(
     useCallback(
       (listener) => {
@@ -65,7 +67,7 @@ export function useSounding(
   const on = playing !== null;
   useEffect(() => {
     if (!on) return;
-    const stop = () => player.of(key) && player.stop();
+    const stop = () => player.of(files.account, key) && player.stop();
     const observer = new IntersectionObserver((entries) => {
       if (!entries.at(-1)!.isIntersecting) stop();
     });
@@ -76,9 +78,12 @@ export function useSounding(
       observer.disconnect();
       document.removeEventListener('visibilitychange', onHide);
     };
-  }, [on, key, box]);
+  }, [on, files, key, box]);
   // It leaves the page, as when the panel closes.
-  useEffect(() => () => void (player.of(key) && player.stop()), [key]);
+  useEffect(
+    () => () => void (player.of(files.account, key) && player.stop()),
+    [files, key],
+  );
   const state: State = playing
     ? playing.begun
       ? 'sounds'

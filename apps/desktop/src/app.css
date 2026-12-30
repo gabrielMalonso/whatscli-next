@@ -127,7 +127,7 @@ textarea + scroll-bar > i {
   position: relative;
   display: grid;
   grid-template-columns: var(--accounts-width) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   height: 100%;
 }
 
@@ -161,6 +161,7 @@ textarea + scroll-bar > i {
   margin-top: calc(var(--strip) + var(--separator));
   padding: var(--space) 0 calc(var(--space) * 0.75);
   overflow: hidden auto;
+  grid-row: 1 / -1;
   /* The gear covers the end of it. */
   scroll-padding-bottom: calc(var(--control) + 2 * var(--space));
   isolation: isolate;
@@ -435,8 +436,12 @@ textarea + scroll-bar > i {
 .chats {
   display: grid;
   grid-template-columns: var(--list-width) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   min-height: 0;
+
+  > .reading-pane {
+    grid-area: 1 / 2 / -1;
+  }
 }
 
 /* Nothing scrolls into the strip. */

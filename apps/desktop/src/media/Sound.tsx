@@ -1,14 +1,22 @@
-import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import type { MouseEvent } from 'react';
 import type { Message } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
-import { duration, levelsOf, voiceAfter } from './look.ts';
+import { Clock, Play } from './Controls.tsx';
+import { levelsOf, voiceAfter } from './look.ts';
 import { Ribbon } from './Ribbon.tsx';
 import {
   Pending,
   Unplayable,
   heard,
   player,
+  sights,
   useFile,
   useNear,
   useScene,
@@ -32,14 +40,16 @@ function nameOf(voice: boolean, known: boolean | null): string {
 
 /** A voice message or another audio, in one line. Nothing in it moves aside as it plays. */
 export function Sound({ message }: { message: Message }) {
-  const { account, files, messages, shown } = useScene();
+  const { account, files, messages, shown, title } = useScene();
   const { voice, seconds, waveform } = message.media!;
   const box = useRef<HTMLDivElement>(null);
   const near = useNear(box);
   // A song can be large, so it waits for the click.
   const file = useFile(message, 'audio', near && voice);
   const { key } = message;
-  const playing = useSyncExternalStore(player.subscribe, () => player.of(key));
+  const playing = useSyncExternalStore(player.subscribe, () =>
+    player.of(account, key),
+  );
   const broken = useSyncExternalStore(player.subscribe, () =>
     player.isBroken(key),
   );
@@ -58,11 +68,20 @@ export function Sound({ message }: { message: Message }) {
     (time: number) => (length ? Math.min(1, time / length) : 0),
     [length],
   );
-  const now = useCallback(() => partOf(player.timeOf(key)), [partOf, key]);
-  const failed = file?.state === 'failed';
-  const loading = playing?.playing && file?.state === 'waiting';
+  const now = useCallback(
+    () => partOf(player.timeOf(account, key)),
+    [partOf, account, key],
+  );
+  // What plays can have come for another view of the chat, which was left.
+  const failed = file?.state === 'failed' && !playing;
+  const loading = !!playing?.playing && !playing.begun;
   const unheard = voice && known === false;
   const idle = failed || broken;
+  const followed = playing !== null && shown;
+  useLayoutEffect(
+    () => (followed ? sights.follow(box.current!, title()) : undefined),
+    [followed, title],
+  );
   return (
     <div
       ref={box}
@@ -70,23 +89,17 @@ export function Sound({ message }: { message: Message }) {
       role="group"
       aria-label={nameOf(voice, known)}
     >
-      <button
-        type="button"
+      <Play
+        playing={playing?.playing ?? false}
+        loading={loading}
         // Not heard, it is full of color, as the one that sends.
-        className={unheard && !idle ? 'play' : 'play only-icon'}
-        aria-label={playing?.playing ? 'Pausar' : 'Tocar'}
-        title={playing?.playing ? 'Pausar' : 'Tocar'}
+        full={unheard && !idle}
         disabled={idle}
         onClick={(event) => {
           focusPlay(event);
           toggle();
         }}
-      >
-        {!loading && <Icon name={playing?.playing ? 'pause' : 'play'} />}
-      </button>
-      {loading && (
-        <span className="loading" role="status" aria-label="Carregando" />
-      )}
+      />
       {broken ? (
         <Unplayable />
       ) : failed ? (
@@ -104,10 +117,10 @@ export function Sound({ message }: { message: Message }) {
           <Track
             time={time}
             length={length}
-            disabled={!playing || !!loading}
+            disabled={!playing || loading}
             onStart={(time) => player.playFrom(files, message, next, time)}
             // After a drag to the end, the next audio has the player.
-            onSeek={(time) => player.of(key) && player.seek(time)}
+            onSeek={(time) => player.of(account, key) && player.seek(time)}
           >
             <Ribbon
               levels={levels}
@@ -117,26 +130,7 @@ export function Sound({ message }: { message: Message }) {
           </Track>
         </div>
       )}
-      <span className="clock">
-        <span
-          className="length"
-          // As wide as it gets, so the wave stays as it is.
-          style={{ minWidth: `${duration(length).length}ch` }}
-        >
-          {length > 0 && duration(time || length)}
-        </span>
-        {voice && playing?.playing && (
-          <button
-            type="button"
-            className="rate"
-            aria-label={`Velocidade ${playing.rate}×`}
-            title="Velocidade"
-            onClick={() => player.faster()}
-          >
-            {String(playing.rate).replace('.', ',')}×
-          </button>
-        )}
-      </span>
+      <Clock time={time} length={length} voice={voice} playing={playing} />
       {voice ? (
         <ToWords message={message} audio={file} />
       ) : (

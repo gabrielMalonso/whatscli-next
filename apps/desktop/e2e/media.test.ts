@@ -169,7 +169,7 @@ scenario(
 );
 
 scenario(
-  'one voice message plays at a time, and stops with its chat',
+  'one voice message plays at a time, and goes on out of its chat until it is closed',
   async (world) => {
     const page = await world.open();
     await openChat(page, chat);
@@ -219,10 +219,28 @@ scenario(
         time,
       );
     await until('more than a second', () => reached(slider!, 1.5));
+    assert.deepEqual(await page.all('group', 'Tocando'), []);
+    const inPlace = () =>
+      page.run(() => {
+        const [list, pane] = ['.list', '.reading-pane'].map((part) =>
+          document.querySelector(part)!.getBoundingClientRect(),
+        );
+        return list!.right <= pane!.left && pane!.right === innerWidth;
+      });
+    assert.ok(await inPlace());
     await openChat(page, 'Clube do Balão');
+    const line = await page.find('group', 'Tocando');
+    assert.ok(await inPlace());
+    await page.click('button', 'Pausar', line);
+    await page.click('button', 'Tocar', line);
+    await page.click('button', 'Pausar', line);
+    await page.click('button', /^Ir para a mensagem/, line);
+    await page.gone('group', 'Tocando');
+    await openChat(page, 'Clube do Balão');
+    await page.click('button', 'Fechar', await page.find('group', 'Tocando'));
+    await page.gone('group', 'Tocando');
     await openChat(page, chat);
     await page.find('button', 'Tocar');
-    // At once: later it would have ended by itself.
     assert.deepEqual(await page.all('button', 'Pausar'), []);
     // It goes on from where it was left.
     const [again] = await page.all('slider', 'Posição no áudio');

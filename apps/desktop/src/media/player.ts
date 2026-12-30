@@ -19,7 +19,10 @@ export type Sound = Pick<
   | 'addEventListener'
 >;
 export type Playing = {
+  account: string;
   key: string;
+  /** Null for a sticker. */
+  message: Message | null;
   playing: boolean;
   /** Seconds. */
   time: number;
@@ -56,6 +59,8 @@ const trackOf = (files: Files, message: Message): Track => ({
   short: null,
 });
 type Next = (key: string) => Message | null;
+/** An audio that waits while a sticker sounds. */
+type Aside = { track: Track; next: Next; view: Playing };
 
 const rates = [1, 1.5, 2];
 
@@ -73,6 +78,7 @@ export class Player extends Listeners {
   private next: Next = () => null;
   private track: Track | null = null;
   private release: () => void = () => {};
+  private aside: Aside | null = null;
   /** Audio this system cannot play. */
   private readonly broken = new Set<string>();
   /** Where each one that did not reach its end was left, in seconds. Before the first one, it was not begun. */
@@ -117,13 +123,18 @@ export class Player extends Listeners {
   }
 
   /** Null when another audio, or none, is in the player. */
-  readonly of = (key: string): Playing | null =>
-    this.view?.key === key ? this.view : null;
+  readonly of = (account: string, key: string): Playing | null =>
+    this.view?.key === key && this.view.account === account ? this.view : null;
+
+  /** The audio that is in the player, wherever its chat is. The sound of a sticker takes no place. */
+  readonly audio = (): Playing | null =>
+    this.aside ? this.aside.view : this.view?.message ? this.view : null;
 
   /** Where it is at this moment, in seconds: `time` is told only a few times in each one. */
-  readonly timeOf = (key: string): number => {
-    const { view, from, sound } = this;
-    if (view?.key !== key) return 0;
+  readonly timeOf = (account: string, key: string): number => {
+    const { from, sound } = this;
+    const view = this.of(account, key);
+    if (!view) return 0;
     return from || !sound.src ? view.time : sound.currentTime;
   };
 
@@ -135,16 +146,43 @@ export class Player extends Listeners {
 
   /** Plays, pauses or goes on from where it was left. `next` finds what follows. */
   toggle(files: Files, message: Message, next: Next): void {
-    if (this.view?.key !== message.key)
-      this.start(trackOf(files, message), next);
-    else if (!this.view.playing) this.play();
+    if (this.of(files.account, message.key)) return this.turn();
+    this.aside = null;
+    this.start(trackOf(files, message), next);
+  }
+
+  /** The same for the audio that is in the player. */
+  turn(): void {
+    const { aside, track, view } = this;
+    if (aside) {
+      this.aside = null;
+      this.start(aside.track, aside.next);
+    } else if (!track || !view) return;
+    // Its file can have gone meanwhile, with its account.
+    else if (!view.playing)
+      if (this.sound.src) this.play();
+      else this.start(track, this.next);
     else if (this.sound.src) this.sound.pause();
     // Asked for, and not here yet.
     else this.stop();
   }
 
-  /** Plays the sound of a sticker, once. */
+  /** Plays the audio that is in the player from this second on. */
+  turnTo(time: number): void {
+    const track = this.aside?.track ?? this.track;
+    const next = this.aside?.next ?? this.next;
+    if (track?.message) this.playFrom(track.files, track.message, next, time);
+  }
+
+  /** Plays the sound of a sticker, once. An audio waits meanwhile, and does not go on by itself. */
   playShort({ picture, ready, ...track }: Short): void {
+    const { view } = this;
+    if (this.track?.message && view)
+      this.aside = {
+        track: this.track,
+        next: this.next,
+        view: { ...view, playing: false },
+      };
     this.start(
       { ...track, message: null, short: { picture, ready } },
       () => null,
@@ -153,15 +191,17 @@ export class Player extends Listeners {
 
   /** Plays from this second on. */
   playFrom(files: Files, message: Message, next: Next, time: number): void {
-    if (this.view?.key !== message.key)
+    const view = this.of(files.account, message.key);
+    if (!view || (!view.playing && !this.sound.src)) {
+      this.aside = null;
       this.start(trackOf(files, message), next, time);
-    else if (this.sound.src) {
+    } else if (this.sound.src) {
       this.from = 0;
       this.seek(time);
       this.play();
     } else {
       this.from = time;
-      this.view = { ...this.view, time };
+      this.view = { ...view, time };
       this.tell();
     }
   }
@@ -203,10 +243,20 @@ export class Player extends Listeners {
     this.sound.playbackRate = rate;
   }
 
+  /** Nothing plays any more. An audio that waited for this one is in the player again. */
   stop(): void {
+    const { aside } = this;
+    this.aside = null;
+    if (aside) return this.start(aside.track, aside.next, undefined, false);
     this.empty();
     this.view = null;
     this.tell();
+  }
+
+  /** The person does not want the audio any more. */
+  close(): void {
+    this.aside = null;
+    this.stop();
   }
 
   /** Of a sticker nothing is kept: its sound plays whole or not at all. */
@@ -214,7 +264,7 @@ export class Player extends Listeners {
     const { track, view } = this;
     if (!track?.message || !view) return;
     const at = keyOf(track.files.account, track.message);
-    const time = this.timeOf(view.key);
+    const time = this.timeOf(view.account, view.key);
     const over = view.length !== null && time >= view.length;
     if (time >= 1 && !over && !this.broken.has(view.key))
       this.left.set(at, time);
@@ -232,7 +282,7 @@ export class Player extends Listeners {
     this.sound.load();
   }
 
-  private start(track: Track, next: Next, at?: number): void {
+  private start(track: Track, next: Next, at?: number, plays = true): void {
     const { key, files, message, short } = track;
     this.empty();
     const from = at ?? (message ? this.leftAt(files.account, message) : 0);
@@ -242,8 +292,10 @@ export class Player extends Listeners {
     const rate = message?.media?.voice ? this.rate : 1;
     this.setRate(rate);
     this.view = {
+      account: files.account,
       key,
-      playing: true,
+      message,
+      playing: plays,
       time: from,
       length: null,
       rate,
@@ -261,7 +313,7 @@ export class Player extends Listeners {
         // Another one was asked for meanwhile, or none.
         if (this.track !== track) return;
         this.sound.src = url;
-        this.play();
+        if (this.view?.playing) this.play();
       };
       if (short) void short.ready.then(hear, hear);
       else hear();

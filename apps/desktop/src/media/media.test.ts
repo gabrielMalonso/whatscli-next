@@ -404,35 +404,35 @@ test('one audio plays at a time, and the voice messages after it follow', async 
   const next = (key: string) => voiceAfter(messages, key);
 
   player.toggle(files, a, next);
-  assert.equal(player.of(a.key)?.playing, true);
+  assert.equal(player.of('one', a.key)?.playing, true);
   await net.answer('a');
   assert.equal(sound.src, 'blob:0');
   player.faster();
-  assert.equal(player.of(a.key)?.rate, 1.5);
+  assert.equal(player.of('one', a.key)?.rate, 1.5);
   player.toggle(files, a, next);
-  assert.equal(player.of(a.key)?.playing, false);
+  assert.equal(player.of('one', a.key)?.playing, false);
   player.toggle(files, a, next);
 
   emit('ended');
-  assert.equal(player.of(a.key), null);
-  assert.equal(player.of(b.key)?.playing, true);
+  assert.equal(player.of('one', a.key), null);
+  assert.equal(player.of('one', b.key)?.playing, true);
   await net.answer('b');
   assert.equal(sound.src, 'blob:1');
   // A text comes next, so it ends here.
   emit('ended');
-  assert.equal(player.of(b.key), null);
+  assert.equal(player.of('one', b.key), null);
   assert.equal(sound.src, '');
 
   // A file this system cannot play says so instead of looking as if it played.
   player.toggle(files, b, next);
   emit('error');
-  assert.equal(player.of(b.key), null);
+  assert.equal(player.of('one', b.key), null);
   assert.equal(player.isBroken(b.key), true);
 
   // The speed is of voice messages: a song has its own, always the same.
   const song = message('s', { contentType: 'audioMessage' });
   player.toggle(files, song, next);
-  assert.equal(player.of(song.key)?.rate, 1);
+  assert.equal(player.of('one', song.key)?.rate, 1);
   assert.equal(sound.playbackRate, 1);
   player.toggle(files, b, next);
   assert.equal(sound.playbackRate, 1.5);
@@ -444,7 +444,7 @@ test('one audio plays at a time, and the voice messages after it follow', async 
   const [first, second] = [video('first'), video('second')];
   player.toggle(files, a, next);
   player.give(first);
-  assert.equal(player.of(a.key)?.playing, false);
+  assert.equal(player.of('one', a.key)?.playing, false);
   player.give(second);
   assert.deepEqual(paused, ['first']);
   player.toggle(files, a, next);
@@ -485,7 +485,7 @@ test('the sound of a sticker waits for its picture, plays once, and never stands
   player.faster();
 
   player.playShort(one('x'));
-  assert.equal(player.of(a.key), null);
+  assert.equal(player.of('one', a.key), null);
   await net.answer('x');
   assert.equal(sound.src, '');
   drawn();
@@ -494,27 +494,32 @@ test('the sound of a sticker waits for its picture, plays once, and never stands
   // The speed is of voice messages.
   assert.equal(sound.playbackRate, 1);
   // Its picture begins only with what is heard.
-  assert.equal(player.of('x')?.begun, false);
+  assert.equal(player.of('one', 'x')?.begun, false);
   emit('playing');
-  assert.equal(player.of('x')?.begun, true);
-  assert.equal(player.of('x')?.picture, 'blob:x#1');
+  assert.equal(player.of('one', 'x')?.begun, true);
+  assert.equal(player.of('one', 'x')?.picture, 'blob:x#1');
   assert.deepEqual(heard, []);
   // As with a key of the keyboard: its picture would go on alone.
   sound.pause();
-  assert.equal(player.of('x'), null);
-  assert.equal(sound.src, '');
+  assert.equal(player.of('one', 'x'), null);
+  // The audio before it waits for another click.
+  assert.equal(sound.src, 'blob:0');
+  assert.equal(player.of('one', a.key)?.playing, false);
 
   // Stopped before its picture can be drawn, it is never heard.
   player.playShort(one('x'));
+  assert.partialDeepStrictEqual(player.audio(), { key: a.key, playing: false });
   player.stop();
   drawn();
   await settle();
-  assert.equal(sound.src, '');
+  assert.equal(sound.src, 'blob:0');
+  player.close();
+  assert.equal(player.audio(), null);
 
   // One that does not come leaves nothing playing.
   player.playShort(one('y'));
   await net.answer('y', { code: 'MEDIA_EXPIRED' });
-  assert.equal(player.of('y'), null);
+  assert.equal(player.of('one', 'y'), null);
   assert.equal(files.get('y sound')?.state, 'failed');
 });
 
@@ -755,15 +760,18 @@ test('a voice message plays from the part that was clicked, also before its file
   const one = voice('a');
   const from = (time: number) => player.playFrom(files, one, () => null, time);
   from(3);
-  assert.equal(player.of(one.key)?.time, 3);
+  assert.equal(player.of('one', one.key)?.time, 3);
   await net.answer('a');
   // The sound started, and cannot be moved in yet.
-  assert.equal(player.of(one.key)?.time, 3);
+  assert.equal(player.of('one', one.key)?.time, 3);
   emit('loadedmetadata');
   assert.equal(sound.currentTime, 3);
   sound.pause();
   from(0);
-  assert.partialDeepStrictEqual(player.of(one.key), { time: 0, playing: true });
+  assert.partialDeepStrictEqual(player.of('one', one.key), {
+    time: 0,
+    playing: true,
+  });
 });
 
 test('an audio goes on from where it was left, until it was heard to its end', async () => {
@@ -779,9 +787,15 @@ test('an audio goes on from where it was left, until it was heard to its end', a
 
   // Recording, or a video, only pauses it.
   player.give({ pause: () => {} });
-  assert.partialDeepStrictEqual(player.of(a.key), { playing: false, time: 4 });
+  assert.partialDeepStrictEqual(player.of('one', a.key), {
+    playing: false,
+    time: 4,
+  });
   toggle(a);
-  assert.partialDeepStrictEqual(player.of(a.key), { playing: true, time: 4 });
+  assert.partialDeepStrictEqual(player.of('one', a.key), {
+    playing: true,
+    time: 4,
+  });
 
   // Another one has the player, and then none.
   toggle(b);
@@ -789,7 +803,7 @@ test('an audio goes on from where it was left, until it was heard to its end', a
   assert.equal(player.leftAt('two', a), 0);
   player.stop();
   toggle(a);
-  assert.equal(player.of(a.key)?.time, 4);
+  assert.equal(player.of('one', a.key)?.time, 4);
   sound.currentTime = 0;
   emit('loadedmetadata');
   assert.equal(sound.currentTime, 4);
@@ -800,7 +814,48 @@ test('an audio goes on from where it was left, until it was heard to its end', a
   // As an element that lets go of its file.
   sound.currentTime = 0;
   toggle(a);
-  assert.equal(player.of(a.key)?.time, 0);
+  assert.equal(player.of('one', a.key)?.time, 0);
+});
+
+test('an audio plays on after its chat, and only its file stays', async () => {
+  const net = pretend();
+  const open = new OpenFiles(net.source);
+  const say = (status: string) =>
+    open.receive({
+      type: 'status',
+      account: 'one',
+      status,
+    } as unknown as BridgeEvent);
+  say('connected');
+  const { sound } = silence();
+  const player = new Player(sound as unknown as Sound);
+  const chat = {};
+  const files = open.of('one', chat);
+  const [a, b] = [voice('a'), voice('b')];
+  const next = (key: string) => (key === a.key ? b : null);
+  const drop = files.want(message('p'), 'image');
+  player.toggle(files, a, next);
+  await net.answer('p');
+  await net.answer('a');
+  assert.equal(net.alive.size, 2);
+
+  open.of('one', {});
+  drop();
+  await settle();
+  assert.deepEqual([...net.alive], [sound.src]);
+  assert.equal(player.audio()?.playing, true);
+  // The same message in another account is another one.
+  assert.equal(player.of('two', a.key), null);
+  // It is whole here, so it does not need the connection.
+  say('offline');
+  assert.equal(net.alive.size, 1);
+  player.turn();
+  player.turn();
+  assert.equal(player.audio()?.playing, true);
+
+  player.close();
+  await settle();
+  assert.equal(net.alive.size, 0);
 });
 
 test('voice messages begin at the speed of the settings, until another is chosen', () => {
@@ -809,7 +864,7 @@ test('voice messages begin at the speed of the settings, until another is chosen
   const play = (id: string) => {
     const one = voice(id);
     player.toggle(files, one, () => null);
-    return player.of(one.key)?.rate;
+    return player.of('one', one.key)?.rate;
   };
   player.settle(1.5);
   assert.equal(play('a'), 1.5);
