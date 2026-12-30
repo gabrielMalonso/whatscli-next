@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { generateWAMessage, proto } from 'baileys';
+import { proto } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { parseCommand } from '../src/protocol.js';
 import type { Command } from '../src/protocol.js';
@@ -15,6 +15,7 @@ import {
   refusal,
   text,
 } from './fixtures/send-runtime.js';
+import { sdkMessage } from './helpers.js';
 
 const now = Math.floor(Date.now() / 1000);
 const other = '900000000000203@lid';
@@ -387,12 +388,7 @@ test('a caption is edited alone, and the file, the quote and a mention stay', as
       const target = { id, fromMe: true };
       const { messageId } = await f.send(edit({ key: id, target }));
       // What the SDK makes of it goes out: the caption, and no file.
-      const [to, content, options] = f.sends.at(-1)!;
-      const sent = await generateWAMessage(to, content, {
-        userJid: me,
-        ...options,
-        upload: async () => assert.fail('No uploads'),
-      });
+      const sent = await sdkMessage(me, ...f.sends.at(-1)!);
       const protocol = sent.message?.protocolMessage;
       assert.equal(
         protocol?.type,

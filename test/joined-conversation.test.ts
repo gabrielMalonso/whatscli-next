@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { generateWAMessage, proto } from 'baileys';
+import { proto } from 'baileys';
 import type { ChatUpdate, WAMessage } from 'baileys';
 import { CommandError } from '../src/errors.js';
 import { perform } from '../src/operations.js';
@@ -10,7 +10,7 @@ import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { patchIntent, patchReply } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
-import { temporary } from './helpers.js';
+import { sdkMessage, stored, temporary } from './helpers.js';
 
 // One proven person is one conversation (docs/decisions.md, identity).
 
@@ -43,14 +43,7 @@ const ids = (messages: WAMessage[]) => messages.map(({ key }) => key.id);
 const row = (jid: string, unreadCount: number, archived: boolean) =>
   ({ id: jid, unreadCount, archived }) satisfies ChatUpdate;
 
-function withStore(use: (store: Store) => void): void {
-  const store = new Store(temporary());
-  try {
-    use(store);
-  } finally {
-    store.close();
-  }
-}
+const withStore = (use: (store: Store) => void) => stored(temporary(), use);
 
 /** One conversation WhatsApp moved: p1..p3 under the PN, then l1..l3 under the LID. */
 function moved(store: Store, mapping: (store: Store) => void = known): void {
@@ -85,12 +78,7 @@ function live(
         list: [{ id: pn, lid }],
         sideList: [],
       }),
-      sendMessage: async (destination, content, options) =>
-        generateWAMessage(destination, content, {
-          userJid: me,
-          ...options,
-          upload: async () => assert.fail('No real uploads'),
-        }),
+      sendMessage: (...args) => sdkMessage(me, ...args),
       appPatch: async (patch) => {
         const version = patches.push(patchIntent(patch));
         answer = () => appState.reply(patch, version, patchReply(version));

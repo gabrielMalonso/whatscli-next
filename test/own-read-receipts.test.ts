@@ -9,7 +9,7 @@ import { object } from '../src/protocol.js';
 import { Store } from '../src/store.js';
 import { mutation } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
-import { temporary } from './helpers.js';
+import { stored, temporary } from './helpers.js';
 
 // Own-device read receipts follow WhatsApp Web: reading the newest incoming
 // message reads the conversation; a manual unread marker leaves only through
@@ -788,15 +788,6 @@ async function before88(
     edit(store);
   });
   return f.directory;
-}
-
-function stored<T>(directory: string, use: (store: Store) => T): T {
-  const store = new Store(directory);
-  try {
-    return use(store);
-  } finally {
-    store.close();
-  }
 }
 
 /** One offline start of the upgraded build, then what it left stored. */

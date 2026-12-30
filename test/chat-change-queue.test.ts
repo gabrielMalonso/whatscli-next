@@ -17,7 +17,7 @@ import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { appStateSeam, mutation, patchReply } from './fixtures/app-state.js';
 import { base, lid, me, pn, refusal, text } from './fixtures/send-runtime.js';
-import { temporary } from './helpers.js';
+import { gate, temporary } from './helpers.js';
 
 const [ana, bia, caio, davi] = ['3', '4', '5', '6'].map(
   (digit) => `90000000000020${digit}@lid`,
@@ -83,7 +83,7 @@ function fixture(options: {
   let isBad = (_patch: WAPatchCreate) => false;
   let isCut = isBad;
   let fate: Fate = 'accepted';
-  let gate: Promise<void> | undefined;
+  let held: Promise<void> | undefined;
   const runtime = createRuntime(
     { dataDir: directory, connect: true },
     (config) => {
@@ -111,7 +111,7 @@ function fixture(options: {
           patches.push(...list);
           requests.push(list.map(({ index }) => index[1]!));
           const outcome = fate;
-          await gate;
+          await held;
           unseen.push(...(meanwhile.shift() ?? []));
           if (outcome === 'blocked')
             throw refused(409, { appPatches: 'conflict', synced: false });
@@ -182,10 +182,10 @@ function fixture(options: {
     cuts: (cut: typeof isBad) => (isCut = cut),
     /** Holds every answer until the returned function is called. */
     hold() {
-      let release!: () => void;
-      const own = (gate = new Promise<void>((resolve) => (release = resolve)));
+      const { promise: own, release } = gate();
+      held = own;
       return async () => {
-        if (gate === own) gate = undefined;
+        if (held === own) held = undefined;
         release();
         await settle();
       };

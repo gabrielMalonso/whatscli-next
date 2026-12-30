@@ -7,7 +7,7 @@ import { formatResponse } from '../src/response.js';
 import { Store } from '../src/store.js';
 import { patchReply } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
-import { temporary } from './helpers.js';
+import { gate, temporary } from './helpers.js';
 
 const jid = '12025550101@s.whatsapp.net';
 type Reply =
@@ -42,13 +42,13 @@ function fixture(reply: Reply = 'matched', includeSend = false) {
     });
   seed.close();
   const patches: WAPatchCreate[] = [];
-  let gate: Promise<void> | undefined;
+  let held: Promise<void> | undefined;
   const live = connected(directory, (appState) => ({
     appPatch: async (patch) => {
       const version = patches.push(patch);
       assert.deepEqual(patch.index[1], jid);
       if (reply === 'error') throw new Error('SDK_PRIVATE_FIXTURE');
-      await gate;
+      await held;
       // The core announces the raw reply, then saves its version.
       if (reply !== 'missing')
         appState.reply(
@@ -78,8 +78,8 @@ function fixture(reply: Reply = 'matched', includeSend = false) {
     calls: () => patches.length,
     /** Holds every reply until the returned function is called. */
     hold() {
-      let release!: () => void;
-      gate = new Promise((resolve) => (release = resolve));
+      const { promise, release } = gate();
+      held = promise;
       return release;
     },
   };

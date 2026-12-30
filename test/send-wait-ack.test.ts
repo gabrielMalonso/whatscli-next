@@ -3,8 +3,7 @@ import { EventEmitter } from 'node:events';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { generateWAMessage, generateWAMessageFromContent } from 'baileys';
-import type { BaileysEventMap, WASocket } from 'baileys';
+import type { BaileysEventEmitter, WASocket } from 'baileys';
 import { createRuntime } from '../src/runtime.js';
 import type { AckWait } from '../src/runtime-ack-waits.js';
 import { parseCommand } from '../src/protocol.js';
@@ -13,7 +12,13 @@ import type { RecoveryClock } from '../src/health.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { publicResponse, uncertain } from './fixtures/responses.js';
-import { fakeDaemon, runCli, temporary } from './helpers.js';
+import {
+  fakeDaemon,
+  gate,
+  runCli,
+  sdkMessageOrDocument,
+  temporary,
+} from './helpers.js';
 
 const group = '120363000000000001@g.us';
 const me = '12025550199@s.whatsapp.net';
@@ -79,31 +84,14 @@ function fixture() {
           onSend = undefined;
           if (hold) await hold;
           if (sendError) throw new Error('Fictional SDK failure');
-          const [destination, content, config] = args;
-          if ('document' in content)
-            return generateWAMessageFromContent(
-              destination,
-              { documentMessage: { fileName: content.fileName ?? null } },
-              { userJid: me, ...config },
-            );
-          return generateWAMessage(destination, content, {
-            userJid: me,
-            ...config,
-            upload: async () => {
-              throw new Error('No real uploads');
-            },
-          });
+          return sdkMessageOrDocument(me, ...args);
         },
       }) as unknown as WASocket,
     time.clock,
   );
   runtime.start();
-  const emit = <K extends keyof BaileysEventMap>(
-    name: K,
-    value: BaileysEventMap[K],
-  ) => {
+  const emit: BaileysEventEmitter['emit'] = (name, value) =>
     events.emit(name, value);
-  };
   emit('connection.update', { connection: 'open' });
   const request = async (key = 'k') =>
     (await runtime.execute({ command: 'request', key })) as RequestRecord;
@@ -119,14 +107,11 @@ function fixture() {
     },
     /** Holds the next SDK send until released; `started` resolves once it is invoked. */
     holdSend() {
-      let release!: () => void;
-      hold = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const started = new Promise<void>((resolve) => {
-        onSend = resolve;
-      });
-      return { release, started };
+      const held = gate();
+      const invoked = gate();
+      hold = held.promise;
+      onSend = invoked.release;
+      return { release: held.release, started: invoked.promise };
     },
     receipt(id: string, status: number) {
       emit('messages.update', [

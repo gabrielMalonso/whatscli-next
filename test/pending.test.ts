@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { proto } from 'baileys';
-import type { BaileysEventMap, ChatUpdate, WASocket } from 'baileys';
+import type { BaileysEventEmitter, ChatUpdate, WASocket } from 'baileys';
 import { perform } from '../src/operations.js';
 import { parseCommand } from '../src/protocol.js';
 import type { ChatStateFilter } from '../src/protocol.js';
@@ -545,10 +545,8 @@ test('runtime event queries give a proven person one state, separate halves in c
     offlineSocket(events),
   );
   runtime.start();
-  const emit = <K extends keyof BaileysEventMap>(
-    name: K,
-    value: BaileysEventMap[K],
-  ) => events.emit(name, value);
+  const emit: BaileysEventEmitter['emit'] = (name, value) =>
+    events.emit(name, value);
   try {
     emit('lid-mapping.update', { pn, lid });
     emit('messaging-history.set', {

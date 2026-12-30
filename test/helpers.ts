@@ -8,9 +8,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { promisify } from 'node:util';
-import { proto } from 'baileys';
-import type { WAMessage, WAMessageKey, WAMessageUpdate } from 'baileys';
+import {
+  generateWAMessage,
+  generateWAMessageFromContent,
+  proto,
+} from 'baileys';
+import type {
+  WAMessage,
+  WAMessageKey,
+  WAMessageUpdate,
+  WASocket,
+} from 'baileys';
 import { object } from '../src/protocol.js';
+import { Store } from '../src/store.js';
 
 const runFile = promisify(execFile);
 type Json = Record<string, unknown>;
@@ -28,6 +38,52 @@ export function tempDir(t: TestContext, prefix = 'whatscli-test-'): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
+}
+
+/** What the pinned SDK returns for a send without a file, for the account `me`. An upload fails the test. */
+export async function sdkMessage(
+  me: string,
+  ...[destination, content, options]: Parameters<WASocket['sendMessage']>
+): Promise<WAMessage> {
+  return generateWAMessage(destination, content, {
+    userJid: me,
+    ...options,
+    upload: async () => assert.fail('No real uploads'),
+  });
+}
+
+/**
+ * As `sdkMessage`, for a test that also sends a document: that one gets a stand-in with its file
+ * name alone. Only for such a test: any other must notice a send that became a document.
+ */
+export async function sdkMessageOrDocument(
+  me: string,
+  ...args: Parameters<WASocket['sendMessage']>
+): Promise<WAMessage> {
+  const [destination, content, options] = args;
+  if (!('document' in content)) return sdkMessage(me, ...args);
+  return generateWAMessageFromContent(
+    destination,
+    { documentMessage: { fileName: content.fileName ?? null } },
+    { userJid: me, ...options },
+  );
+}
+
+/** Read or change the stored state between two runtimes. `use` is done when it returns: no promise. */
+export function stored<T>(directory: string, use: (store: Store) => T): T {
+  const store = new Store(directory);
+  try {
+    return use(store);
+  } finally {
+    store.close();
+  }
+}
+
+/** A promise that waits until the test releases it. */
+export function gate<T = void>() {
+  let release!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => (release = resolve));
+  return { promise, release };
 }
 
 /**

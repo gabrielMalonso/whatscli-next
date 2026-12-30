@@ -26,7 +26,7 @@ import { createRuntime } from '../src/runtime.js';
 import { rpc, RpcError } from '../src/rpc.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
-import { runCli, runProbe, spawnDaemon, temporary } from './helpers.js';
+import { gate, runCli, runProbe, spawnDaemon, temporary } from './helpers.js';
 
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';
@@ -558,22 +558,16 @@ test(
   async () => {
     for (const fails of [false, true]) {
       const root = temporary();
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let entered = () => {};
-      const started = new Promise<void>((resolve) => {
-        entered = resolve;
-      });
+      const copying = gate();
+      const started = gate();
       const runtime = createRuntime(
         { dataDir: join(root, 'source'), connect: false },
         undefined,
         undefined,
         (source, directory) =>
           createBackup(source, directory, async (db, path) => {
-            entered();
-            await gate;
+            started.release();
+            await copying.promise;
             if (fails) throw new Error('Injected copy failure');
             return backup(db, path);
           }),
@@ -587,7 +581,7 @@ test(
         () => true,
         () => false,
       );
-      await started;
+      await started.promise;
       await assert.rejects(
         runtime.execute({ command: 'backup', path: join(root, 'parallel') }),
         hasCode('PRECONDITION_FAILED'),
@@ -609,7 +603,7 @@ test(
         assert.equal(closed, false);
         assert.throws(() => new Store(runtime.directory), /locked/);
       } finally {
-        release();
+        copying.release();
         await closing;
       }
       assert.equal(await observed, !fails);

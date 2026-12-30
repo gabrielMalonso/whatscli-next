@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import {
-  generateWAMessage,
   getGroupMetadataUsernames,
   initAuthCreds,
   makeEventBuffer,
@@ -20,7 +19,7 @@ import { createRuntime } from '../../src/runtime.js';
 import { Store } from '../../src/store.js';
 import type { RequestRecord } from '../../src/store.js';
 import { appStateSeam, patchReply } from './app-state.js';
-import { temporary } from '../helpers.js';
+import { sdkMessage, temporary } from '../helpers.js';
 
 // Fictional identities only.
 export const me = '12025550199:7@s.whatsapp.net';
@@ -159,11 +158,7 @@ export function fixture(
         sendMessage: async (...args: Parameters<WASocket['sendMessage']>) => {
           sends.push(args);
           await options.send?.(args[2]!.messageId!);
-          const message = await generateWAMessage(args[0], args[1], {
-            userJid: me,
-            ...args[2],
-            upload: async () => assert.fail('No uploads'),
-          });
+          const message = await sdkMessage(me, ...args);
           generated.push(message);
           return message;
         },

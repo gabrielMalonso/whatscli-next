@@ -5,7 +5,7 @@ import type { WAMessage } from 'baileys';
 import { Store } from '../src/store.js';
 import type { UnreadBase } from '../src/store-types.js';
 import { connected } from './fixtures/connected.js';
-import { temporary } from './helpers.js';
+import { stored, temporary } from './helpers.js';
 
 // How many unread messages a chat has: docs/internals/read-unread.md.
 
@@ -72,14 +72,7 @@ const revoke = (id: string) =>
     }),
   });
 
-function withStore(use: (store: Store) => void): void {
-  const store = new Store(temporary());
-  try {
-    use(store);
-  } finally {
-    store.close();
-  }
-}
+const withStore = (use: (store: Store) => void) => stored(temporary(), use);
 
 /** Read up to m0, then m1..mN unread. */
 function unread(store: Store, n: number, jid = pn): void {

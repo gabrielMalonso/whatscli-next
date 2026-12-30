@@ -10,7 +10,7 @@ import { CliReads } from '../src/store-cli-reads.js';
 import { Store } from '../src/store.js';
 import { mutation, patchReply } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
-import { temporary } from './helpers.js';
+import { stored, temporary } from './helpers.js';
 
 // A `read` the server accepted counts as read, but never over a message its
 // range did not cover. See docs/decisions.md and docs/internals/read-unread.md.
@@ -143,15 +143,6 @@ function connect(directory: string) {
   return f;
 }
 type Live = ReturnType<typeof fixture>;
-
-function stored<T>(directory: string, use: (store: Store) => T): T {
-  const store = new Store(directory);
-  try {
-    return use(store);
-  } finally {
-    store.close();
-  }
-}
 
 test('decision: an accepted CLI read is the answer in chat, chats filters and feedback, and survives restart', async () => {
   const f = fixture();
