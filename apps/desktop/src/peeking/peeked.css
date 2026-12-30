@@ -93,26 +93,12 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .aside {
-    color: var(--message-soft);
-    font-style: italic;
-  }
-
   .aside:has(+ :not(time)) {
     display: block;
   }
 
   .icon {
     vertical-align: text-bottom;
-  }
-
-  .text {
-    unicode-bidi: plaintext;
-    white-space: pre-wrap;
-  }
-
-  :is(.link, .mention) {
-    color: var(--read);
   }
 
   li :is(ul, ol) {
@@ -127,28 +113,6 @@
     border-radius: var(--radius-small);
     background: var(--shade);
     color: var(--message-soft);
-  }
-
-  .quote:has(> .thumbnail) {
-    padding-right: calc(var(--icon) * 3 + var(--space));
-  }
-
-  .quote > .thumbnail {
-    position: absolute;
-    inset: 0 0 0 auto;
-    width: calc(var(--icon) * 3);
-    height: 100%;
-    border-radius: var(--radius-small);
-    object-fit: cover;
-  }
-
-  .quoted {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    white-space: pre-line;
   }
 
   :is(code, pre) {

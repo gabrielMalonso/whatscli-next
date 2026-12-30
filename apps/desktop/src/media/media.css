@@ -327,11 +327,6 @@
     margin-right: auto;
     line-height: 1.25;
 
-    .avatar {
-      width: var(--avatar-small);
-      height: var(--avatar-small);
-    }
-
     bdi {
       overflow: hidden;
       color: var(--text);

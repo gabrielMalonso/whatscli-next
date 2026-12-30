@@ -29,8 +29,6 @@
 
   .avatar {
     flex: none;
-    width: var(--avatar-small);
-    height: var(--avatar-small);
   }
 
   /* One line, or two when there is more to say. */
@@ -226,7 +224,7 @@
     justify-content: flex-end;
     padding: var(--space-large) var(--pane-edge);
     overflow: hidden;
-    animation: conversation-late 0.15s step-end;
+    animation: motion-show 0.15s step-end;
   }
 
   .waiting-messages > span {
@@ -410,35 +408,10 @@
     cursor: pointer;
   }
 
-  /* Beside both lines, and as high as they are. */
-  .quote:has(> .thumbnail) {
-    position: relative;
-    padding-right: calc(var(--icon) * 3 + var(--space));
-  }
-
-  .quote > .thumbnail {
-    position: absolute;
-    inset: 0 0 0 auto;
-    width: calc(var(--icon) * 3);
-    height: 100%;
-    border-radius: var(--radius-small);
-    object-fit: cover;
-  }
-
   .forwarded {
     font-size: var(--font-size-small);
     line-height: var(--icon);
     user-select: none;
-  }
-
-  .quoted {
-    display: -webkit-box;
-    overflow: hidden;
-    color: var(--message-soft);
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    white-space: pre-line;
   }
 
   .bubble .icon,
@@ -463,11 +436,6 @@
 
   .file {
     min-width: 0;
-  }
-
-  .text {
-    unicode-bidi: plaintext;
-    white-space: pre-wrap;
   }
 
   /* A message of one, two or three emoji, and nothing else. */
@@ -500,20 +468,10 @@
     text-align: right;
   }
 
-  .link,
-  .mention {
-    color: var(--read);
-  }
-
   .link {
     text-decoration: underline;
     text-decoration-thickness: var(--separator);
     cursor: pointer;
-  }
-
-  .aside {
-    color: var(--message-soft);
-    font-style: italic;
   }
 
   ul,
@@ -675,7 +633,7 @@
 
   .reactions.fresh {
     animation:
-      conversation-pops var(--time-react) var(--ease-pop),
+      motion-pop var(--time-react) var(--ease-pop),
       motion-show calc(var(--time-react) * 0.4) ease-out;
   }
 
@@ -702,6 +660,50 @@
   }
 }
 
+/* Also in a chat that is looked at from the list. */
+.conversation,
+.peeked {
+  /* Beside both lines, and as high as they are. */
+  .quote:has(> .thumbnail) {
+    position: relative;
+    padding-right: calc(var(--icon) * 3 + var(--space));
+  }
+
+  .quote > .thumbnail {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: calc(var(--icon) * 3);
+    height: 100%;
+    border-radius: var(--radius-small);
+    object-fit: cover;
+  }
+
+  .quoted {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--message-soft);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: pre-line;
+  }
+
+  .text {
+    unicode-bidi: plaintext;
+    white-space: pre-wrap;
+  }
+
+  .link,
+  .mention {
+    color: var(--read);
+  }
+
+  .aside {
+    color: var(--message-soft);
+    font-style: italic;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   @keyframes conversation-rise {
     from {
@@ -713,18 +715,6 @@
 @keyframes conversation-arrives {
   from {
     transform: scale(var(--grow-message));
-  }
-}
-
-@keyframes conversation-pops {
-  from {
-    transform: scale(var(--pop));
-  }
-}
-
-@keyframes conversation-late {
-  from {
-    opacity: 0;
   }
 }
 

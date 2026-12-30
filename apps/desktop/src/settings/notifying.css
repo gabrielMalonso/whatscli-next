@@ -20,6 +20,11 @@
       opacity var(--time-panel) ease-out,
       transform var(--time-panel) var(--ease);
 
+    .avatar {
+      width: var(--avatar);
+      height: var(--avatar);
+    }
+
     p {
       grid-column: 2 / 4;
       overflow: hidden;
