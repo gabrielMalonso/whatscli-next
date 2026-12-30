@@ -42,6 +42,8 @@ export class Peek<Shows> {
   private spot: Spot = { x: 0, y: 0 };
   /** The mouse was pressed on it: nothing opens there until it goes elsewhere. */
   private quiet: string | null = null;
+  /** Where that was, until the hand moves: other rows can come under it meanwhile. */
+  private pressed: Spot | null = null;
   private waiting: ReturnType<typeof setTimeout> | undefined;
   private leaving: ReturnType<typeof setTimeout> | undefined;
   /** One more for each time that what is open is read again. */
@@ -68,7 +70,8 @@ export class Peek<Shows> {
   over(key: string | null, spot: Spot): void {
     this.at = key;
     if (key !== this.quiet) this.quiet = null;
-    if (key === null || key === this.quiet) return this.leave();
+    if (this.pressed && !isNear(spot, this.pressed)) this.pressed = null;
+    if (key === null || key === this.quiet || this.pressed) return this.leave();
     const open = this.view?.by === 'mouse';
     this.stay();
     if (open && this.view!.key === key) return this.forget('mouse');
@@ -98,8 +101,9 @@ export class Peek<Shows> {
   }
 
   /** A button of the mouse went down. */
-  press(): void {
+  press(spot: Spot): void {
     this.quiet = this.at;
+    this.pressed = spot;
     this.stop();
   }
 
