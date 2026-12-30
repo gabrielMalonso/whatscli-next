@@ -8,9 +8,14 @@ scenario('an account comes in by its QR, or by its number', async (world) => {
   const page = await world.open({ alone: true });
   const [first, second] = world.accounts;
   const newcomer = world.newcomer;
-  // One account alone has no list of all.
-  await page.find('button', new RegExp(`^${first.name}`));
+  // One account alone has no list of all, and no way to itself.
+  await page.see(first.name);
+  await page.find('option', /^Clube do Balão/);
   assert.deepEqual(await page.all('button', /^Todas as contas/), []);
+  assert.deepEqual(
+    await page.all('button', new RegExp(`^${first.name}, `)),
+    [],
+  );
 
   // Given up, nothing stays on and nothing is listed.
   await page.click('button', 'Configurações');
@@ -54,7 +59,7 @@ scenario('an account comes in by its QR, or by its number', async (world) => {
   await page.press('Enter');
   await page.gone('dialog', 'Adicionar conta');
   await page.resize(1200, 800);
-  await page.find('button', /^Oficina Nova, Conectada/);
+  await page.see('Oficina Nova');
   await page.find('option', /^Dona Marmota/);
   assert.deepEqual(world.listed[0], {
     name: 'Oficina Nova',
@@ -72,6 +77,7 @@ scenario(
     const { newcomer } = world;
     const [, second] = world.accounts;
     await page.find('button', new RegExp(`^${second.name}, Conectada`));
+    await page.click('button', 'Configurações');
     await page.click('button', 'Adicionar conta');
     await newcomer.up();
     await qr(page);

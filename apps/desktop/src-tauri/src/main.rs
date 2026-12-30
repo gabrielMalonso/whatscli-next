@@ -609,7 +609,6 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .initialization_script(look::say_colors(&chosen));
     #[cfg(target_os = "macos")]
     let window = window
-        .initialization_script("document.documentElement.classList.add('macos')")
         .initialization_script(look::say_buttons(true))
         .initialization_script(look::say_zoom(chosen.zoom));
     let window = window

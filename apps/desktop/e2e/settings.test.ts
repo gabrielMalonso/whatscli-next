@@ -4,7 +4,6 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   findChat,
   fits,
-  chooseAccount,
   draft,
   openChat,
   position,
@@ -61,18 +60,11 @@ scenario(
     );
     await page.click('button', 'Configurações');
     await page.find('dialog', 'Configurações');
-    await page.click('button', 'Configurações');
+    await page.click('button', 'Voltar às conversas');
     await page.gone('dialog', 'Configurações');
     assert.equal(await focused(page), 'DIV');
     assert.equal(await draft(page), 'um rascunho');
     await staysAt(page, place);
-
-    // An account in the bar leaves them too.
-    await page.click('button', 'Configurações');
-    await page.find('dialog', 'Configurações');
-    await chooseAccount(page, 'Todas as contas');
-    await page.gone('dialog', 'Configurações');
-    await page.find('option', /^Astronauta Pipoca/);
   },
 );
 

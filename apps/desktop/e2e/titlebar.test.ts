@@ -14,7 +14,6 @@ import { until } from './support/until.ts';
 const showButtons = (page: Page, over: boolean) =>
   page.run((over) => {
     const { classList } = document.documentElement;
-    classList.add('macos');
     classList.toggle('window-buttons', over);
   }, over);
 
@@ -28,7 +27,7 @@ const underButtons = (page: Page, zoom = 1): Promise<string[]> =>
     return (
       [
         ...document.querySelectorAll<HTMLElement>(
-          'button, input, textarea, h1, h2, p, .toast, time, img, [role=option], .viewer .file, dialog:modal:not(.viewer), .reading-pane, .details, .options',
+          'button, input, textarea, h1, h2, p, .toast, time, img, [role=option], .viewer .file, dialog:modal:not(.viewer), .details',
         ),
       ]
         .filter((element) =>
@@ -86,7 +85,6 @@ const inStrip = {
   settings: '.settings header :is(h1, h2, .icon)',
   photo: '.viewer > header :is(.from, .icon)',
   file: '.viewer > header :is(.file, .icon)',
-  accounts: '.account:first-child',
 };
 type InStrip = keyof typeof inStrip;
 
@@ -130,57 +128,64 @@ const apart = (page: Page, strip: number): Promise<string[]> =>
       const pane = document.querySelector(name);
       if (!pane?.checkVisibility({ visibilityProperty: true })) continue;
       const { top, right, bottom } = pane.getBoundingClientRect();
-      off(`${name} top`, top, name === '.details' ? strip + 1 : 0);
+      off(
+        `${name} top`,
+        top,
+        // In a narrow window the accounts are over it.
+        name !== '.details' ? 0 : strip + (innerWidth > 760 ? 1 : 57),
+      );
       off(`${name} right`, right, innerWidth);
-      off(`${name} bottom`, bottom, innerHeight);
+      const foot = name === '.details' && innerWidth <= 760 ? 48 : 0;
+      off(`${name} bottom`, bottom, innerHeight - foot);
       const look = getComputedStyle(pane);
       off(`${name} corner`, parseFloat(look.borderTopRightRadius), 0);
       off(`${name} outline`, 2 * parseFloat(look.borderTopWidth), 0);
     }
-    // One line under the strip and one beside the accounts. They meet, and neither goes further.
-    const accounts = document
-      .querySelector('.accounts')!
+    // One line under the strip, from what is beside the list, or from the edge of the window.
+    const { left: start } = document
+      .querySelector('.place')!
       .getBoundingClientRect();
-    for (const [name, wanted] of [
-      ['::before', [strip, 0, null, accounts.right]],
-      ['::after', [strip, null, 0, accounts.right - 1]],
-    ] as const) {
-      const line = getComputedStyle(document.querySelector('.layout')!, name);
-      const sides = [line.top, line.right, line.bottom, line.left];
-      wanted.forEach((far, side) => {
-        const value = parseFloat(sides[side]!);
-        if (far !== null && !(Math.abs(value - far) < 0.1))
-          found.push(`${name} ${side}: ${value}, not ${far}`);
-      });
-      // One px of the screen, which is from 0.67 to 1.25 of the page with a zoom.
-      const thick = parseFloat(
-        name === '::before' ? line.borderTopWidth : line.width,
+    off('the panes', start, 0);
+    {
+      const line = getComputedStyle(
+        document.querySelector('.layout')!,
+        '::before',
       );
+      const beside = [
+        ...document.querySelectorAll('.reading-pane, .options, .details'),
+      ]
+        .filter((one) => one.checkVisibility({ visibilityProperty: true }))
+        .at(-1)
+        ?.getBoundingClientRect();
+      // With the list in all of the window there is none.
+      const alone =
+        innerWidth <= 760 && document.querySelector('.layout:not(.reading)');
+      const from =
+        alone && !document.querySelector('.settings')
+          ? innerWidth
+          : (beside?.left ?? 0);
+      off('the line, from the top', parseFloat(line.top), strip);
+      off('the line, from the left', parseFloat(line.left), from);
+      off('the line, from the right', parseFloat(line.right), 0);
+      // One px of the screen, which is from 0.67 to 1.25 of the page with a zoom.
+      const thick = parseFloat(line.borderTopWidth);
       if (!(thick > 0.6 && thick < 1.3))
-        found.push(`${name} is ${thick} px thick`);
+        found.push(`the line is ${thick} px thick`);
     }
     // As much room on each side of the rows.
-    const side =
-      document.querySelector('.settings') ?? document.querySelector('.place')!;
-    const { left } = side.getBoundingClientRect();
-    off('what is beside the accounts', left, accounts.right);
     const row = document.querySelector('.settings nav, .list .block');
     if (row?.checkVisibility({ visibilityProperty: true })) {
       const { left: from, right: to } = row.getBoundingClientRect();
       const pane = [...document.querySelectorAll('.reading-pane, .options')]
         .filter((one) => one.checkVisibility({ visibilityProperty: true }))
         .at(-1);
-      off('before the rows', from - left, 8);
+      off('before the rows', from, 8);
       const end = pane?.getBoundingClientRect().left ?? innerWidth;
       // One pane at a time in a narrow window.
       off('after the rows', (end > to ? end : innerWidth) - to, 8);
     }
-    const [first, second] = document.querySelectorAll('.account');
-    const buttons =
-      document.documentElement.classList.contains('window-buttons');
-    const below = buttons ? first : second;
-    if (document.querySelector('.accounts')!.scrollTop === 0)
-      off('accounts', below!.getBoundingClientRect().top, strip + 9);
+    const first = document.querySelector('.account');
+    if (first) off('accounts', first.getBoundingClientRect().top, strip + 8);
     return found;
   }, strip);
 
@@ -226,33 +231,16 @@ scenario(
       page.run(
         () => document.querySelector('.account')!.getBoundingClientRect().top,
       );
-    const system = await firstTop();
     assert.notDeepEqual(await underButtons(page), [], 'the check finds them');
     await showButtons(page, true);
     await clear('the list');
-    // Below the strip then, and in the middle of it before.
-    assert.equal(system, 4);
-    assert.equal(await firstTop(), 65);
+    // Below the strip, as without them.
+    assert.equal(await firstTop(), 64);
 
     for (const [key, zoom] of zooms) {
       await zoomTo(page, key, zoom, 960);
       assert.deepEqual(await underButtons(page, zoom), [], `zoom ${zoom}`);
     }
-
-    // More accounts than fit scroll below the buttons, not under them.
-    await page.resize(480, 320);
-    await page.run(() => {
-      const bar = document.querySelector('.accounts')!;
-      bar.scrollTop = bar.scrollHeight;
-    });
-    assert.ok((await firstTop()) < 65, 'the bar scrolls');
-    assert.equal(
-      await page.run(
-        () => document.querySelector('.accounts')!.getBoundingClientRect().top,
-      ),
-      57,
-    );
-    await page.resize(960, 640);
 
     await chooseAccount(page, 'Todas as contas');
     await clear('all the accounts');
@@ -311,7 +299,7 @@ scenario(
       page.run(() => document.querySelector<HTMLElement>('.list')!.offsetWidth);
     const before = await width();
     await showButtons(page, false);
-    assert.equal(await firstTop(), system);
+    assert.equal(await firstTop(), 64);
     assert.equal(await width(), before);
   },
   { actions: ['send'] },
@@ -333,11 +321,10 @@ async function check(
     await page.resize(width, height);
     const said = `${where}, ${width}`;
     await showButtons(page, false);
-    const all = [...names, 'accounts'] as const;
-    assert.deepEqual(await offMiddle(page, all, 28), [], said);
+    assert.deepEqual(await offMiddle(page, names, 28), [], said);
     assert.deepEqual(await apart(page, 56), [], said);
     await page.resize(width, 400);
-    assert.deepEqual(await offMiddle(page, all, 28), [], `${said}, low`);
+    assert.deepEqual(await offMiddle(page, names, 28), [], `${said}, low`);
     assert.deepEqual(await apart(page, 56), [], `${said}, low`);
     await showButtons(page, true);
     assert.deepEqual(await offMiddle(page, names, 28), [], `${said}, low, mac`);

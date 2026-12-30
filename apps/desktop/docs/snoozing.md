@@ -9,7 +9,7 @@
 - **At its time** it stands in "De volta", after "Fixadas" and before "Esperando você", with a clock on its row, the last one to come back at the top. Its place by time can be far down the list, where nobody would see that it is back. It does not become unread and does not notify.
 - It leaves "De volta" when you open it in this app, and goes to its place by time, or to "Esperando você" when the person wrote last and the chat is unread. A message that comes, or archiving it, takes it out too. An answer from the phone or of an agent does not. One that nobody opens in 30 days goes to its place by itself.
 - After "Trazer de volta" it goes straight to its place by time.
-- **Unread**: while away it does not count, in the bar, in "Não lidas" or on the icon, and neither "Não lidas" nor "Do agente" show it.
+- **Unread**: while away it does not count, over the list, in "Não lidas" or on the icon, and neither "Não lidas" nor "Do agente" show it.
 - **Notifications**: a message that comes brings the chat back and notifies, unless the chat is [muted](notifications.md#muting-a-chat). A notification that was already there stays.
 - **Pinned**: it leaves "Fixadas", and goes back there, with the clock until you open it. In WhatsApp it is pinned all along, and takes one of the three places.
 - **Archived**: an archived chat is only in "Arquivadas", also when it was put off before, unless something you wrote there did not go.

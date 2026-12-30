@@ -168,6 +168,7 @@ class BeforeChange extends Component<Drawn> {
 
 export function List({
   parts,
+  tabbed,
   model,
   box,
   onOpen,
@@ -175,6 +176,8 @@ export function List({
 }: {
   /** One account, or all of them for the list of all, whose rows then say which is theirs. */
   parts: readonly Part[];
+  /** The accounts are over the list, and say which one is on screen. */
+  tabbed: boolean;
   model: ListModel | AllChats;
   /** The rows, for whoever gives them the keyboard back. */
   box: RefObject<HTMLDivElement | null>;
@@ -500,6 +503,7 @@ export function List({
     >
       <Heading
         parts={parts}
+        tabbed={tabbed}
         filter={model.filter}
         count={countIn(model.filter, unread)}
         starred={model.starred}
@@ -681,6 +685,7 @@ type ChatItem = Extract<Item, { type: 'chat' }>;
 /** Whose list this is, and what it shows of it. */
 function Heading({
   parts,
+  tabbed,
   filter,
   count,
   starred,
@@ -689,6 +694,7 @@ function Heading({
   onSearch,
 }: {
   parts: readonly Part[];
+  tabbed: boolean;
   filter: Filter;
   count: string | undefined;
   starred: boolean;
@@ -706,6 +712,7 @@ function Heading({
   const which = several
     ? `${parts.length} contas`
     : formatPhone(`+${account.account}`);
+  const title = tabbed ? 'Conversas' : name;
   const [, called] = filters.find(([one]) => one === filter)!;
   return (
     <header>
@@ -728,12 +735,14 @@ function Heading({
         ) : (
           <>
             <h1
-              aria-label={`${name}, ${which}`}
+              aria-label={[title, tabbed && name, which]
+                .filter(Boolean)
+                .join(', ')}
               title={
                 !several && account.host ? `${which} · ${account.host}` : which
               }
             >
-              {name}
+              {title}
             </h1>
             <button
               type="button"

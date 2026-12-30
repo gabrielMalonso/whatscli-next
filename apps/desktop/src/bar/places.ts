@@ -1,14 +1,20 @@
 /** The place of an account in the bar, whatever is drawn elsewhere for a moment. */
-export type Slot = { top: number; height: number };
+export type Slot = { left: number; width: number };
 
-const middleOf = ({ top, height }: Slot): number => top + height / 2;
+const endOf = ({ left, width }: Slot): number => left + width;
 
-/** How far one goes from a place to another. The first can be smaller, in the strip. */
+/**
+ * How far one goes from its place to another. The chosen one is wider than the others, so it ends
+ * where the last of those that it passes ended, and begins where the first of them began.
+ */
 export const between = (
   slots: readonly Slot[],
   from: number,
   to: number,
-): number => middleOf(slots[to]!) - middleOf(slots[from]!);
+): number =>
+  to > from
+    ? endOf(slots[to]!) - endOf(slots[from]!)
+    : slots[to]!.left - slots[from]!.left;
 
 /** What is dragged by so much stays between the first account and the last. */
 export const within = (
@@ -31,11 +37,18 @@ export function placeAt(
   return slots.reduce((best, _, to) => (far(to) < far(best) ? to : best), from);
 }
 
-/** Where the one at `index` goes, while the one at `from` is over `to`. */
-export function makesRoom(index: number, from: number, to: number): number {
-  if (index > from && index <= to) return index - 1;
-  if (index < from && index >= to) return index + 1;
-  return index;
+/** How far the one at `index` goes, to make room while the one at `from` is over `to`. */
+export function makesRoom(
+  slots: readonly Slot[],
+  index: number,
+  from: number,
+  to: number,
+): number {
+  const gap = slots.length > 1 ? slots[1]!.left - endOf(slots[0]!) : 0;
+  const room = slots[from]!.width + gap;
+  if (index > from && index <= to) return -room;
+  if (index < from && index >= to) return room;
+  return 0;
 }
 
 export function moved<Item>(
@@ -49,21 +62,21 @@ export function moved<Item>(
 }
 
 /** The part of the bar that is seen, and the pointer in it. */
-export type View = { top: number; bottom: number; pointer: number };
+export type View = { left: number; right: number; pointer: number };
 
 /**
  * How fast the bar scrolls while something is dragged near its end, from -1 to 1. It does not once
  * the last account in that direction is seen. All are measured from the same point.
  */
 export function pull(
-  { top, bottom, pointer }: View,
+  { left, right, pointer }: View,
   slots: readonly Slot[],
   edge: number,
 ): number {
   const [first, last] = [slots[0]!, slots.at(-1)!];
-  const up = (top + edge - pointer) / edge;
-  if (up > 0) return first.top < top ? -Math.min(1, up) : 0;
-  const down = (pointer - bottom + edge) / edge;
-  if (down > 0) return last.top + last.height > bottom ? Math.min(1, down) : 0;
+  const back = (left + edge - pointer) / edge;
+  if (back > 0) return first.left < left ? -Math.min(1, back) : 0;
+  const on = (pointer - right + edge) / edge;
+  if (on > 0) return endOf(last) > right ? Math.min(1, on) : 0;
   return 0;
 }

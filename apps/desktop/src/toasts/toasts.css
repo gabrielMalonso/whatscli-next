@@ -2,12 +2,13 @@
 .toasts {
   /* 1 from the foot of the window, -1 from its top. */
   --way: 1;
-  --room: var(--list-width);
+  /* Of the list, or of the window where it has all of it. */
+  --room: var(--column);
   --wide: min(var(--toast-width), var(--room) - 2 * var(--space-large));
 
   position: fixed;
   inset: auto;
-  left: calc(var(--accounts-width) + (var(--room) - var(--wide)) / 2);
+  left: calc((var(--room) - var(--wide)) / 2);
   width: var(--wide);
   height: 0;
   padding: 0;
@@ -36,15 +37,9 @@
 
 .toasts[data-edge='top'] {
   --way: -1;
-  --room: 100vw - var(--accounts-width);
+  --room: 100%;
 
   top: calc(var(--clear) + var(--space));
-}
-
-@media (max-width: 760px) {
-  .toasts {
-    --room: 100vw - var(--accounts-width);
-  }
 }
 
 /*

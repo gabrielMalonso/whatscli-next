@@ -1,4 +1,4 @@
-import { between, makesRoom, moved, placeAt, pull, within } from './places.ts';
+import { makesRoom, moved, placeAt, pull, within } from './places.ts';
 import type { Slot } from './places.ts';
 
 /** How far the mouse goes, in px, before a click is a drag. */
@@ -9,6 +9,11 @@ const fastest = 0.6;
 const allIn = (bar: HTMLElement): HTMLElement[] => [
   ...bar.querySelectorAll<HTMLElement>('[data-account]'),
 ];
+/** The same however large it is drawn, as one that is lifted. */
+const middleOf = (one: HTMLElement): number => {
+  const { left, width } = one.getBoundingClientRect();
+  return left + width / 2;
+};
 const still = (): boolean =>
   matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -17,11 +22,8 @@ const still = (): boolean =>
  * document is as it stays, slides each one from there. `held` goes over the others.
  */
 export function slide(bar: HTMLElement, held: HTMLElement): () => void {
-  const tile = held.querySelector('.tile')!;
-  const { transform } = getComputedStyle(tile);
-  const was = new Map(
-    allIn(bar).map((one) => [one, one.getBoundingClientRect().top]),
-  );
+  const { scale } = getComputedStyle(held);
+  const was = new Map(allIn(bar).map((one) => [one, middleOf(one)]));
   return () => {
     if (still()) return;
     const style = getComputedStyle(bar);
@@ -34,16 +36,16 @@ export function slide(bar: HTMLElement, held: HTMLElement): () => void {
     for (const one of allIn(bar)) {
       for (const before of one.getAnimations()) before.cancel();
       const old = was.get(one);
-      const by = old === undefined ? 0 : old - one.getBoundingClientRect().top;
+      const by = old === undefined ? 0 : old - middleOf(one);
       if (Math.abs(by) < 1) continue;
-      const frames = [{ transform: `translateY(${by}px)` }, {}];
+      const frames = [{ transform: `translateX(${by}px)` }, {}];
       const zIndex = one === held ? 2 : 1;
       one.animate(
         frames.map((frame) => ({ ...frame, zIndex })),
         options,
       );
     }
-    tile.animate([{ transform }, {}], options);
+    held.animate([{ scale }, {}], options);
   };
 }
 
@@ -74,11 +76,11 @@ export function drag(
     // Without what is still on its way to its place.
     for (const one of all)
       for (const motion of one.getAnimations()) motion.cancel();
-    const scroll = bar.scrollTop;
-    const base = scroll - bar.getBoundingClientRect().top;
+    const scroll = bar.scrollLeft;
+    const base = scroll - bar.getBoundingClientRect().left;
     const slots = all.map((one) => {
-      const { top, height } = one.getBoundingClientRect();
-      return { top: top + base, height };
+      const { left, width } = one.getBoundingClientRect();
+      return { left: left + base, width };
     });
     lifted = { slots, scroll };
     bar.dataset.arranging = '';
@@ -106,41 +108,39 @@ export function drag(
   };
 
   const follow = ({ slots, scroll }: NonNullable<typeof lifted>): void => {
-    const by = last.clientY - press.clientY + bar.scrollTop - scroll;
-    held.style.transform = `translateY(${within(slots, from, by)}px)`;
-    // It can leave the bar by as much as the bar is wide: a hand does not go straight.
-    const { left, right, top, bottom, width } = bar.getBoundingClientRect();
+    const by = last.clientX - press.clientX + bar.scrollLeft - scroll;
+    held.style.transform = `translateX(${within(slots, from, by)}px)`;
+    // It can leave the bar by as much as the bar is high: a hand does not go straight.
+    const { left, right, top, bottom, height } = bar.getBoundingClientRect();
     const { clientX: x, clientY: y } = last;
     const away =
-      x < left - width ||
-      x > right + width ||
-      y < top - width ||
-      y > bottom + width;
+      x < left - height ||
+      x > right + height ||
+      y < top - height ||
+      y > bottom + height;
     const over = away ? from : placeAt(slots, from, by);
     if (over === to) return;
     to = over;
     all.forEach((one, index) => {
       if (one === held) return;
-      const far = between(slots, index, makesRoom(index, from, to));
-      one.style.transform = far ? `translateY(${far}px)` : '';
+      const far = makesRoom(slots, index, from, to);
+      one.style.transform = far ? `translateX(${far}px)` : '';
     });
   };
 
   const draw = (now: number): void => {
     if (!lifted) return;
-    const { top } = bar.getBoundingClientRect();
-    // The gear stands over the end of what scrolls.
-    const end = bar.querySelector('.gear')!.getBoundingClientRect().top;
+    const { left, right } = bar.getBoundingClientRect();
     // As the places are measured.
-    const base = bar.scrollTop - top;
+    const base = bar.scrollLeft - left;
     const speed = pull(
-      { top: top + base, bottom: end + base, pointer: last.clientY + base },
+      { left: left + base, right: right + base, pointer: last.clientX + base },
       lifted.slots,
-      held.offsetHeight,
+      bar.offsetHeight,
     );
     // Not as it is only lifted there, on its way to the other end.
-    if (speed * (last.clientY - press.clientY) > 0)
-      bar.scrollTop += speed * fastest * (now - before);
+    if (speed * (last.clientX - press.clientX) > 0)
+      bar.scrollLeft += speed * fastest * (now - before);
     before = now;
     follow(lifted);
     frame = requestAnimationFrame(draw);

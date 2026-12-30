@@ -4,7 +4,7 @@
 
 ## Adding one
 
-"+" in the bar, or "Adicionar conta" in the settings, shows the QR for the phone to read, or a code to type in it when the person prefers to give the number. Once the phone confirms, the app shows the number that WhatsApp gave, asks for a name, and the account enters the bar.
+"Adicionar conta", in [the settings](settings.md), shows the QR for the phone to read, or a code to type in it when the person prefers to give the number. Once the phone confirms, the app shows the number that WhatsApp gave, asks for a name, and the account comes [over the list](../README.md#the-accounts).
 
 - **It is an account of the CLI**, of this computer, with a name of its own: `app-1`, `app-2` and so on, the first that is free. Agents use it with `--account app-1`.
 - **Until it has a name it is in no list.** Given up before the phone confirms, its runtime stops, and the next one to be added takes its directory: nothing is erased. Once the phone has confirmed, only the name is missing, also when the app ended there: "+" then goes straight to it.
@@ -18,7 +18,7 @@
 | --------------------- | ------------------------------------------------------------------------------------- | ---------------------------------- |
 | **The app opens**     | It turns on the runtime of each active account that is off                            | It only connects                   |
 | **The app ends**      | It turns off what it turned on, but the accounts with "Continuar com o app fechado"   | It only disconnects                |
-| **"Ligada" off**      | The account stays in the bar, faded; its runtime stops if the app turned it on        | It leaves the app; agents go on    |
+| **"Ligada" off**      | The account stays over the list, faded; its runtime stops if the app turned it on     | It leaves the app; agents go on    |
 | **Remover**           | It leaves the app, and the phone when the app made it or the person ticks that choice | It leaves the app, never the phone |
 | **The window closes** | On macOS nothing: the Dock brings it back. On Linux that ends the app                 | The same                           |
 
@@ -33,12 +33,12 @@
 
 ## Their order
 
-An account is dragged up or down in the bar, also one that is off (owner, 2026-12-29, who has not reviewed this text yet). "Todas" and what is below the accounts stay where they are. With the keyboard on an account, Alt+↑ and Alt+↓ (⌥ on a Mac) move it, and a screen reader hears its new place.
+An account is dragged along its row over the list, also one that is off (owner, 2026-12-29, who has not reviewed this text yet). "Todas" stays where it is. With the keyboard on an account, Alt+← and Alt+→ (⌥ on a Mac) move it, and a screen reader hears its new place.
 
-- **The order is that of the rows of the accounts file**, so it is the same in the bar, in **Contas** and in the search window, and stays after the app closes. The app moves whole rows, and only when its list and the file have the same accounts: after a change by hand, nothing moves until the app opens again, and it says so.
+- **The order is that of the rows of the accounts file**, so it is the same over the list, in **Contas** and in the search window, and stays after the app closes. The app moves whole rows, and only when its list and the file have the same accounts: after a change by hand, nothing moves until the app opens again, and it says so.
 - **Nothing else changes with it**: no account is turned on, off or connected again, each keeps its color, and what is on screen stays, also when the first account was there only for being the first.
-- **A click stays a click** until the mouse goes 4 px. Esc, or letting go away from the bar, puts the account back.
-- Where the accounts do not fit, the bar scrolls while one is held near its end.
+- **A click stays a click** until the mouse goes 4 px. Esc, or letting go away from the row, puts the account back.
+- Where the accounts do not fit, the row scrolls while one is held near its end.
 
 ## Where the CLI is
 

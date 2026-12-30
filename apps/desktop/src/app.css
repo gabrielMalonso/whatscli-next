@@ -128,91 +128,49 @@ textarea + scroll-bar > i {
 .layout {
   position: relative;
   display: grid;
-  grid-template-columns: var(--accounts-width) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
   height: 100%;
+  /* How wide the list is, and where the line under the strip begins: after it. */
+  --column: var(--list-width);
+  --line-from: var(--column);
+  /* What the list leaves for the accounts. One alone is not there: the name of the list says it. */
+  --accounts-room: 0px;
+
+  &.tabbed {
+    --accounts-room: var(--accounts-height);
+  }
+
+  &.in-settings {
+    --line-from: var(--sections-width);
+  }
+
+  /* The conversation, or the page of the agents, has all of the window. */
+  &.alone {
+    --line-from: 0px;
+  }
 }
 
-/* Under the strip and beside the accounts, over everything: the two lines meet in one corner, and
-   nothing parts the buttons of the window from what is under and beside them. */
-.layout::before,
-.layout::after {
+/* The list has all of the window, and then no line, which is for what is beside it. */
+@media (max-width: 760px) {
+  .layout {
+    --column: 100%;
+
+    &.in-settings {
+      --line-from: 0px;
+    }
+  }
+}
+
+/* Under the strip and over everything, beside the list. */
+.layout::before {
   position: absolute;
-  inset: var(--strip) 0 auto var(--accounts-width);
+  inset: var(--strip) 0 auto var(--line-from);
   z-index: 2;
   /* As the other lines, never thicker than they are with a zoom. */
   border-top: var(--separator) solid var(--line);
   pointer-events: none;
   content: '';
-}
-
-.layout::after {
-  inset: var(--strip) auto 0 calc(var(--accounts-width) - var(--separator));
-  width: var(--separator);
-  border: 0;
-  background: var(--line);
-}
-
-/* Only signs, as in WhatsApp Web: it scrolls when they do not fit. */
-.accounts {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--space) / 2);
-  align-items: center;
-  /* Outside what scrolls, so that no account goes under the buttons of the window. */
-  margin-top: calc(var(--strip) + var(--separator));
-  padding: var(--space) 0 calc(var(--space) * 0.75);
-  overflow: hidden auto;
-  grid-row: 1 / -1;
-  /* The gear covers the end of it. */
-  scroll-padding-bottom: calc(var(--control) + 2 * var(--space));
-  isolation: isolate;
-}
-
-/* Without the buttons, the first one is in the strip, and the others begin below it as they do. */
-:root:not(.window-buttons) .accounts {
-  margin-top: 0;
-  padding-top: calc(var(--space) / 2);
-
-  > .account:first-child {
-    width: calc(var(--strip) - var(--space));
-    height: calc(var(--strip) - var(--space));
-    margin-bottom: calc(var(--space) + var(--separator));
-  }
-}
-
-.account {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: calc(var(--control) + 1.5 * var(--space));
-  height: calc(var(--control) + 1.5 * var(--space));
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: none;
-  color: var(--text-soft);
-  font: inherit;
-}
-
-/* What is dragged follows the mouse, over the others, which make it room. */
-.account[data-held] {
-  z-index: 1;
-
-  > .tile {
-    transform: scale(var(--lift));
-    box-shadow: var(--menu-shadow);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .account > .tile {
-    transition: transform var(--time-over) var(--ease);
-  }
-
-  .accounts[data-arranging] > .account:not([data-held]) {
-    transition: transform var(--time-row) var(--row-ease);
-  }
 }
 
 /* Only for a screen reader. */
@@ -223,46 +181,6 @@ textarea + scroll-bar > i {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-/* Always in sight, also when the accounts do not fit. */
-.gear {
-  position: sticky;
-  z-index: 3;
-  bottom: calc(var(--space) * -0.75);
-  margin-top: auto;
-  /* Over the accounts that scroll. */
-  --plate: var(--background);
-
-  .icon {
-    width: var(--control);
-    height: var(--control);
-    padding: calc((var(--control) - var(--icon-gear)) / 2);
-    border-radius: var(--radius-full);
-    stroke-width: 1.8;
-  }
-
-  &[aria-current='true'] .icon {
-    background: var(--opened);
-  }
-}
-
-/* Outside, where the number does not cover it. */
-.account:focus-visible {
-  outline-offset: 0;
-}
-
-.account:hover {
-  background: var(--hover);
-}
-
-.account[aria-current='true'] {
-  background: var(--selected);
-  color: var(--text);
-}
-
-.account[aria-current='true'] > .tile {
-  outline: var(--ring) solid var(--main);
 }
 
 .tile {
@@ -287,10 +205,6 @@ textarea + scroll-bar > i {
   place-items: center;
   padding-top: inherit;
   border-radius: inherit;
-}
-
-.account-all {
-  padding-top: 0;
 }
 
 /* Only gives a color to what is in it. */
@@ -380,7 +294,7 @@ textarea + scroll-bar > i {
 /* What the settings and the page of the agents cover keeps its place and size, so its scrolling stays. */
 .place {
   display: grid;
-  grid-area: 1 / 2;
+  grid-area: 1 / 1;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   min-height: 0;
 }
@@ -403,7 +317,7 @@ textarea + scroll-bar > i {
 .settings {
   position: relative;
   z-index: 1;
-  grid-area: 1 / 2;
+  grid-area: 1 / 1;
   width: auto;
   max-width: none;
   height: auto;
@@ -427,6 +341,12 @@ textarea + scroll-bar > i {
   padding: 0 var(--space-large);
 }
 
+/* In the corner of the window, clear of its buttons. */
+.agents > header,
+.settings .sections > header {
+  padding-left: var(--beside-buttons);
+}
+
 .agents > header button,
 .settings header button {
   display: flex;
@@ -438,17 +358,22 @@ textarea + scroll-bar > i {
 .chats {
   display: grid;
   grid-template-columns: var(--list-width) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
+  /* The list, the audio that plays out of its chat, and the room of `.tools`. */
+  grid-template-rows: minmax(0, 1fr) auto var(--tools-height);
   min-height: 0;
 
-  > .reading-pane {
+  > .list {
+    grid-area: 1 / 1;
+  }
+
+  > :is(.reading-pane, .details) {
     grid-area: 1 / 2 / -1;
   }
 }
 
 /* Nothing scrolls into the strip. */
 .welcome,
-.place > .details {
+.chats > .details {
   margin-top: calc(var(--strip) + var(--separator));
 }
 
@@ -469,7 +394,7 @@ textarea + scroll-bar > i {
   position: absolute;
   z-index: 1;
   top: calc((var(--strip) - var(--avatar-small)) / 2);
-  left: var(--space);
+  left: calc(var(--space) + var(--buttons-width));
   display: none;
   place-items: center;
   width: var(--avatar-small);
@@ -561,11 +486,8 @@ textarea + scroll-bar > i {
 .chats.one-pane {
   grid-template-columns: minmax(0, 1fr);
 
-  > * {
-    grid-area: 1 / 1;
-  }
-
   > .reading-pane {
+    grid-area: 1 / 1 / -1;
     border-left: 0;
   }
 
@@ -579,7 +501,31 @@ textarea + scroll-bar > i {
   }
 
   .conversation > header {
-    padding-left: calc(var(--avatar-small) + 2 * var(--space));
+    padding-left: calc(
+      var(--avatar-small) + 2 * var(--space) + var(--buttons-width)
+    );
+  }
+}
+
+/* An account that shows no chats has the place of the conversation, or all below its sign. */
+.chats > .details {
+  border-left: var(--separator) solid var(--line);
+}
+
+@media (max-width: 760px) {
+  .chats.without {
+    grid-template-columns: minmax(0, 1fr);
+
+    > .details {
+      grid-area: 1 / 1;
+      margin-top: calc(var(--strip) + var(--separator) + var(--accounts-room));
+      border-left: 0;
+    }
+  }
+
+  .panel > header,
+  .settings .options > header {
+    padding-left: var(--beside-buttons);
   }
 }
 

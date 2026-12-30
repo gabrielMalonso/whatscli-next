@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import {
+  chooseAccount,
   draft,
   findChat,
   openChat,
@@ -382,7 +383,7 @@ scenario(
   'the chats that are away open and close from where they are, and the list above them stays',
   async (world) => {
     const page = await world.open();
-    await page.resize(1000, 700);
+    await page.resize(1000, 800);
     const snooze = async (name: RegExp) => {
       const row = await findChat(page, name);
       // Clear of the bar and of the last words, which are over the end of the list.
@@ -476,5 +477,67 @@ scenario(
       await page.run(() => document.body.matches('[data-moved]')),
       false,
     );
+  },
+);
+
+scenario(
+  'the name of an account opens as the one before closes, and its chats come from the side it is at',
+  async (world) => {
+    writeFileSync(world.preferences, '{ "pace": "loose" }', { mode: 0o600 });
+    const page = await world.open();
+    await page.resize(1000, 700);
+    const [first, second] = world.accounts;
+    await page.run(() => {
+      const { dataset } = document.body;
+      dataset.sides = '';
+      document.addEventListener(
+        'animationstart',
+        ({ animationName, target }) => {
+          const element = target as HTMLElement;
+          if (animationName !== 'motion-side') return;
+          if (!element.classList.contains('all')) return;
+          const { left } = element.getBoundingClientRect();
+          const { left: end } = element.parentElement!.getBoundingClientRect();
+          dataset.sides += left < end ? 'left ' : 'right ';
+        },
+      );
+    });
+    /** The text of each account whose name is open, and what is left of the last movement. */
+    const state = () =>
+      page.run(() => ({
+        open: [...document.querySelectorAll<HTMLElement>('.account')]
+          .filter(
+            (one) =>
+              one.querySelector<HTMLElement>('.drawer')!.offsetWidth > 0 ||
+              one.offsetWidth !== one.offsetHeight,
+          )
+          .map(({ textContent }) => textContent),
+        side: document.querySelector('.place')!.getAttribute('data-side'),
+        sides: document.body.dataset.sides,
+      }));
+    const settles = async (name: string, sides: string) => {
+      await still(page);
+      const { open, ...rest } = await state();
+      assert.equal(open.length, 1, open.join());
+      assert.ok(open[0]!.endsWith(name), open[0]);
+      assert.deepEqual(rest, { side: null, sides });
+    };
+    await chooseAccount(page, second.name);
+    await settles(second.name, 'right ');
+    await chooseAccount(page, first.name);
+    await settles(first.name, 'right left ');
+    // Another one before the first ends: each name goes on from where it is.
+    await page.run(
+      (names) => {
+        for (const name of names)
+          [...document.querySelectorAll<HTMLElement>('.account')]
+            .find(({ title }) => title.startsWith(name))!
+            .click();
+      },
+      [second.name, 'Todas'],
+    );
+    await still(page);
+    assert.equal((await state()).open.length, 1);
+    assert.ok((await state()).open[0]!.endsWith('Todas'));
   },
 );
