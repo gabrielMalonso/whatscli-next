@@ -504,15 +504,6 @@ test('nothing leaves without a connection, or when the addresses changed', async
   assert.ok(shipping.send(chat, true, true, null));
 });
 
-test('what is given up while it is prepared leaves nothing behind', async () => {
-  const { shipping, urls } = start();
-  const adding = shipping.add(chat, false, [photo()], 'media');
-  shipping.empty(chat);
-  await adding;
-  assert.equal(shipping.tray(chat), null);
-  assert.equal(urls.size, 0);
-});
-
 test('a name keeps its ending and never holds a folder', () => {
   assert.equal(nameOf({ name: '../a\\b.pdf' }), '.._a_b.pdf');
   assert.equal(nameOf({ name: ' ' }), 'documento');

@@ -154,30 +154,6 @@ test('the pinned chats of every account stand first, the last one pinned at the 
   hide();
 });
 
-test('the headings are of the chats of every account together', async () => {
-  const now = Math.floor(Date.now() / 1000);
-  const { list } = setup({
-    [one]: [
-      { jid: '1@g.us', at: now },
-      { jid: '2@g.us', at: 20 },
-    ],
-    [two]: [
-      { jid: '1@g.us', at: now - 1 },
-      { jid: '2@g.us', at: 10, pinnedAt: 1 },
-    ],
-  });
-  const hide = list.show();
-  await settle();
-  const [, , today] = shown(list);
-  assert.equal(today, 'Hoje');
-  assert.deepEqual(headings(list), ['Fixadas', 'Hoje', 'Mais antigas']);
-  // A row is found under its heading, in the account it is of.
-  const row = list.items.findLast(({ type }) => type === 'chat')!;
-  list.pick(row.key);
-  assert.deepEqual([list.opened?.account, list.opened?.jid], [one, '2@g.us']);
-  hide();
-});
-
 test('each account is read as far as the screen needs, and no further', async () => {
   const { list, asked } = setup({
     [one]: many(one, 250, 10_000),

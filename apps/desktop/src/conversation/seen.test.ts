@@ -73,12 +73,15 @@ test('an unread chat is read once, after a moment on it', (t) => {
   assert.deepEqual(asked, ['m1']);
 });
 
-test('one that is left before that moment stays unread', (t) => {
-  const { asked, then, leave } = setup(t);
+test('one that is left before that moment stays unread, and the next has a moment of its own', (t) => {
+  const { asked, then, leave, open } = setup(t);
   then({}, restMs - 1);
   leave();
-  t.mock.timers.tick(restMs);
+  open();
+  t.mock.timers.tick(1);
   assert.deepEqual(asked, []);
+  t.mock.timers.tick(restMs);
+  assert.deepEqual(asked, ['m1']);
 });
 
 for (const [name, waits, comes] of [

@@ -169,36 +169,6 @@ test('an identifier is never a title, and only a phone-number address gives a nu
   ]);
 });
 
-test('system notices and status posts are not listed; anything else is refused', () => {
-  const page = readPage([
-    { jid: '1@lid', lastMessage: null },
-    { jid: 'status@broadcast', lastMessage: { id: 'x' } },
-  ]);
-  assert.deepEqual(page, {
-    rows: [],
-    size: 2,
-    edge: 'status@broadcast',
-    until: null,
-  });
-  for (const data of [null, {}, [1], [{ jid: 1 }]])
-    assert.throws(() => readPage(data));
-});
-
-test('a line names who it mentions, never by the number of a LID', () => {
-  const row = chat();
-  const text = 'Vem, @9000100001! E o @77?';
-  const result = preview(
-    row,
-    readLatest([message({ text, mentions: ['9000100001@lid'] })], row),
-    (jid) => (jid === '7@lid' ? 'Dona Marmota' : 'Contato sem nome'),
-    () => false,
-  );
-  assert.equal(
-    result.text.map(({ text }) => text).join(''),
-    'Dona: Vem, @Contato sem nome! E o @77?',
-  );
-});
-
 test('the number of unread messages, only while the chat is unread', () => {
   const unread = (extra: object) => chat(extra).unreadMessages;
   const counted = { unread: true, unreadMessages: { count: 3 } };

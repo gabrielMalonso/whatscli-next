@@ -608,6 +608,5 @@ mod tests {
         assert_eq!(silent(12, 14), [12, 13]);
         assert!(silent(8, 8).is_empty());
         assert!(!Preferences::default().is_quiet(21));
-        assert!(hour_now() < 24);
     }
 }

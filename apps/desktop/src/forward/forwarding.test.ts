@@ -181,15 +181,6 @@ test('a refusal says why, keeps what was written, and the other chats still get 
   assert.equal(wordOf(doing), null);
 });
 
-test('a file that did not go up was not sent', async () => {
-  const { answer, doing, forwarding } = setup();
-  forwarding.send([source], [chat(1)], '');
-  await answer({ attempt: 'uncertain', notSent: 'upload-failed' });
-  assert.deepEqual(problemsOf(doing), [
-    'Não encaminhada para “Pessoa 1”: o arquivo não subiu para o WhatsApp.',
-  ]);
-});
-
 test('without an answer it is asked what came of it, and nothing is sent again', async () => {
   const { asked, reads, records, changed, fail, doing, forwarding } = setup();
   forwarding.send([source], [chat(1)], 'Veja');

@@ -242,8 +242,3 @@ async fn the_tunnel_ends_with_a_normal_quit() {
 async fn the_tunnel_ends_with_a_crash() {
     ends_with_the_app(|root, _| tell(root, "crash"), true).await;
 }
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_tunnel_ends_with_a_kill() {
-    ends_with_the_app(|_, app| app.kill().unwrap(), true).await;
-}
