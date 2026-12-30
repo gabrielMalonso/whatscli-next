@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { CommandError } from '../src/errors.js';
+import type { RequestRecord } from '../src/store.js';
 import { sdkRuntime } from './fixtures/sdk-runtime.js';
 import { GROUP, jids } from './sdk-shapes/harness.js';
 
+type Marked = RequestRecord & { request: RequestRecord };
 type Fixture = Awaited<ReturnType<typeof sdkRuntime>>;
 
 const theirs = { id: 'theirs', fromMe: false };
@@ -29,7 +32,11 @@ const losses: Record<string, (f: Fixture) => void> = {
     f.silence(({ attrs }) => attrs.xmlns === 'usync'),
   'no answer about keys': (f) =>
     f.silence(({ attrs }) => attrs.xmlns === 'encrypt'),
-  'a connection that is closing': (f) => f.closing(),
+  'a connection that begins to close between two questions': (f) =>
+    f.silence(({ attrs }) => {
+      if (attrs.xmlns === 'usync') f.closing();
+      return false;
+    }),
   'a connection that closes during a question': (f) => {
     f.silence();
     setTimeout(f.closed, 5_000);
@@ -57,14 +64,29 @@ for (const [chat, { jid, quote }] of Object.entries(chats))
     );
 
 test(
-  'a message that waited behind another one is known too',
+  'nothing is sent or recorded while the SDK closes the connection, and a queued change waits',
   over(async (f) => {
     f.silence();
-    const first = await f.execute({ ...text, jid: GROUP });
+    const { notSent } = await f.execute({ ...text, jid: GROUP });
+    assert.equal(notSent, 'connection-lost');
     f.closing();
-    const second = await f.execute({ ...text, jid: GROUP, key: 'second' });
-    for (const { notSent } of [first, second])
-      assert.equal(notSent, 'connection-lost');
+    const behind = f.execute({ ...text, jid: GROUP, key: 'behind' });
+    await assert.rejects(behind, (error: CommandError) => {
+      assert.equal(error.code, 'PRECONDITION_FAILED');
+      assert.partialDeepStrictEqual(error.details, {
+        reason: 'connection-not-open',
+        connection: 'close',
+      });
+      return true;
+    });
+    const record = { command: 'request', key: 'behind' };
+    assert.equal(await f.execute(record), null);
+    const archive = { command: 'archive', key: 'archive', value: true };
+    const queued = await f.execute({ ...archive, jid: GROUP, queued: true });
+    assert.partialDeepStrictEqual((queued as Marked).request, {
+      attempt: 'uncertain',
+      queue: { status: 'queued', attempts: 0 },
+    });
   }),
 );
 
