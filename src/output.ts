@@ -142,13 +142,7 @@ function mediaDetails(
 }
 
 /** A sender clock in milliseconds; absent, malformed or nonpositive is unknown. */
-function millis(value: unknown): number | null {
-  const number =
-    value !== null && typeof value === 'object'
-      ? toNumber(value as Parameters<typeof toNumber>[0])
-      : Number(value ?? NaN);
-  return Number.isSafeInteger(number) && number > 0 ? number : null;
-}
+const millis = (value: unknown): number | null => byteCount(value) || null;
 
 type ReactionCandidate = {
   /** Empty means a removal. */

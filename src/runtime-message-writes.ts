@@ -1,6 +1,5 @@
 import type { Contact, WAPatchCreate, WASocket } from 'baileys';
 import {
-  deletedKey,
   deletionTarget,
   ownDevicesPatch,
   ownDevicesTarget,
@@ -28,6 +27,9 @@ export type MessageCommand = Extract<
 >;
 
 type Perform = typeof performOperation;
+/** What `perform` takes after the store. */
+export type PerformArgs =
+  Parameters<Perform> extends [Store, ...infer Rest] ? Rest : never;
 
 /** What every write of the runtime shares: see `chatWrites`. */
 type Source = {
@@ -38,18 +40,12 @@ type Source = {
   sendChatPatch: (key: string, patch: WAPatchCreate) => Promise<unknown>;
   /** Waits a little for a reading that tells of the sounds of the favorites. */
   learnSounds: () => Promise<void>;
-  perform: (
-    state: Execution,
-    ...args: Parameters<Perform>
-  ) => ReturnType<Perform>;
+  perform: (state: Execution, ...args: PerformArgs) => ReturnType<Perform>;
   peerRecipient: (
     record: RequestRecord,
   ) => ReturnType<typeof peerRecipientAttributes>;
   /** The same object as the other writes, or one key could be used twice at once. */
-  sendPreparation: Pick<
-    NonNullable<Parameters<Perform>[5]>,
-    'pending' | 'route'
-  >;
+  sendPreparation: Pick<NonNullable<PerformArgs[4]>, 'pending' | 'route'>;
   validateTarget: (named: string | undefined, sending?: boolean) => void;
 };
 
@@ -84,7 +80,6 @@ export function messageWrites({
         const target = () => reactionTarget(store, jid, command.target);
         return perform(
           state,
-          store,
           command.key,
           operation,
           () => validateTarget(jid, true),
@@ -123,7 +118,6 @@ export function messageWrites({
         const find = () => starTarget(store, jid, target);
         return perform(
           state,
-          store,
           command.key,
           { kind: 'star', jid, target, value },
           () => validateTarget(jid),
@@ -150,7 +144,6 @@ export function messageWrites({
         let sticker: Awaited<ReturnType<typeof stickerToFavorite>> | undefined;
         return perform(
           state,
-          store,
           key,
           operation,
           () => validateTarget(chat),
@@ -176,7 +169,6 @@ export function messageWrites({
         const pin = pinningOf(store, command, () => clock.now());
         return perform(
           state,
-          store,
           command.key,
           pin.operation,
           () => {
@@ -186,7 +178,7 @@ export function messageWrites({
           async (messageId, destination, record) =>
             connected().sendMessage(
               destination,
-              pinContent(record.operation, deletedKey(record.target!), me()),
+              pinContent(record.operation, reactionKey(record.target!), me()),
               { messageId: messageId!, ...peerRecipient(record) },
             ),
           {
@@ -203,7 +195,6 @@ export function messageWrites({
           const find = () => ownDevicesTarget(store, jid, target);
           return perform(
             state,
-            store,
             command.key,
             { kind: 'delete-for-me', jid, target },
             () => validateTarget(jid),
@@ -219,7 +210,6 @@ export function messageWrites({
         }
         return perform(
           state,
-          store,
           command.key,
           { kind: 'delete', jid, target, for: command.for },
           () => validateTarget(jid, true),
@@ -228,7 +218,7 @@ export function messageWrites({
             if (!record.target) throw new Error('Missing persisted target');
             return connected().sendMessage(
               destination,
-              { delete: deletedKey(record.target) },
+              { delete: reactionKey(record.target) },
               { messageId, ...peerRecipient(record) },
             );
           },
@@ -244,7 +234,6 @@ export function messageWrites({
         const operation = { kind: 'edit' as const, jid, target, text, at: 0 };
         return perform(
           state,
-          store,
           command.key,
           operation,
           () => {
@@ -255,7 +244,7 @@ export function messageWrites({
           async (messageId, destination, record) =>
             connected().sendMessage(
               destination,
-              editContent(record.operation, deletedKey(record.target!)),
+              editContent(record.operation, reactionKey(record.target!)),
               { messageId: messageId!, ...peerRecipient(record) },
             ),
           {

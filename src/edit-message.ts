@@ -1,6 +1,6 @@
 import { normalizeMessageContent, toNumber } from 'baileys';
 import type { AnyMessageContent, WAMessageKey, proto } from 'baileys';
-import { CommandError } from './errors.js';
+import { refuse } from './errors.js';
 import { isViewOnce, mentionsOf, messageOutput } from './output.js';
 import type { MessageSelector } from './protocol.js';
 import type { ReactionTarget } from './reaction.js';
@@ -13,12 +13,6 @@ import { encode } from './store-codec.js';
 const EDIT_WINDOW_MS = 15 * 60 * 1000;
 
 type Edit = Extract<Operation, { kind: 'edit' }>;
-
-function refuse(reason: string, message: string): never {
-  throw new CommandError('PRECONDITION_FAILED', message, {
-    details: { reason },
-  });
-}
 
 /** Select one stored text or caption of the account that WhatsApp would still let a person edit. */
 export function editTarget(

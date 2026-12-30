@@ -33,6 +33,8 @@ import { messageSound } from './sticker-sound.js';
 import { soundView } from './sticker-sounds.js';
 import type { VoicePlays } from './voice-plays.js';
 
+const MAX_LISTED = 20;
+
 /** What it needs from the store. */
 type Source = Pick<
   StoreRecords,
@@ -284,7 +286,6 @@ export class MessageHistory {
   newerIncoming(
     jid: string,
     expected: string | null,
-    limit = 20,
   ): {
     messages: LatestIncoming[];
     truncated: boolean;
@@ -293,7 +294,7 @@ export class MessageHistory {
     const { rows, truncated, afterStored } = this.incomingAfterRows(
       jid,
       expected,
-      limit,
+      MAX_LISTED,
     );
     return {
       messages: rows.map(({ json: _json, ...message }) => message),
@@ -303,10 +304,10 @@ export class MessageHistory {
   }
 
   /** Counted incoming messages that have no readable content yet, oldest first. */
-  unavailableIncoming(
-    jid: string,
-    limit = 20,
-  ): { messages: LatestIncoming[]; truncated: boolean } {
+  unavailableIncoming(jid: string): {
+    messages: LatestIncoming[];
+    truncated: boolean;
+  } {
     const messages: LatestIncoming[] = [];
     for (const { json: _json, ...message } of this.incomingByArrival(
       jid,
@@ -314,7 +315,7 @@ export class MessageHistory {
       0,
       true,
     )) {
-      if (messages.length === limit) return { messages, truncated: true };
+      if (messages.length === MAX_LISTED) return { messages, truncated: true };
       messages.push(message);
     }
     return { messages, truncated: false };

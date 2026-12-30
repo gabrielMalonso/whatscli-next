@@ -186,10 +186,7 @@ export const labelOf = (store: Store, sha256: string): string | null =>
     .find((one) => one !== null) ?? null;
 
 const label = (found: FoundSticker | undefined): string | null =>
-  stringOf(
-    (found?.media.marks as { accessibilityLabel?: unknown } | undefined)
-      ?.accessibilityLabel,
-  );
+  stringOf(found?.media.marks?.accessibilityLabel);
 
 /** The stickers that the account sent, from any of its devices, the last one first. */
 export function recentStickers(

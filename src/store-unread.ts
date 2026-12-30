@@ -1,4 +1,3 @@
-import type { StatementSync } from 'node:sqlite';
 import type { Chat, ChatUpdate, WAMessage } from 'baileys';
 import { isLid } from './identity.js';
 import { chatOutput, isUnreadCount } from './output.js';
@@ -9,6 +8,7 @@ import {
   unreadWeight,
 } from './store-classify.js';
 import { decode, decodeMessage } from './store-codec.js';
+import type { Contacts } from './store-contacts.js';
 import { unreadJournal } from './store-unread-journal.js';
 import type {
   CliRead,
@@ -16,6 +16,7 @@ import type {
   OrphanReceipt,
   OwnReadCoverage,
   PendingChatState,
+  StoreRecords,
   UnreadBase,
   UnreadMessages,
 } from './store-types.js';
@@ -24,22 +25,18 @@ import type {
 const UNREAD_MESSAGES_LIMIT = 1000;
 
 /** What the number of unread messages needs from the store. */
-type Source = {
-  transaction(work: () => void): void;
-  statement(sql: string): StatementSync;
-  get<T>(category: string, id: string): T | undefined;
-  set(category: string, id: string, value: unknown): void;
-  event(kind: string, data: unknown): void;
-  chat(jid: string): Chat | undefined;
-  /** The JID, then the person's other one when proven. */
-  halves(jid: string): string[];
-  hasIncoming(jid: string, id: string): boolean;
-  /** Messages the journal or the chat row names and that were never stored. */
-  unstored(
-    jid: string,
-    chat?: ChatUpdate,
-  ): { id: string; timestamp: number | null }[];
-};
+type Source = Pick<
+  StoreRecords,
+  'transaction' | 'statement' | 'get' | 'set' | 'event'
+> &
+  Pick<Contacts, 'chat' | 'halves'> & {
+    hasIncoming(jid: string, id: string): boolean;
+    /** Messages the journal or the chat row names and that were never stored. */
+    unstored(
+      jid: string,
+      chat?: ChatUpdate,
+    ): { id: string; timestamp: number | null }[];
+  };
 
 /** A point up to which everything was read. */
 type Read = { timestamp: number; ids?: string[] };

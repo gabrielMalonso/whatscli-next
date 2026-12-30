@@ -246,7 +246,9 @@ test('only messages with their own bubble count', () =>
       false,
     );
     assert.deepEqual(
-      store.chatReadRange(pn)?.messages?.some((one) => one.key?.id === 'pin'),
+      store.ranges
+        .chatReadRange(pn)
+        ?.messages?.some((one) => one.key?.id === 'pin'),
       false,
     );
   }));

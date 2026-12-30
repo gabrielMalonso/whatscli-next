@@ -189,7 +189,7 @@ for (const [name, chat, participant] of [
       });
       store.observeMessage({ ...notification, messageTimestamp: T + 30 });
       store.updateMessage(update);
-      const range = store.chatReadRange(chat);
+      const range = store.ranges.chatReadRange(chat);
       assert.equal(range?.lastMessageTimestamp, T);
       assert.deepEqual(
         range?.messages?.map(({ key }) => key?.id),

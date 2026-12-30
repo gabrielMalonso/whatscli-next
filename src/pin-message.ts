@@ -6,11 +6,11 @@ import type {
   WAMessageKey,
   WASocket,
 } from 'baileys';
-import { bubble, deletedKey } from './delete-message.js';
-import { CommandError } from './errors.js';
+import { bubble } from './delete-message.js';
+import { refuse } from './errors.js';
 import { ownJids } from './own-jids.js';
 import type { MessageSelector, PinDuration } from './protocol.js';
-import { readGroup } from './reaction.js';
+import { reactionKey, readGroup } from './reaction.js';
 import type { ReactionTarget } from './reaction.js';
 import { receiptUserJid } from './send-route.js';
 import type { Operation, RequestRecord, Store } from './store.js';
@@ -24,12 +24,6 @@ const SECONDS = { '24h': 86_400, '7d': 604_800, forever: 0 } satisfies Record<
   PinDuration,
   number
 >;
-
-function refuse(reason: string, message: string, more: object = {}): never {
-  throw new CommandError('PRECONDITION_FAILED', message, {
-    details: { reason, ...more },
-  });
-}
 
 /** Select one stored message to pin or unpin for everyone in the chat. */
 function pinTarget(
@@ -137,7 +131,7 @@ export function acceptedPin(
     status: proto.WebMessageInfo.Status.SERVER_ACK,
     message: {
       pinInChatMessage: {
-        key: deletedKey(target),
+        key: reactionKey(target),
         type: value ? PIN_FOR_ALL : UNPIN_FOR_ALL,
         senderTimestampMs: at,
       },

@@ -330,15 +330,7 @@ export function recordChatEvents(
   current.ev.on('messages.delete', (event) =>
     persist(() => store.deleteMessages(withDeletionAuthors(event))),
   );
-  function observeMessageKey(
-    key: {
-      id?: string | null;
-      remoteJid?: string | null;
-      fromMe?: boolean | null;
-      participant?: string | null;
-    },
-    status?: number | null,
-  ): void {
+  function observeMessageKey(key: WAMessageKey, status?: number | null): void {
     if (!observability.enabled) return;
     observability.record('diagnostic', {
       label: 'receipt',

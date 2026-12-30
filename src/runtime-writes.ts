@@ -10,7 +10,7 @@ import { chatChangeQueue } from './chat-change-queue.js';
 import type { ChangeRequest } from './chat-change-queue.js';
 import type { Change, ChangeOperation } from './chat-changes.js';
 import { contactCard } from './contact-card.js';
-import { CommandError } from './errors.js';
+import { CommandError, refuse } from './errors.js';
 import { groupForSend, oneSend } from './group-for-send.js';
 import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
@@ -22,7 +22,11 @@ import { prepareQuote, quotedMessage } from './quoted-text.js';
 import { readGroup } from './reaction.js';
 import type { ChatPatch } from './runtime-app-state.js';
 import { messageWrites } from './runtime-message-writes.js';
-import type { Execution, MessageCommand } from './runtime-message-writes.js';
+import type {
+  Execution,
+  MessageCommand,
+  PerformArgs,
+} from './runtime-message-writes.js';
 import { peerRecipientAttributes, unprovenRoute } from './send-route.js';
 import type { SendRoute } from './send-route.js';
 import type { Operation, RequestRecord, Store } from './store.js';
@@ -89,13 +93,13 @@ export function chatWrites({
 }: Source) {
   function perform(
     state: Execution,
-    ...args: Parameters<typeof performOperation>
+    ...args: PerformArgs
   ): ReturnType<typeof performOperation> {
-    args[6] = (phase) => {
+    args[5] = (phase) => {
       if (phase === 'invoke') state.invoked = true;
       else state.replay = true;
     };
-    return oneSend(() => performOperation(...args));
+    return oneSend(() => performOperation(store, ...args));
   }
   /** As WhatsApp Web does, or the chat would come back pinned. Never rejects. */
   async function unpinArchived(key: string, named: string): Promise<void> {
@@ -359,7 +363,6 @@ export function chatWrites({
         };
         return perform(
           state,
-          store,
           command.key,
           operation,
           () => validateTarget(command.jid, true),
@@ -396,7 +399,6 @@ export function chatWrites({
         const card = contactCard(command.name, command.phone);
         return perform(
           state,
-          store,
           command.key,
           {
             kind: 'send-contact',
@@ -430,7 +432,6 @@ export function chatWrites({
         };
         return perform(
           state,
-          store,
           command.key,
           placeholder,
           () => validateTarget(command.jid, true),
@@ -468,7 +469,6 @@ export function chatWrites({
             quotePreparation(command.jid, command.quote, operation);
           return perform(
             state,
-            store,
             command.key,
             operation,
             () => {
@@ -568,8 +568,8 @@ type MarkOperation = Extract<
  * second with something other than a system notice.
  */
 const messageRange = (store: Store, kind: MarkOperation['kind'], jid: string) =>
-  (kind === 'mark-read' ? store.chatReadRange(jid) : null) ??
-  store.chatArchiveRange(jid);
+  (kind === 'mark-read' ? store.ranges.chatReadRange(jid) : null) ??
+  store.ranges.chatArchiveRange(jid);
 
 /** Refuses over an incoming message that the caller did not read. */
 function checkGuard(
@@ -654,11 +654,6 @@ function checkPin(
   moment: 'answered' | 'queued' | 'sent',
   ahead: ChangeOperation[],
 ): void {
-  const refuse = (reason: string, message: string) => {
-    throw new CommandError('PRECONDITION_FAILED', message, {
-      details: { reason },
-    });
-  };
   if (store.chatView(jid)?.archived)
     refuse(
       'archived-chat',

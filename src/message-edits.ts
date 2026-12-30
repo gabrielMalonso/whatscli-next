@@ -45,6 +45,11 @@ export function messageEditTarget(message: WAMessage) {
     : content?.protocolMessage?.key;
 }
 
+/** What decodes the encrypted edits of a stored message. */
+export const messageSecretOf = (content: proto.IMessage | null | undefined) =>
+  content?.messageContextInfo?.messageSecret ??
+  normalizeMessageContent(content)?.messageContextInfo?.messageSecret;
+
 /** Only the private projection uses originals; SDK retry/resend lookups stay unchanged. */
 export function decodeMessageEdit(
   envelope: WAMessage,
@@ -54,10 +59,7 @@ export function decodeMessageEdit(
   const content = normalizeMessageContent(envelope.message);
   if (!isEncryptedMessageEdit(content))
     return content?.protocolMessage ?? undefined;
-  const secret =
-    original.message?.messageContextInfo?.messageSecret ??
-    normalizeMessageContent(original.message)?.messageContextInfo
-      ?.messageSecret;
+  const secret = messageSecretOf(original.message);
   if (!secret) return undefined;
   const originalMsgId = original.key.id;
   const { encPayload, encIv } = content.secretEncryptedMessage;
@@ -223,9 +225,7 @@ export function retainMessageSecret(
   content: proto.IMessage,
   previous: proto.IMessage | null | undefined,
 ): proto.IMessage {
-  const secret =
-    previous?.messageContextInfo?.messageSecret ??
-    normalizeMessageContent(previous)?.messageContextInfo?.messageSecret;
+  const secret = messageSecretOf(previous);
   return secret
     ? {
         ...content,

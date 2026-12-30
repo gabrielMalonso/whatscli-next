@@ -1,5 +1,6 @@
 import { jidNormalizedUser } from 'baileys';
-import type { Contact } from 'baileys';
+import type { AuthenticationCreds, Contact } from 'baileys';
+import type { StoreRecords } from './store-types.js';
 
 /** The linked account as its credentials name it. */
 export type Account = Pick<Contact, 'id' | 'lid'> | null | undefined;
@@ -11,3 +12,7 @@ export type Account = Pick<Contact, 'id' | 'lid'> | null | undefined;
  */
 export const ownJids = (me: Account): string[] =>
   [me?.id, me?.lid].flatMap((jid) => (jid && jidNormalizedUser(jid)) || []);
+
+/** The same, from the credentials stored here. */
+export const storedOwnJids = (store: Pick<StoreRecords, 'get'>): string[] =>
+  ownJids(store.get<Pick<AuthenticationCreds, 'me'>>('auth', 'creds')?.me);

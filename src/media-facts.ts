@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { mediaContent } from './media.js';
+import { bytesOf } from './message-cards.js';
 
 export type Media = ReturnType<typeof mediaContent>;
 
@@ -7,12 +8,7 @@ const DAY = 24 * 60 * 60_000;
 
 /** Protobuf JSON keeps bytes as base64 text; the SDK's own objects keep them as bytes. */
 export function hex(value: unknown): string | undefined {
-  const bytes =
-    typeof value === 'string'
-      ? Buffer.from(value, 'base64')
-      : value instanceof Uint8Array
-        ? Buffer.from(value)
-        : undefined;
+  const bytes = bytesOf(value);
   return bytes?.length === 32 ? bytes.toString('hex') : undefined;
 }
 

@@ -71,10 +71,8 @@ const OUTBOUND_ATTRS: Record<string, readonly string[]> = {
 
 type Shape = { tag: string; attrs: Record<string, string>; children: Shape[] };
 
-const tagOf = (tag: string): string => (TAGS.has(tag) ? tag : 'unknown');
-
 /** A stanza or child tag when it is a known protocol term, otherwise `unknown`. */
-export const protocolTag = tagOf;
+export const tagOf = (tag: string): string => (TAGS.has(tag) ? tag : 'unknown');
 
 /** A `type`, `class` or `xmlns` value when it is a known protocol term, otherwise `unknown`. */
 export const protocolValue = (

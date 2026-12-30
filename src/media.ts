@@ -11,6 +11,7 @@ import {
 } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { CommandError, errorResponse } from './errors.js';
+import { httpStatus } from './media-facts.js';
 import { MAX_FILE_BYTES } from './media-request.js';
 
 /** Streams at once, so that media never crowds out the other commands. */
@@ -191,10 +192,6 @@ const mediaErrors = {
     }),
 };
 
-/** The HTTP status of a failed fetch, or the phone's answer as the SDK maps it. */
-const statusOf = (error: unknown): unknown =>
-  (error as { output?: { statusCode?: unknown } } | null)?.output?.statusCode;
-
 type Chunks = AsyncGenerator<Buffer, void, void>;
 
 /**
@@ -345,7 +342,7 @@ export class MediaStream {
         options: { signal: this.signal },
       });
     const gone = (error: unknown) =>
-      [403, 404, 410].includes(Number(statusOf(error)));
+      [403, 404, 410].includes(Number(httpStatus(error)));
     try {
       return await fetch(message);
     } catch (error) {
@@ -369,7 +366,7 @@ export class MediaStream {
       // The SDK keeps listening after the limit and stores a late answer.
       return await this.race(reupload(message));
     } catch (error) {
-      throw [400, 404, 412, 418].includes(Number(statusOf(error)))
+      throw [400, 404, 412, 418].includes(Number(httpStatus(error)))
         ? mediaErrors.unavailable(error)
         : error;
     } finally {

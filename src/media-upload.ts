@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import type { Socket } from 'node:net';
 import { CommandError } from './errors.js';
+import { sha256Of } from './media-facts.js';
 
 /** Blocks a client may send at once; also the most this reads beyond what it keeps. */
 const MAX_BLOCK_BYTES = 1024 * 1024;
@@ -132,11 +132,7 @@ export class MediaUpload implements MediaTransfer {
         left = header.readUInt32BE();
         if (left > MAX_BLOCK_BYTES || filled + left > bytes) throw mismatch();
         if (left) continue;
-        if (
-          filled !== bytes ||
-          createHash('sha256').update(file).digest('hex') !== sha256
-        )
-          throw mismatch();
+        if (filled !== bytes || sha256Of(file) !== sha256) throw mismatch();
         return file;
       }
       return undefined;

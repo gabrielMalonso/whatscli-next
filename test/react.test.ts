@@ -641,9 +641,9 @@ test('an accepted reaction changes no read, archive, activity or guard state', a
   const ranges = (exclude?: string) => {
     const store = new Store(f.directory);
     try {
-      const archive = store.chatArchiveRange(lid);
+      const archive = store.ranges.chatArchiveRange(lid);
       return {
-        read: store.chatReadRange(lid),
+        read: store.ranges.chatReadRange(lid),
         // The archive range cites the newest second, whatever its kind.
         archive: archive.messages?.map(({ key }) => key?.id === exclude),
       };
@@ -705,9 +705,9 @@ test('an accepted reaction changes no read, archive, activity or guard state', a
   }
   const store = new Store(phone.directory);
   try {
-    assert.deepEqual(store.chatReadRange(lid), own.read);
+    assert.deepEqual(store.ranges.chatReadRange(lid), own.read);
     assert.deepEqual(
-      store.chatArchiveRange(lid).messages?.map(({ key }) => key?.id),
+      store.ranges.chatArchiveRange(lid).messages?.map(({ key }) => key?.id),
       ['phone'],
     );
   } finally {
