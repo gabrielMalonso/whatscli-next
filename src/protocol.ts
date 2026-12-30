@@ -3,6 +3,7 @@ import {
   contactJid,
   expectedAccount,
   internationalPhone,
+  isPn,
   recipientJid,
 } from './identity.js';
 import type { ChatKind } from './identity.js';
@@ -141,6 +142,8 @@ export type Command =
   | { command: 'profile-pictures'; jids: string[] }
   /** `members` also tells who is in it. */
   | { command: 'group'; jid: string; members?: true }
+  /** A person in the account's contacts, as WhatsApp has them now. */
+  | { command: 'saved-contact'; jid: string }
   | {
       command: 'events';
       after: number;
@@ -467,6 +470,15 @@ export function parseCommand(value: Record<string, unknown>): Command {
         command: value.command,
         jids: jids.map((jid) => recipientJid(string(jid, 'jids'))),
       };
+    }
+    case 'saved-contact': {
+      const jid = recipientJid(string(value.jid, 'jid'));
+      if (!isPn(jid))
+        throw new CommandError(
+          'INVALID_ARGUMENT',
+          'saved-contact requires the exact JID of a number',
+        );
+      return { command: value.command, jid };
     }
     case 'group': {
       const jid = recipientJid(string(value.jid, 'jid'));
