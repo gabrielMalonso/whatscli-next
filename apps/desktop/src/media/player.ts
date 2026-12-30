@@ -1,6 +1,7 @@
 import type { Message } from '../conversation/message.ts';
 import { Listeners } from '../listeners.ts';
 import type { Files } from './files.ts';
+import { keyOf } from './saves.ts';
 
 /** The part of `HTMLAudioElement` used here. */
 export type Sound = Pick<
@@ -74,6 +75,8 @@ export class Player extends Listeners {
   private release: () => void = () => {};
   /** Audio this system cannot play. */
   private readonly broken = new Set<string>();
+  /** Where each one that did not reach its end was left, in seconds. Before the first one, it was not begun. */
+  private readonly left = new Map<string, number>();
 
   /** `onHeard` is told of what can be heard now, not only asked for. */
   constructor(
@@ -104,6 +107,8 @@ export class Player extends Listeners {
       this.stop();
     });
     sound.addEventListener('ended', () => {
+      // So that it is not left at its end, whatever the element says of where it is.
+      if (this.view) this.view = { ...this.view, length: 0 };
       const following = this.view && this.next(this.view.key);
       if (following && this.track)
         this.start(trackOf(this.track.files, following), this.next);
@@ -122,9 +127,13 @@ export class Player extends Listeners {
     return from || !sound.src ? view.time : sound.currentTime;
   };
 
+  /** Where it would go on from, in seconds. */
+  readonly leftAt = (account: string, message: Message): number =>
+    this.left.get(keyOf(account, message)) ?? 0;
+
   readonly isBroken = (key: string): boolean => this.broken.has(key);
 
-  /** Plays, pauses or goes on. `next` finds what follows. */
+  /** Plays, pauses or goes on from where it was left. `next` finds what follows. */
   toggle(files: Files, message: Message, next: Next): void {
     if (this.view?.key !== message.key)
       this.start(trackOf(files, message), next);
@@ -157,11 +166,12 @@ export class Player extends Listeners {
     }
   }
 
-  /** A video started, in its own row. */
+  /** A video started, in its own row, or a recording. An audio waits where it is for another click. */
   give(video: Pick<HTMLVideoElement, 'pause'>): void {
     if (this.video !== video) this.video?.pause();
     this.video = video;
-    this.stop();
+    if (this.track?.message && this.sound.src) this.sound.pause();
+    else this.stop();
   }
 
   /** That video is no longer in the page. */
@@ -199,7 +209,20 @@ export class Player extends Listeners {
     this.tell();
   }
 
+  /** Of a sticker nothing is kept: its sound plays whole or not at all. */
+  private leave(): void {
+    const { track, view } = this;
+    if (!track?.message || !view) return;
+    const at = keyOf(track.files.account, track.message);
+    const time = this.timeOf(view.key);
+    const over = view.length !== null && time >= view.length;
+    if (time >= 1 && !over && !this.broken.has(view.key))
+      this.left.set(at, time);
+    else this.left.delete(at);
+  }
+
   private empty(): void {
+    this.leave();
     this.track = null;
     this.release();
     this.release = () => {};
@@ -209,9 +232,10 @@ export class Player extends Listeners {
     this.sound.load();
   }
 
-  private start(track: Track, next: Next, from = 0): void {
+  private start(track: Track, next: Next, at?: number): void {
     const { key, files, message, short } = track;
     this.empty();
+    const from = at ?? (message ? this.leftAt(files.account, message) : 0);
     this.track = track;
     this.next = next;
     this.from = from;

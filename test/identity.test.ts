@@ -4,13 +4,15 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { proto } from 'baileys';
-import type { BaileysEventEmitter, WASocket } from 'baileys';
+import type { BaileysEventEmitter, USyncQuery, WASocket } from 'baileys';
 import { sqliteAuth } from '../src/auth.js';
 import { internationalPhone, sameBrazilMobile } from '../src/identity.js';
 import { parseCommand } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { appStateSeam } from './fixtures/app-state.js';
+import { askedPhone, phoneAnswer } from './fixtures/phone-answer.js';
+import type { Said } from './fixtures/phone-answer.js';
 import { CommandError } from '../src/errors.js';
 import { temporary } from './helpers.js';
 
@@ -36,9 +38,7 @@ function fixture(directory = temporary(), allowedJid?: string) {
   let sends = 0;
   let patches = 0;
   const appState = appStateSeam();
-  let response: Awaited<ReturnType<WASocket['onWhatsApp']>> = [
-    { jid: pn, exists: true },
-  ];
+  let response: readonly Said[] | undefined = [{ jid: pn, type: 'in' }];
   let failLookup = false;
   let failSend = false;
   let returnJid = pn;
@@ -48,11 +48,13 @@ function fixture(directory = temporary(), allowedJid?: string) {
     end: async () => {
       events.emit('connection.update', { connection: 'close' });
     },
-    onWhatsApp: async (...numbers: string[]) => {
+    executeUSyncQuery: async (query: USyncQuery) => {
+      // A send asks for the route.
+      if (query.protocols[0]?.name === 'lid') return undefined;
       lookups++;
-      assert.deepEqual(numbers, [phone]);
+      assert.equal(askedPhone(query), phone);
       if (failLookup) throw new Error('SDK_PRIVATE_SECRET');
-      return response;
+      return phoneAnswer(query, response);
     },
     sendMessage: async (
       jid: string,
@@ -171,6 +173,43 @@ test('mapping lookup preserves unknown, known, forward and reverse conflicts acr
   } finally {
     reopened.close();
   }
+});
+
+test('a renamed contact has the new name under both JIDs, whatever old messages called them', (t) => {
+  const store = new Store(temporary());
+  t.after(() => store.close());
+  let now = 1000;
+  t.mock.method(Date, 'now', () => ++now);
+  store.observeMapping(pn, lid, 'lid-mapping.update', 1);
+  /** The first name of each answer, which is the one that clients show. */
+  const names = () =>
+    [pn, lid].flatMap((jid) => [
+      store.contactSummary(jid)?.labels.find(({ field }) => field === 'name')
+        ?.value,
+      store.contactView(jid).contacts.find(({ metadata }) => metadata.name)
+        ?.metadata.name?.value,
+    ]);
+  const everywhere = (name: string) => Array<string>(4).fill(name);
+
+  store.observeContact({ id: lid, name: 'Old' }, 'messaging-history.set');
+  assert.deepEqual(names(), everywhere('Old'));
+  store.observeContact({ id: pn, name: 'Saved' }, 'contacts.upsert');
+  assert.deepEqual(names(), everywhere('Saved'));
+  // More old messages come later, with the name that the chat had then.
+  store.observeContact({ id: lid, name: 'Old' }, 'messaging-history.set');
+  assert.deepEqual(names(), everywhere('Saved'));
+  // Both are contacts: the last change counts.
+  store.observeContact({ id: lid, name: 'Newer' }, 'contacts.upsert');
+  assert.deepEqual(names(), everywhere('Newer'));
+  store.observeContact({ id: pn, name: 'Newest' }, 'contacts.upsert');
+  assert.deepEqual(names(), everywhere('Newest'));
+  // What they call themselves changes nothing of it.
+  store.observeContact({ id: lid, notify: 'Me' }, 'contacts.update');
+  assert.deepEqual(names(), everywhere('Newest'));
+
+  // Contradictory evidence joins no names.
+  store.observeMapping(otherPn, lid, 'message-key', 2);
+  assert.deepEqual(names(), ['Newest', 'Newest', 'Newer', 'Newer']);
 });
 
 test('the SDK key store records both directions of a PN/LID pair and nothing malformed', async () => {
@@ -365,22 +404,33 @@ test('missing, partial, ambiguous, alternate and negative SDK replies cannot aut
     const alternate = 'alternate-jid-not-accepted';
     const cases: [Parameters<typeof f.response>[0], string][] = [
       [undefined, partial],
-      // What the SDK returns for a number without WhatsApp.
       [[], partial],
-      [[{ jid: lid, exists: true }], alternate],
-      [[{ jid: otherPn, exists: true }], alternate],
+      [[{ jid: pn }], partial],
+      [[{ jid: pn, type: 'invalid' }], partial],
+      [[{ jid: lid, type: 'in' }], alternate],
+      [[{ jid: otherPn, type: 'in' }], alternate],
       [
         [
-          { jid: pn, exists: true },
-          { jid: pn, exists: false },
+          { jid: pn, type: 'in' },
+          { jid: pn, type: 'out' },
         ],
         partial,
       ],
-      // Not returned by the pinned SDK, which filters these out.
-      [[{ jid: pn, exists: false }], partial],
+      // An error inside the answer is not a "no".
+      [[{ jid: pn, type: 'out', error: '429' }], 'sdk-query-failed'],
+      // WhatsApp's own "no", which is still no proof here: see the guide of `resolve`.
+      [[{ jid: pn, type: 'out' }], 'whatsapp-answered-out'],
+      [[{ jid: otherPn, type: 'out' }], partial],
+      [
+        [
+          { jid: pn, type: 'in' },
+          { jid: otherPn, type: 'in' },
+        ],
+        partial,
+      ],
     ];
     for (const [response, reason] of cases) {
-      f.response([{ jid: pn, exists: true }]);
+      f.response([{ jid: pn, type: 'in' }]);
       await f.runtime.execute({ command: 'resolve', phone });
       f.response(response);
       const result = (await f.runtime.execute({
@@ -429,7 +479,7 @@ test('fresh inconclusive resolution invalidates old verification and conflicts b
         next: 'resolve --phone +12025550101',
       }),
     );
-    f.response([{ jid: pn, exists: true }]);
+    f.response([{ jid: pn, type: 'in' }]);
     f.emit('lid-mapping.update', { pn, lid });
     f.emit('lid-mapping.update', { pn: otherPn, lid });
     const result = (await f.runtime.execute({ command: 'resolve', phone })) as {
@@ -653,9 +703,7 @@ test('a Brazilian mobile resolves to the ninth-digit spelling WhatsApp returns f
     const events = new EventEmitter();
     const queried = `${query.slice(1)}@s.whatsapp.net`;
     // An earlier exact confirmation of the queried spelling goes stale below.
-    let response: Awaited<ReturnType<WASocket['onWhatsApp']>> = [
-      { jid: queried, exists: true },
-    ];
+    let response: Said[] = [{ jid: queried, type: 'in' }];
     const sent: string[] = [];
     const fake = {
       ev: events,
@@ -663,9 +711,10 @@ test('a Brazilian mobile resolves to the ninth-digit spelling WhatsApp returns f
       end: async () => {
         events.emit('connection.update', { connection: 'close' });
       },
-      onWhatsApp: async (...numbers: string[]) => {
-        assert.deepEqual(numbers, [query]);
-        return response;
+      executeUSyncQuery: async (asked: USyncQuery) => {
+        if (asked.protocols[0]?.name === 'lid') return undefined;
+        assert.equal(askedPhone(asked), query);
+        return phoneAnswer(asked, response);
       },
       sendMessage: async (
         jid: string,
@@ -688,7 +737,7 @@ test('a Brazilian mobile resolves to the ninth-digit spelling WhatsApp returns f
     events.emit('connection.update', { connection: 'open' });
     try {
       await runtime.execute({ command: 'resolve', phone: query });
-      response = [{ jid: returned, exists: true }];
+      response = [{ jid: returned, type: 'in' }];
       const result = (await runtime.execute({
         command: 'resolve',
         phone: query,
@@ -713,9 +762,33 @@ test('a Brazilian mobile resolves to the ninth-digit spelling WhatsApp returns f
         text: 'Example',
       });
       assert.deepEqual(sent, [returned]);
+      // The spelling that is no account can come beside the one that is, in any order.
+      const spellings: Said[] = [
+        { jid: queried, type: 'out' },
+        { jid: returned, type: 'in' },
+      ];
+      for (const both of [spellings, spellings.toReversed()]) {
+        response = both;
+        const { status, jid } = (await runtime.execute({
+          command: 'resolve',
+          phone: query,
+        })) as { jid: string | null; status: string };
+        assert.deepEqual([status, jid], ['confirmed', returned]);
+      }
       // A later lookup without an affirmative match revokes it under either spelling.
-      for (const inconclusive of [[], [{ jid: returned, exists: false }]]) {
-        response = [{ jid: returned, exists: true }];
+      const cases: [Said[], string][] = [
+        [[], 'missing-or-partial-response'],
+        [[{ jid: returned, type: 'out' }], 'whatsapp-answered-out'],
+        [
+          [
+            { jid: queried, type: 'out' },
+            { jid: returned, type: 'out' },
+          ],
+          'whatsapp-answered-out',
+        ],
+      ];
+      for (const [inconclusive, reason] of cases) {
+        response = [{ jid: returned, type: 'in' }];
         await runtime.execute({ command: 'resolve', phone: query });
         response = inconclusive;
         const revoked = (await runtime.execute({
@@ -724,7 +797,7 @@ test('a Brazilian mobile resolves to the ninth-digit spelling WhatsApp returns f
         })) as { jid: string | null; status: string; reason: string };
         assert.equal(revoked.jid, null);
         assert.equal(revoked.status, 'unknown');
-        assert.equal(revoked.reason, 'missing-or-partial-response');
+        assert.equal(revoked.reason, reason);
         await assert.rejects(
           runtime.execute({
             command: 'send',

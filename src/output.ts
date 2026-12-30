@@ -495,6 +495,10 @@ export function messageOutput(
           ...(options.sound && !viewOnce ? { sound: options.sound } : {}),
         }
       : null,
+    // WhatsApp said only that there is one: its content went to the phone alone.
+    ...(message.key.isViewOnce && !deletion.source && !getContentType(content)
+      ? { viewOnce: true as const }
+      : {}),
     ...(options.mediaPreview && !viewOnce ? messageCards(content) : {}),
     reactions: options.reactions ?? [],
     // Only what was observed of an own message: people in a group, times in a direct chat.

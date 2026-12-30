@@ -8,7 +8,9 @@ import {
   itemsOf,
   kindOf,
   mediaKind,
+  onceNotice,
 } from '../conversation/message.ts';
+import { namesOf } from '../conversation/contacts.ts';
 import type { Message, Sender } from '../conversation/message.ts';
 import type { People } from '../conversation/people.ts';
 import { originals } from '../conversation/quoted.ts';
@@ -105,7 +107,7 @@ function Sound({ account, message }: { account: string; message: Message }) {
 
 /** What a message has besides its text. Nothing here answers a click or brings a file. */
 function Carried({ account, message }: { account: string; message: Message }) {
-  const { card, media, contentType, cards } = message;
+  const { card, media, contentType, contacts } = message;
   if (card) {
     const { kind } = card;
     return kind === 'poll' ? (
@@ -145,7 +147,7 @@ function Carried({ account, message }: { account: string; message: Message }) {
   return (
     <Line
       icon={icon}
-      words={oneLine(media?.fileName ?? cards.join(', ')) || label}
+      words={oneLine(media?.fileName ?? '') || namesOf(contacts) || label}
       sound={media?.sound ?? false}
     />
   );
@@ -154,6 +156,14 @@ function Carried({ account, message }: { account: string; message: Message }) {
 function Said({ account, message }: { account: string; message: Message }) {
   if (message.deletion)
     return <Line icon="blocked" words={goneText(message.deletion)} />;
+  if (message.viewOnce) {
+    const kind = mediaKind(message.contentType);
+    return kind ? (
+      <Line icon={kind[0]} words={onceNotice} />
+    ) : (
+      <span className="aside">{onceNotice}</span>
+    );
+  }
   if (kindOf(message) === 'waiting')
     return <Line icon="clock" words="Aguardando esta mensagem" />;
   const { text, mentions, card, contentType } = message;

@@ -356,10 +356,10 @@ impl World {
                 "deletion": { "status": if source == "revoke" { "deleted" } else { "unknown" }, "source": source, "observedAt": now() * 1000 },
             })
         };
-        let card = |name: &str| {
+        let card = |name: &str, phones: &[&str]| {
             json!({
-                "displayName": name, "name": name,
-                "phones": ["+1 202 555 0199"], "state": "available",
+                "displayName": name, "name": name, "phones": phones,
+                "state": if phones.is_empty() { "incomplete" } else { "available" },
             })
         };
         let quote = |participant: &str, state: &str, text: Value, kind: Value| {
@@ -469,14 +469,20 @@ impl World {
                 false,
                 json!({
                     "contentType": "contactMessage",
-                    "contacts": { "source": "shared-content", "state": "available", "cards": [card("Robô Limonada")] },
+                    "contacts": { "source": "shared-content", "state": "available", "cards": [card("Robô Limonada", &["+1 202 555 0199"])] },
                 }),
             ),
             (
                 false,
                 json!({
                     "contentType": "contactsArrayMessage",
-                    "contacts": { "source": "shared-content", "state": "available", "cards": [card("Robô Limonada"), card("Dragão Pijama")] },
+                    "contacts": { "source": "shared-content", "state": "available", "cards": [
+                        card("Robô Limonada", &["+1 202 555 0199"]),
+                        card("Dragão Pijama", &["+12025550198", "555-0197"]),
+                        card("Oficina do Balão", &[]),
+                        card("Capitã Pipoca", &["+1 202 555 0196"]),
+                        card("Portaria do Castelo de Nome Muito Comprido e Inventado", &["555-0195"]),
+                    ] },
                 }),
             ),
             (false, json!({ "contentType": "locationMessage" })),
@@ -533,6 +539,8 @@ impl World {
             (false, forwarded(deletion("revoke"))),
             (true, deletion("chat-delete-boundary")),
             (false, json!({ "contentType": null, "stubType": 2 })),
+            // To be seen once, and only the phone has what it is.
+            (false, json!({ "contentType": null, "viewOnce": true })),
             (
                 true,
                 json!({ "status": 4, "text": "Várias reações", "reactions": [

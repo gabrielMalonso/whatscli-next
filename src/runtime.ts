@@ -22,13 +22,9 @@ import type {
   RecoveryState,
   RetryReason,
 } from './health.js';
-import {
-  accountUser,
-  brazilMobileJids,
-  recipientJid,
-  sameBrazilMobile,
-} from './identity.js';
+import { accountUser, brazilMobileJids, recipientJid } from './identity.js';
 import type { RecipientCheck } from './identity.js';
+import { askPhone } from './phone-check.js';
 import { ReadReceiptsSetting } from './read-receipts-setting.js';
 import { appStateEvidence } from './runtime-app-state.js';
 import { recordChatEvents } from './runtime-chat-events.js';
@@ -37,6 +33,7 @@ import { ackWaits } from './runtime-ack-waits.js';
 import { eventWaits } from './runtime-event-waits.js';
 import { issueHistory } from './runtime-issues.js';
 import { sdkLogger } from './runtime-sdk-log.js';
+import { SavedContacts } from './saved-contacts.js';
 import { watchSilence } from './silence.js';
 import { Observability } from './observability.js';
 import type { ObsFields } from './observability.js';
@@ -549,6 +546,10 @@ export function createRuntime(
     media.wake();
     changes.wake();
   }
+  const savedContacts = new SavedContacts(store, {
+    connected,
+    me: () => auth.state.creds.me?.id,
+  });
   const { observeAppState, sendChatPatch, sendChanges, withDeletionAuthors } =
     appStateEvidence({ store, persistAs, connected, owner: () => owner });
   const { write, changes, groupForSend } = chatWrites({
@@ -875,37 +876,10 @@ export function createRuntime(
         );
       case 'resolve': {
         const { phone } = command;
-        const current = connected();
-        let jid = `${phone.slice(1)}@s.whatsapp.net`;
-        let status: RecipientCheck['status'] = 'unknown';
-        let reason = 'missing-or-partial-response';
-        try {
-          const result = await current.onWhatsApp(phone);
-          const entry = result?.length === 1 ? result[0] : undefined;
-          // Exact PN, or the Brazilian ninth-digit spelling WhatsApp returned for this
-          // exact query. Missing, other alternate, ambiguous, malformed or non-affirmative
-          // responses confer no authority. The SDK drops negative answers, so a number
-          // without WhatsApp arrives as an empty list.
-          if (
-            entry !== undefined &&
-            entry.jid !== jid &&
-            !sameBrazilMobile(phone, entry.jid)
-          ) {
-            reason = 'alternate-jid-not-accepted';
-          } else if (entry?.exists === true) {
-            status = 'confirmed';
-            reason =
-              entry.jid === jid
-                ? 'whatsapp-confirmed'
-                : 'whatsapp-confirmed-brazil-ninth-digit';
-            jid = entry.jid;
-          }
-        } catch {
-          reason = 'sdk-query-failed';
-        }
+        const { jid, status, reason } = await askPhone(connected(), phone);
         const check: RecipientCheck = {
           status,
-          source: 'baileys.onWhatsApp',
+          source: 'baileys.executeUSyncQuery/contact',
           observedAt: Date.now(),
         };
         store.set('recipient-check', jid, check);
@@ -918,11 +892,14 @@ export function createRuntime(
             });
         const contact = store.contactView(jid);
         const conflict = contact.mapping.status === 'conflict';
+        const confirmed = status === 'confirmed' && !conflict;
+        // Who has no chat here yet has a picture to show all the same.
+        if (confirmed) media.pictures.meet([jid]);
         return {
           phone,
           status: conflict ? 'unknown' : status,
           reason: conflict ? 'conflicting-pn-lid-associations' : reason,
-          jid: status === 'confirmed' && !conflict ? jid : null,
+          jid: confirmed ? jid : null,
           source: 'whatsapp',
           observedAt: check.observedAt,
           contact,
@@ -991,6 +968,8 @@ export function createRuntime(
         );
       case 'pinned-messages':
         return store.messageViews(store.messagePins.list(command.jid));
+      case 'saved-contact':
+        return savedContacts.of(command.jid);
       case 'group': {
         const { me } = auth.state.creds;
         const view = await groupView(connected(), store, me, command);
@@ -1282,7 +1261,7 @@ export function createRuntime(
         // SQLite's native backup is asynchronous and still owns the source handle.
         // A disconnected/timed-out client never cancels it or releases ownership early.
         await backupWork?.catch(() => {});
-        await media.close();
+        await Promise.all([media.close(), savedContacts.close()]);
         auth.save({});
         observability.record('lifecycle', {
           label: 'shutdown',

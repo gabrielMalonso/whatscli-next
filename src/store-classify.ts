@@ -105,6 +105,12 @@ function hasPersonContent(message: WAMessage): boolean {
 }
 
 /**
+ * A message to be seen once, of which WhatsApp sent only the notice: a person wrote it, and its
+ * content stays on the phone.
+ */
+const isOnceNotice = ({ key }: WAMessage): boolean => key.isViewOnce === true;
+
+/**
  * A message the other side of the chat may expect an answer to, for the
  * mutation guard. Fails closed on unrecognized content, missed calls, and
  * undecryptable/missing content, unless what did arrive is only an envelope.
@@ -118,7 +124,12 @@ export function isIncomingUserMessage(message: WAMessage): boolean {
       missedCalls.has(message.messageStubType!)
     );
   if (isEnvelope(message)) return false;
-  return !message.key.remoteJid?.endsWith('@g.us') || hasPersonContent(message);
+  // In a group, a row without content can be only a key of its sender.
+  return (
+    !message.key.remoteJid?.endsWith('@g.us') ||
+    hasPersonContent(message) ||
+    isOnceNotice(message)
+  );
 }
 
 /** Pins or unpins another message of the chat. */
@@ -153,7 +164,7 @@ export function isPersonMessage(message: WAMessage): boolean {
     message.key.fromMe === true &&
     !hasStubType(message) &&
     !isEnvelope(message) &&
-    hasPersonContent(message)
+    (hasPersonContent(message) || isOnceNotice(message))
   );
 }
 

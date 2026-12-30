@@ -335,6 +335,9 @@ impl Chat {
         }
         last["deletion"] = message["deletion"].clone();
         last["media"] = message["media"].clone();
+        if message["viewOnce"] == true {
+            last["viewOnce"] = json!(true);
+        }
         last
     }
 

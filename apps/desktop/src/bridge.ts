@@ -340,20 +340,28 @@ export async function bringMedia(
   return new Blob([answer.subarray(0, end)], { type });
 }
 
-/** Saves the file where the person chooses. False when they chose no place. */
+/** Saves the file in the folder of the downloads, or where the person chooses. False when they chose no place. */
 export function saveMedia(
   account: string,
   ticket: string,
   request: Omit<MediaRequest, 'show'>,
-  /** A suggestion. */
-  name: string,
-  /** Hears 0 once the place is chosen, how many bytes are here, and null when it is written. */
+  /** The name is a suggestion. With `ask`, or if the settings say so, the system asks for the place. */
+  place: { name: string; ask: boolean },
+  /** Hears 0 once the place is known, how many bytes are here, and null when it is written. */
   onArrived: (bytes: number | null) => void,
 ): Promise<boolean> {
   const arrived = new Channel<number | null>();
   arrived.onmessage = onArrived;
-  return invoke('save_media', { account, ticket, request, name, arrived });
+  return invoke('save_media', { account, ticket, request, place, arrived });
 }
+
+/** The name of the folder of the downloads. The page never learns where it is. */
+export const downloadsFolder = (): Promise<string | null> =>
+  invoke('downloads_folder');
+
+/** Asks the person for another. Its name, or null when they chose none. */
+export const chooseDownloads = (): Promise<string | null> =>
+  invoke('choose_downloads');
 
 /** `parts` say the same as `text`, each from its second of the audio on. It can be empty. */
 export type Said = {
@@ -472,6 +480,8 @@ export type PreferenceValues = {
   smileys: boolean;
   /** How large and how good a photo goes. */
   photoQuality: PhotoQuality;
+  /** Every file that is saved asks for its place. */
+  askWhere: boolean;
   /** The emoji of late in texts, and in reactions of the panel: the last one first. */
   emojiUsed: readonly string[];
   emojiReacted: readonly string[];

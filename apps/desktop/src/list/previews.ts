@@ -2,7 +2,13 @@
  * What a row says about the last message. `latestReaction` and the wording come from the
  * CLI's terminal interface (`apps/tui/src`, #119).
  */
-import { deletedHere, kindOf, readMessages } from '../conversation/message.ts';
+import {
+  deletedHere,
+  isOnce,
+  kindOf,
+  onceNotice,
+  readMessages,
+} from '../conversation/message.ts';
 import { record } from '../json.ts';
 import { mediaKinds } from './kinds.ts';
 import type { MediaIcon } from './kinds.ts';
@@ -85,10 +91,12 @@ function readBrief(value: unknown): Brief {
     ) ||
       kind[1]);
   const deleted = !!record(row.deletion)?.source;
+  const once = isOnce(row);
   // 2 is CIPHERTEXT, the only system stub that stands for a person's message.
   const waiting =
     row.stubType === 2 || (!row.stubType && row.contentType === null);
-  const said = deleted ? '' : oneLine((text(row.text) ?? '').slice(0, kept));
+  const said =
+    deleted || once ? '' : oneLine((text(row.text) ?? '').slice(0, kept));
   return {
     id,
     fromMe: row.fromMe === true,
@@ -99,7 +107,9 @@ function readBrief(value: unknown): Brief {
     icon: deleted ? 'blocked' : (kind?.[0] ?? null),
     text: deleted
       ? 'Mensagem apagada'
-      : said || file || (waiting ? 'Aguardando esta mensagem' : 'Mensagem'),
+      : once
+        ? onceNotice
+        : said || file || (waiting ? 'Aguardando esta mensagem' : 'Mensagem'),
     mentions: mentionsOf(row),
     note: deleted || (!said && !file),
     pins: record(row.pin)?.value === true,
@@ -111,7 +121,11 @@ export const readFound = (value: unknown) => {
   const jid = text(row?.jid);
   return jid === null
     ? null
-    : { jid, brief: readBrief(value), text: text(row?.text) ?? '' };
+    : {
+        jid,
+        brief: readBrief(value),
+        text: isOnce(row!) ? '' : (text(row?.text) ?? ''),
+      };
 };
 
 type Mark = {
@@ -261,7 +275,9 @@ function listed({ last }: ChatRow): Brief | null {
   if (
     !last.said ||
     // One without a type is unknown, a pin can be an unpin, and one deleted only here is not shown.
-    (last.contentType === null && !record(last.said.deletion)?.source) ||
+    (last.contentType === null &&
+      !record(last.said.deletion)?.source &&
+      !isOnce(last.said)) ||
     last.contentType === pinType ||
     isDeletedHere(last.said)
   )

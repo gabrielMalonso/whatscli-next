@@ -472,13 +472,18 @@ test('chats --include last-message-text adds how the text begins, or why there i
     seed(store);
     let at = 1000;
     /** The row's last message once this content arrives in the group. */
-    const last = (content: proto.IMessage, id = `text-${at}`) => {
+    const last = (
+      content: proto.IMessage | null,
+      id = `text-${at}`,
+      notice = {},
+    ) => {
       store.observeMessage({
         key: {
           remoteJid: group,
           id,
           fromMe: false,
           participant: pnOther,
+          ...notice,
         },
         messageTimestamp: at++,
         message: content,
@@ -490,8 +495,14 @@ test('chats --include last-message-text adds how the text begins, or why there i
       const [stored] = store.messageViews(store.messages(group, 1));
       // The same fields as the row of `messages`.
       assert.deepEqual(
-        [full.id, full.contentType, full.deletion, full.media],
-        [stored!.id, stored!.contentType, stored!.deletion, stored!.media],
+        [full.id, full.contentType, full.deletion, full.media, full.viewOnce],
+        [
+          stored!.id,
+          stored!.contentType,
+          stored!.deletion,
+          stored!.media,
+          stored!.viewOnce,
+        ],
       );
       return full;
     };
@@ -557,6 +568,17 @@ test('chats --include last-message-text adds how the text begins, or why there i
     assert.equal(once.text, null);
     assert.equal((once.media as Row).viewOnce, true);
     assert.doesNotMatch(JSON.stringify(once), /caption/);
+    assert.equal('viewOnce' in once, false);
+    // WhatsApp can send only the notice of it.
+    const notice = last(null, 'bare', { isViewOnce: true });
+    assert.deepEqual([notice.viewOnce, notice.contentType], [true, null]);
+    // It waits for an answer as any other, but nobody can read it here.
+    const [listed] = store.chats(1, 0, { kinds: ['group'] }) as Row[];
+    const latestIncoming = listed!.latestIncoming as Row;
+    assert.deepEqual(
+      [latestIncoming.id, latestIncoming.available],
+      ['bare', false],
+    );
     const other = last({ locationMessage: { degreesLatitude: 1 } });
     assert.deepEqual(
       [other.text, other.contentType],

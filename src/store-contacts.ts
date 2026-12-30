@@ -20,6 +20,23 @@ type Source = Pick<StoreRecords, 'statement' | 'get' | 'set' | 'inTransaction'>;
 /** Answers of `knownPeer` kept at most, about 1 MB; then the map starts again. */
 const KEPT_PEERS = 10_000;
 
+/** The name in the account's contacts, which every change brings, and not one that came with old messages. */
+const ofContacts = ({ metadata: { name } }: ContactRecord): boolean =>
+  name?.source === 'contacts.upsert';
+
+/**
+ * The half whose saved name counts comes first: WhatsApp renames a contact under one JID
+ * only, and what came with old messages stays under the other. Clients show the first name.
+ */
+const byName = (a: ContactRecord, b: ContactRecord): number => {
+  const [one, other] = [a.metadata.name, b.metadata.name];
+  if (!one || !other) return 0;
+  return (
+    Number(ofContacts(b)) - Number(ofContacts(a)) ||
+    other.observedAt - one.observedAt
+  );
+};
+
 /** Who is who: number and LID mappings with their provenance, names, and the two halves of a person. */
 export class Contacts {
   /**
@@ -165,6 +182,12 @@ export class Contacts {
     return { status, pn, lid, evidence, identities };
   }
 
+  private recordsOf(identities: Set<string>): ContactRecord[] {
+    return [...identities]
+      .flatMap((id) => this.store.get<ContactRecord>('contact', id) ?? [])
+      .sort(byName);
+  }
+
   contactView(jid: string) {
     const { status, pn, lid, evidence, identities } = this.resolveMapping(jid);
     return {
@@ -178,10 +201,7 @@ export class Contacts {
         source: null,
         observedAt: null,
       },
-      contacts: [...identities].flatMap((id) => {
-        const record = this.store.get<ContactRecord>('contact', id);
-        return record ? [record] : [];
-      }),
+      contacts: this.recordsOf(identities),
     };
   }
 
@@ -204,10 +224,7 @@ export class Contacts {
   contactSummary(jid: string): ContactSummary | null {
     if (!isPn(jid) && !isLid(jid)) return null;
     const { status, pn, identities } = this.resolveMapping(jid);
-    const contacts = [...identities].flatMap((id) => {
-      const record = this.store.get<ContactRecord>('contact', id);
-      return record ? [record] : [];
-    });
+    const contacts = this.recordsOf(identities);
     return {
       phone: pn ? `+${pn.split('@')[0]}` : null,
       mapping: status,

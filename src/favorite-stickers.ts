@@ -1,4 +1,5 @@
 import type { WAMessage, WASocket } from 'baileys';
+import { readingFailure } from './app-state-read.js';
 import type { FavoriteSticker } from './app-state.js';
 import {
   closedHash,
@@ -10,7 +11,7 @@ import {
   READY,
   WANTED,
 } from './favorite-file.js';
-import { readFavorites, readingFailure } from './favorite-read.js';
+import { readFavorites } from './favorite-read.js';
 import type { KeeperIO, MediaKeeper } from './media-keeper.js';
 import { httpStatus, sha256Of } from './media-facts.js';
 import type { MediaLibrary } from './media-library.js';

@@ -35,7 +35,10 @@ type IncomingGuard = {
   allowUnavailable?: true;
 };
 
-/** available: false while the content could still arrive (undecrypted or missing, not deleted). */
+/**
+ * available: false while the content could still arrive (undecrypted or missing, not deleted), and
+ * for the notice of a message to be seen once, which never brings it.
+ */
 export type LatestIncoming = {
   id: string;
   timestamp: number | null;

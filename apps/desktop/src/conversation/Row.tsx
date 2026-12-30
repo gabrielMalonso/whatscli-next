@@ -16,9 +16,17 @@ import { ShipmentBody } from '../sending/Shipment.tsx';
 import type { Look } from '../stickers/favoring.ts';
 import { Heart } from '../stickers/Heart.tsx';
 import { MessageCard } from './Card.tsx';
+import { Contacts } from './Contacts.tsx';
 import { parseInline } from './format.ts';
 import { tellsMore } from './menu.ts';
-import { clock, goneText, kindOf, mediaKind, size } from './message.ts';
+import {
+  clock,
+  goneText,
+  kindOf,
+  mediaKind,
+  onceNotice,
+  size,
+} from './message.ts';
 import type { Item, Message, Quote, Sender } from './message.ts';
 import { tickOf } from './people.ts';
 import { quotedOf } from './quoted.ts';
@@ -42,7 +50,7 @@ function Attachment({ message }: { message: Message }) {
   if (onItsWay(message)) return <ShipmentBody message={message} />;
   if (inPlace(message)) return <Media message={message} />;
   const [icon, label] = kind;
-  const name = oneLine(message.media?.fileName ?? message.cards.join(', '));
+  const name = oneLine(message.media?.fileName ?? '');
   const bytes = size(message.media?.bytes ?? null);
   return (
     <div className={message.text ? 'attachment' : 'attachment alone'}>
@@ -51,9 +59,7 @@ function Attachment({ message }: { message: Message }) {
         <span className="selectable">{name || label}</span>
       </span>
       <span className="size">
-        {message.media?.viewOnce
-          ? 'Abra no celular para ver'
-          : [name && label, bytes].filter(Boolean).join(' · ')}
+        {[name && label, bytes].filter(Boolean).join(' · ')}
       </span>
     </div>
   );
@@ -156,13 +162,28 @@ export function QuoteBox({
   );
 }
 
-function Body({ message }: { message: Message }) {
+/** One to be seen once, with what it is when that came. */
+function Once({ message }: { message: Message }) {
+  const kind = mediaKind(message.contentType);
+  if (!kind) return <span className="aside selectable">{onceNotice}</span>;
+  return (
+    <div className="attachment alone">
+      <Icon name={kind[0]} label={kind[1]} />
+      <span className="file">
+        <span className="selectable">{onceNotice}</span>
+      </span>
+    </div>
+  );
+}
+
+function Body({ message, account }: { message: Message; account: string }) {
   if (message.deletion)
     return (
       <span className="aside selectable">
         <Icon name="blocked" /> {goneText(message.deletion)}
       </span>
     );
+  if (message.viewOnce) return <Once message={message} />;
   if (kindOf(message) === 'waiting')
     return (
       <span className="aside selectable">
@@ -175,6 +196,8 @@ function Body({ message }: { message: Message }) {
     <>
       {message.card ? (
         <MessageCard card={message.card} mentions={message.mentions} />
+      ) : message.contacts.length > 0 ? (
+        <Contacts contacts={message.contacts} account={account} />
       ) : (
         <Attachment message={message} />
       )}
@@ -355,7 +378,7 @@ export const Row = memo(function Row(props: RowProps) {
               onOpen={() => props.onQuote(message.quote!)}
             />
           )}
-          <Body message={message} />
+          <Body message={message} account={props.account} />
           <span className="meta">
             {message.edited && <span>Editada</span>}
             {sender === 'agent' && (

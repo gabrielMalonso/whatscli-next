@@ -64,8 +64,8 @@ export const favorite = (
 
 /** WhatsApp's copy of the collection, encrypted with an invented key of the account. */
 export function collection() {
-  const keyId = Buffer.from('FICTIONAL-KEY').toString('base64');
-  const key = proto.Message.AppStateSyncKeyData.fromObject({
+  let keyId = Buffer.from('FICTIONAL-KEY').toString('base64');
+  let key = proto.Message.AppStateSyncKeyData.fromObject({
     keyData: Buffer.alloc(32, 9),
     timestamp: 1,
   });
@@ -73,6 +73,10 @@ export function collection() {
   const patches: proto.SyncdPatch[] = [];
   return {
     keys: { [keyId]: key },
+    /** The account writes with another key from now on. */
+    useKey(id: string, other: typeof key) {
+      [keyId, key] = [id, other];
+    },
     get version() {
       return patches.length;
     },
