@@ -11,7 +11,7 @@ import type { ChangeRequest } from './chat-change-queue.js';
 import type { Change, ChangeOperation } from './chat-changes.js';
 import { contactCard } from './contact-card.js';
 import { CommandError, refuse } from './errors.js';
-import { groupForSend, oneSend } from './group-for-send.js';
+import { checkMentioned, groupForSend, oneSend } from './group-for-send.js';
 import type { RecoveryClock } from './health.js';
 import { isLid } from './identity.js';
 import { prepareFile } from './media.js';
@@ -48,6 +48,9 @@ type WriteCommand =
           | 'mark-read';
       }
     >;
+
+/** What a send can cite of its chat. */
+type Citing = { jid: string; quote?: MessageSelector; mentions?: string[] };
 
 type Source = {
   store: Store;
@@ -193,21 +196,29 @@ export function chatWrites({
       };
     },
   };
-  /** Selects the quoted message; for an own one in a group, asks how the group names people. */
-  function quotePreparation(
-    jid: string,
-    ref: MessageSelector,
+  /**
+   * Selects the quoted message. In a group, asks once how it names people, for an own quoted
+   * message, and who is in it, for a mention.
+   */
+  function preparation(
+    { jid, quote: ref, mentions }: Citing,
     operation: Operation,
   ) {
     let byLid = false;
-    const quote = () => prepareQuote(store, jid, ref, me(), byLid);
-    if (!ref.fromMe || !jid.endsWith('@g.us')) return { quote };
+    const quote = ref && (() => prepareQuote(store, jid, ref, me(), byLid));
     const prepare = async () => {
-      quote();
-      byLid = (await readGroup(connected(), jid)).addressingMode === 'lid';
+      quote?.();
+      const group = await readGroup(connected(), jid);
+      byLid = group.addressingMode === 'lid';
+      if (mentions) checkMentioned(group, mentions);
       return operation;
     };
-    return { quote, prepare };
+    return {
+      ...(quote ? { quote } : {}),
+      ...(jid.endsWith('@g.us') && (ref?.fromMe || mentions)
+        ? { prepare }
+        : {}),
+    };
   }
   /** Without a chat, only that the runtime may change something outside of one. */
   function validateTarget(named: string | undefined, sending = false): void {
@@ -354,23 +365,24 @@ export function chatWrites({
   ): Promise<unknown> {
     switch (command.command) {
       case 'send': {
-        const quote = command.quote;
+        const { jid, text, mentions, quote } = command;
         const operation = {
           kind: 'send' as const,
-          jid: command.jid,
-          text: command.text,
+          jid,
+          text,
+          ...(mentions ? { mentions } : {}),
           ...(quote ? { quote } : {}),
         };
         return perform(
           state,
           command.key,
           operation,
-          () => validateTarget(command.jid, true),
+          () => validateTarget(jid, true),
           async (messageId, destination, record) => {
             if (!messageId) throw new Error('Missing persisted message ID');
             return connected().sendMessage(
               destination,
-              { text: command.text, linkPreview: null },
+              { text, linkPreview: null, ...(mentions ? { mentions } : {}) },
               {
                 messageId,
                 ...(record.quote
@@ -380,12 +392,7 @@ export function chatWrites({
               },
             );
           },
-          quote
-            ? {
-                ...sendPreparation,
-                ...quotePreparation(command.jid, quote, operation),
-              }
-            : sendPreparation,
+          { ...sendPreparation, ...preparation(command, operation) },
         );
       }
       case 'react':
@@ -463,10 +470,7 @@ export function chatWrites({
       case 'send-media':
       case 'send-sticker':
         return media.send(command, ({ operation, check, prepare, invoke }) => {
-          const quote =
-            'quote' in command &&
-            command.quote &&
-            quotePreparation(command.jid, command.quote, operation);
+          const cited = preparation(command, operation);
           return perform(
             state,
             command.key,
@@ -474,7 +478,7 @@ export function chatWrites({
             () => {
               // Nobody should bring a file only to hear one of these.
               validateTarget(command.jid, true);
-              if (quote) quote.quote();
+              cited.quote?.();
               check?.();
             },
             (messageId, destination, record) =>
@@ -487,9 +491,9 @@ export function chatWrites({
               }),
             {
               ...sendPreparation,
-              ...(quote ? { quote: quote.quote } : {}),
+              ...cited,
               prepare: async () => {
-                if (quote) await quote.prepare?.();
+                await cited.prepare?.();
                 return prepare();
               },
             },

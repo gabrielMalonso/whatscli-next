@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import { group, sdkRuntime } from './fixtures/sdk-runtime.js';
-import { GROUP } from './sdk-shapes/harness.js';
+import { GROUP, jids } from './sdk-shapes/harness.js';
 
 const target = { id: 'theirs', fromMe: false };
 
@@ -11,6 +11,15 @@ for (const command of [
     command: 'send',
     key: 'answer',
     text: 'Resposta',
+    quote: { id: 'mine', fromMe: true },
+  },
+  {
+    command: 'send',
+    key: 'mention',
+    text: {
+      text: `Oi @${jids.anaLid.split('@')[0]}`,
+      mentions: [jids.anaLid],
+    },
     quote: { id: 'mine', fromMe: true },
   },
   {

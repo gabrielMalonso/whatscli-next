@@ -119,7 +119,11 @@ export function createRuntime(options: RuntimeOptions) {
           tell({ sent: options.messageId, to, content: message.message });
           return message;
         },
-        groupMetadata: async (id: string) => ({ id, addressingMode: 'lid' }),
+        groupMetadata: async (id: string) => ({
+          id,
+          addressingMode: 'lid',
+          participants: [{ id: '123450002@lid', admin: null }],
+        }),
         updateMediaMessage: async (message: WAMessage) => {
           tell({ reupload: message.key.id });
           if (message.key.id === 'expired-lost')

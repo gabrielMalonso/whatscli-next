@@ -45,7 +45,8 @@ export async function groupView(
   me: Account,
   { jid, members }: Extract<Command, { command: 'group' }>,
 ) {
-  const { id, subject, desc, participants } = await socket.groupMetadata(jid);
+  const { id, subject, desc, participants, isCommunityAnnounce } =
+    await socket.groupMetadata(jid);
   const own = ownJids(me);
   const isSelf = (participant: GroupParticipant) =>
     jidsOf(participant).some((jid) => own.includes(jid));
@@ -55,6 +56,7 @@ export async function groupView(
     description: desc || null,
     participantCount: participants.length,
     onlyThisAccount: participants.length ? participants.every(isSelf) : null,
+    communityAnnouncements: isCommunityAnnounce ?? null,
     ...(members && {
       members: participants.map((participant) => {
         const member = jidNormalizedUser(participant.id);

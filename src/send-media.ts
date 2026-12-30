@@ -21,10 +21,10 @@ export type FileContent = Pick<
   | 'seconds'
   | 'voice'
 > & {
+  mentions?: string[];
   /** Only a forward has these. */
   pages?: number;
   score?: number;
-  mentions?: string[];
   /** Only of a sticker that came from a message: what its sender said about it. */
   marks?: Partial<proto.Message.IStickerMessage>;
 };
@@ -57,6 +57,7 @@ function mediaOperation(
     sha256,
     gif,
     voice,
+    mentions,
     quote,
   } = command;
   return {
@@ -70,6 +71,7 @@ function mediaOperation(
     ...(fileName === undefined ? {} : { fileName }),
     ...(gif ? { gif } : {}),
     ...(voice ? { voice: true } : {}),
+    ...(mentions ? { mentions } : {}),
     ...(quote ? { quote } : {}),
   };
 }

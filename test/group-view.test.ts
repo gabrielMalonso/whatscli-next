@@ -71,6 +71,7 @@ test('a group tells its description, and who is in it only when asked', async ()
       description: 'Fictional rules',
       participantCount: 5,
       onlyThisAccount: false,
+      communityAnnouncements: null,
     });
     const label = (field: string, value: string, jid?: string) => ({
       field,

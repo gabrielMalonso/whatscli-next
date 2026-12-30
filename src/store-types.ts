@@ -52,7 +52,14 @@ export type IncomingRow = LatestIncoming & { json: string };
 
 type SentSound = { sha256: string; bytes: number };
 export type Operation =
-  | { kind: 'send'; jid: string; text: string; quote?: MessageSelector }
+  | {
+      kind: 'send';
+      jid: string;
+      text: string;
+      /** Of a message to a group: who its text names, by the JIDs of the group. */
+      mentions?: string[];
+      quote?: MessageSelector;
+    }
   | {
       kind: 'send-file';
       jid: string;
@@ -75,6 +82,8 @@ export type Operation =
       fileName?: string;
       gif?: true;
       voice?: true;
+      /** Who the caption names, as in `send`. */
+      mentions?: string[];
       quote?: MessageSelector;
       /** Of a sticker that went with its sound. */
       sound?: SentSound;

@@ -23,6 +23,7 @@ import type {
   StickerRequest,
   StickersRequest,
 } from './media-request.js';
+import { mentioning } from './mentions.js';
 import { pairingCommand } from './pairing-request.js';
 import type { PairingCommand } from './pairing-request.js';
 import {
@@ -158,6 +159,8 @@ export type Command =
       key: string;
       jid: string;
       text: string;
+      /** Over the socket only: the CLI has no option for it. */
+      mentions?: string[];
       quote?: MessageSelector;
     } & AckWaitOption)
   | ({
@@ -523,11 +526,14 @@ export function parseCommand(value: Record<string, unknown>): Command {
     case 'unlink':
       return pairingCommand(value.command, value);
     case 'send': {
+      const jid = recipientJid(string(value.jid, 'jid'));
+      const mentioned = mentioning(value.text, 'text', jid);
       return {
         command: value.command,
-        jid: recipientJid(string(value.jid, 'jid')),
+        jid,
         key: string(value.key, 'key'),
-        text: messageText(value.text),
+        text: messageText(mentioned?.text ?? value.text),
+        ...(mentioned ? { mentions: mentioned.mentions } : {}),
         ...(value.quote === undefined
           ? {}
           : { quote: exactMessage(value.quote, 'quote') }),
