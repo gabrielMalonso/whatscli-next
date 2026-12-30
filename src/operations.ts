@@ -7,6 +7,7 @@ import { unprovenRoute } from './send-route.js';
 import type { SendRoute } from './send-route.js';
 import { CommandError } from './errors.js';
 import { neverWritten } from './not-sent.js';
+import { isSameContact } from './saved-contacts.js';
 import { NotSentError } from './send-media.js';
 import { sameSelector } from './quoted-text.js';
 import type { QuoteSnapshot } from './quoted-text.js';
@@ -54,6 +55,14 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         prior.value === operation.value &&
         prior.duration === operation.duration &&
         sameSelector(prior.target, operation.target)
+      );
+    case 'save-contact':
+      return (
+        operation.kind === 'save-contact' &&
+        prior.firstName === operation.firstName &&
+        prior.lastName === operation.lastName &&
+        prior.onPhone === operation.onPhone &&
+        isSameContact(prior.was, operation.was)
       );
     case 'star':
       return (

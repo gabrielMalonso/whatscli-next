@@ -82,6 +82,8 @@ function describe(
           ? 'Tirou uma figurinha das favoritas'
           : 'Favoritou uma figurinha',
       ];
+    case 'save-contact':
+      return [icon.contact, 'Salvou um contato'];
     case 'delete-for-me':
       return [icon.deleted, 'Apagou uma mensagem para mim'];
     case 'pin':

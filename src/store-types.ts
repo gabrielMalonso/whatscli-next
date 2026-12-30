@@ -9,6 +9,7 @@ import type {
 } from './protocol.js';
 import type { QuoteSnapshot } from './quoted-text.js';
 import type { ReactionTarget } from './reaction.js';
+import type { ContactChange } from './saved-contacts.js';
 import type { SendRoute } from './send-route.js';
 
 /** What the parts of the store share: its rows, its journal and its transaction. */
@@ -152,8 +153,18 @@ export type Operation =
       jid?: string;
       target?: MessageSelector;
     }
+  /** A person put in the account's contacts, or changed there. */
+  | ({ kind: 'save-contact' } & ContactChange)
   | ({ kind: 'archive'; jid: string; value: boolean } & IncomingGuard)
   | ({ kind: 'mark-read'; jid: string; value: boolean } & IncomingGuard);
+
+/** The part of the app state that the change of an operation goes to. */
+export const collectionOf = ({ kind }: Operation) =>
+  kind === 'save-contact'
+    ? 'critical_unblock_low'
+    : kind === 'delete-for-me' || kind === 'star'
+      ? 'regular_high'
+      : 'regular_low';
 
 export function isSendOperation(operation: Operation): operation is Extract<
   Operation,
@@ -200,9 +211,14 @@ export type RequestRecord = {
   read: 'unknown' | 'read';
   errorObserved: boolean;
   /** Present only with proof that the message never left; `attempt` stays `uncertain`. */
-  notSent?: 'upload-failed' | 'connection-lost';
+  notSent?:
+    | 'upload-failed'
+    | 'connection-lost'
+    /** Only of a contact: somebody changed it meanwhile, or it could not be compared again. */
+    | 'contact-changed'
+    | 'contacts-busy';
   appStateResponse?: {
-    collection: 'regular_low' | 'regular_high';
+    collection: 'regular_low' | 'regular_high' | 'critical_unblock_low';
     version: number;
     receivedAt: number;
   } & (

@@ -30,6 +30,7 @@ function setup(t: TestContext) {
   const contacts = new SavedContacts(store, {
     connected: () => whatsapp.socket as unknown as WASocket,
     me: () => account.me,
+    send: () => assert.fail('Asking writes nothing'),
   });
   t.after(async () => {
     await contacts.close();
@@ -108,6 +109,9 @@ test('a contact with something that this version does not know is refused', asyn
   );
   await server.add(contact(pn, bia));
   mocked.mock.restore();
+  await assert.rejects(contacts.of(pn), refused('unknown-contact-fields'));
+  // Or the same fields, of a later version of the record.
+  await server.add({ ...contact(pn, bia), apiVersion: 3 });
   await assert.rejects(contacts.of(pn), refused('unknown-contact-fields'));
   assert.partialDeepStrictEqual(await contacts.of(otherPn), { saved: true });
 });

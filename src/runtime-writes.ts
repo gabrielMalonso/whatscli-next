@@ -27,6 +27,7 @@ import type {
   MessageCommand,
   PerformArgs,
 } from './runtime-message-writes.js';
+import type { SavedContacts } from './saved-contacts.js';
 import { peerRecipientAttributes, unprovenRoute } from './send-route.js';
 import type { SendRoute } from './send-route.js';
 import type { Operation, RequestRecord, Store } from './store.js';
@@ -40,6 +41,7 @@ type WriteCommand =
           | 'send'
           | 'pin'
           | 'send-contact'
+          | 'save-contact'
           | 'send-file'
           | 'send-media'
           | 'send-sticker'
@@ -75,6 +77,7 @@ type Source = {
   fatal: () => void;
   /** Brings and sends a file, and knows the favorite stickers. */
   media: Pick<MediaService, 'send' | 'learnSounds'>;
+  savedContacts: Pick<SavedContacts, 'prepare' | 'write'>;
 };
 
 /** The commands that send or mark something in a chat: each saves its intent before the SDK does it. */
@@ -93,6 +96,7 @@ export function chatWrites({
   comesBack,
   fatal,
   media,
+  savedContacts,
 }: Source) {
   function perform(
     state: Execution,
@@ -225,13 +229,16 @@ export function chatWrites({
     checkTarget(named, sending);
     connected();
   }
-  function checkTarget(named: string | undefined, sending: boolean): void {
+  function checkAllowed(named: string | undefined): void {
     if ((requireAllowedJid || allowedJid !== undefined) && named !== allowedJid)
       throw new CommandError(
         'PRECONDITION_FAILED',
         'Mutation requires the exact --test-jid / allowed recipient JID',
         { details: { reason: 'recipient-not-allowed' } },
       );
+  }
+  function checkTarget(named: string | undefined, sending: boolean): void {
+    checkAllowed(named);
     if (named === undefined) return;
     // A send goes by the exact JID named. A mark needs the person's conversation,
     // which can be under the other JID.
@@ -424,6 +431,31 @@ export function chatWrites({
             );
           },
           sendPreparation,
+        );
+      }
+      case 'save-contact': {
+        const { command: kind, key, ...change } = command;
+        const operation = { kind, ...change };
+        let ready: Awaited<ReturnType<SavedContacts['prepare']>> | undefined;
+        return perform(
+          state,
+          key,
+          operation,
+          () => {
+            const { mapping } = store.contactView(change.jid);
+            // A number that WhatsApp gave beside the LID needs no other proof.
+            if (mapping.status !== 'known') validateTarget(change.jid, true);
+            else checkAllowed(change.jid);
+            connected();
+          },
+          () => savedContacts.write(key, change, ready!),
+          {
+            ...sendPreparation,
+            prepare: async () => {
+              ready = await savedContacts.prepare(change);
+              return operation;
+            },
+          },
         );
       }
       case 'send-file': {

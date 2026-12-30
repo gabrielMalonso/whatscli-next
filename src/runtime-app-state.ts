@@ -26,6 +26,7 @@ type Source = {
     | 'set'
     | 'db'
     | 'event'
+    | 'observeContact'
   >;
   /** Writes what a socket observed, unless another one already replaced it. */
   persistAs: (token: object, action: () => void) => void;
@@ -117,6 +118,14 @@ export function appStateEvidence({
             // One added here is known to have none. One taken out may have lost what nobody knew.
             if (favorite.favorite) favorite.link.sound ??= null;
             noteFavorites(store, [favorite], version);
+          }
+          // By the name that was written, as the SDK tells of the change of another device.
+          const contact = patch.syncAction.contactAction;
+          if (contact && response.status === 'version-matched') {
+            const name = contact.fullName || contact.firstName || '';
+            const id = patch.index[1]!;
+            if (store.observeContact({ id, name }, 'contacts.upsert'))
+              store.event('contacts-changed', { count: 1 });
           }
         }),
       );
@@ -212,6 +221,13 @@ export function appStateEvidence({
     if (!response) throw noAnswer();
     return response;
   }
+  /** The same for a contact, only over the version that is followed here: see `notTaken`. */
+  async function sendContact(key: string, patch: WAPatchCreate): Promise<void> {
+    const [response] = await sendOwn([{ key, patch }], (socket) =>
+      socket.appPatches([patch]),
+    );
+    if (!response) throw noAnswer();
+  }
   const noAnswer = () => new Error('No usable app-state response');
 
   /** The end of the last list, so that each is made with what became of those before it. */
@@ -259,5 +275,11 @@ export function appStateEvidence({
           done(error ?? (responses[n] ? undefined : noAnswer()), responses[n]);
     }
   }
-  return { observeAppState, sendChatPatch, sendChanges, withDeletionAuthors };
+  return {
+    observeAppState,
+    sendChatPatch,
+    sendContact,
+    sendChanges,
+    withDeletionAuthors,
+  };
 }
