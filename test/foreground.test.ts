@@ -41,7 +41,9 @@ function foreground(
   const child = spawn(
     process.execPath,
     [
-      ...(hooks ? ['--import', './dist/test/fixtures/daemon-hooks.js'] : []),
+      ...(hooks
+        ? ['--import', './dist/test/fixtures/runtime-hooks.js?runtime=delayed']
+        : []),
       'dist/src/cli.js',
       '--data-dir',
       directory,

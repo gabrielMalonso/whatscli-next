@@ -8,7 +8,7 @@ import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { LinkedPeer, RequestRecord } from '../src/store.js';
 import type { PendingChatState } from '../src/store-types.js';
-import { runCli, sdkMessage, temporary } from './helpers.js';
+import { cli, sdkMessage, temporary } from './helpers.js';
 
 // Fictional identities only.
 const pn = '12025550101@s.whatsapp.net';
@@ -558,9 +558,6 @@ test('compact output compacts linkedPeer, omits unknown peer, and keeps the supe
     unread: { key: 'k', value: true, superseded },
   });
 });
-
-const cli = async (directory: string, ...args: string[]) =>
-  (await runCli(directory, args)).result;
 
 test('offline daemon: either JID answers for the joined conversation on chat, messages and incoming', async (t) => {
   const directory = temporary();

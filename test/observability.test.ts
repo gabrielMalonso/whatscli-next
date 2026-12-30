@@ -18,11 +18,7 @@ import {
   queryObservability,
 } from '../src/observability.js';
 import { observeProcess } from '../src/observability-runtime.js';
-import { runCli, tempDir } from './helpers.js';
-
-async function cli(directory: string, ...args: string[]) {
-  return (await runCli(directory, args)).result;
-}
+import { cli, tempDir } from './helpers.js';
 
 test('disabled observability does not create files or write records', (t) => {
   const dir = tempDir(t);

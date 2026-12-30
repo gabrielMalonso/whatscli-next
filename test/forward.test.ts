@@ -421,12 +421,7 @@ test('a forward that cannot be whole is refused, and records nothing', async () 
     await runtime.order({
       emit: [
         'messages.delete',
-        {
-          keys: [from('words')].map(({ jid, ...key }) => ({
-            ...key,
-            remoteJid: jid,
-          })),
-        },
+        { keys: [{ remoteJid: jid, id: 'words', fromMe: false }] },
       ],
     });
     await runtime.order({ release: true });

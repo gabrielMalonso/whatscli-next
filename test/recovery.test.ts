@@ -14,13 +14,13 @@ import type {
   WASocket,
 } from 'baileys';
 import { HANDSHAKE_TIMEOUT_MS } from '../src/health.js';
-import type { RecoveryClock } from '../src/health.js';
 import { createRuntime } from '../src/runtime.js';
 import { formatResponse } from '../src/response.js';
 import { object } from '../src/protocol.js';
 import { encode, Store } from '../src/store.js';
 import type { VersionResolution, VersionResolver } from '../src/wa-version.js';
 import type { RequestRecord } from '../src/store.js';
+import { ManualClock } from './fixtures/clock.js';
 import { gate, temporary } from './helpers.js';
 
 type SocketOptions = Parameters<
@@ -31,17 +31,7 @@ const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';
 const me = '12025550199:1@s.whatsapp.net';
 
-class Clock implements RecoveryClock {
-  time = 1700000000000;
-  tasks: { callback: () => void; delay: number; cancelled: boolean }[] = [];
-  now = () => this.time;
-  schedule(callback: () => void, delay: number) {
-    const task = { callback, delay, cancelled: false };
-    this.tasks.push(task);
-    return () => {
-      task.cancelled = true;
-    };
-  }
+class Clock extends ManualClock {
   pending() {
     return this.tasks.filter((task) => !task.cancelled);
   }

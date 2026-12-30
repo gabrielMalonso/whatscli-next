@@ -12,7 +12,7 @@ test(
   { timeout: 10000 },
   async () => {
     const directory = temporary();
-    const { child, exited, diagnostics } = spawnDaemon(directory, 'daemon');
+    const { child, exited, diagnostics } = spawnDaemon(directory, 'delayed');
     const cli = async (...args: string[]) => {
       const { code, result } = await runCli(directory, args);
       assert.equal(code, 0);

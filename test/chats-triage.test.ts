@@ -10,7 +10,7 @@ import { isLastMessage } from '../src/store-classify.js';
 import { decodeMessage } from '../src/store-codec.js';
 import { Store } from '../src/store.js';
 import { publicResponse } from './fixtures/responses.js';
-import { runCli, temporary } from './helpers.js';
+import { cli, temporary } from './helpers.js';
 
 // Fictional identities only.
 const pnJoao = '12025550101@s.whatsapp.net';
@@ -343,9 +343,6 @@ test('compact enrichment drops label times and own-JID label jids, never provena
     store.close();
   }
 });
-
-const cli = async (directory: string, ...args: string[]) =>
-  (await runCli(directory, args)).result;
 
 test('offline CLI triage: kind, include and contacts lookup through the daemon', async (t) => {
   const directory = temporary();
