@@ -61,6 +61,44 @@ function whole(text: string, code: string | null): Typed | null {
     : null;
 }
 
+/** The numbers among the words of a text, each where it is written. */
+export function phonesAmong(
+  text: string,
+): { at: number; text: string; phone: string }[] {
+  // Each dash as long as it was, so that the places are those of the text.
+  const plain = text.replace(/\p{Pd}/gu, (dash) => '-'.repeat(dash.length));
+  return [...plain.matchAll(amongWords)].flatMap(({ 0: found, index }) => {
+    const phone = whole(found, null)?.phone;
+    if (!phone) return [];
+    // One that opens before it and closes after other words is not of the number.
+    const from = found.startsWith('(') && !found.includes(')') ? 1 : 0;
+    const at = index + from;
+    return { at, text: text.slice(at, index + found.length), phone };
+  });
+}
+
+/**
+ * Whom one of WhatsApp's own links is to, and the text it brings, which is anybody's. Null for any
+ * other address, and for a link without a number, as those of a business can be.
+ */
+export function invitedBy(
+  address: string,
+): { phone: string; text: string } | null {
+  if (!URL.canParse(address)) return null;
+  const { hostname, pathname, searchParams, protocol } = new URL(address);
+  if (!/^https?:$/.test(protocol)) return null;
+  const site = hostname.replace(/^www\./, '');
+  const number =
+    site === 'wa.me'
+      ? /^\/(?:\+|%2B)?(\d[\d().-]*)\/?$/i.exec(pathname)?.[1]
+      : /^(?:(?:api|web)\.)?whatsapp\.com$/.test(site) &&
+          /^\/send\/?$/.test(pathname)
+        ? searchParams.get('phone')
+        : null;
+  const phone = number && abroad(number.replace(/\D/g, ''));
+  return phone ? { phone, text: searchParams.get('text') ?? '' } : null;
+}
+
 /**
  * The numbers in a text, in its order. `account` is the number of the account that would speak:
  * a mobile without an area code gets that of the account, and says so.
@@ -85,8 +123,7 @@ export function typedIn(text: string, account: string): Typed[] {
       return ' '.repeat(all.length);
     },
   );
-  for (const { 0: number, index } of rest.matchAll(amongWords))
-    found.push({ at: index, phone: whole(number, null)?.phone ?? null });
+  found.push(...phonesAmong(rest));
   const phones = found
     .sort((one, other) => one.at - other.at)
     .flatMap(({ phone }) => phone ?? []);

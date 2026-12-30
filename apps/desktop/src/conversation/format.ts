@@ -1,3 +1,4 @@
+import { phonesAmong } from '../list/typed.ts';
 import { bareLink, bareStart } from './bare.ts';
 
 /** WhatsApp's text marks as a tree. It never makes HTML: React draws the tree as text. */
@@ -6,7 +7,9 @@ export type Inline =
   | { type: 'bold' | 'italic' | 'strike'; children: Inline[] }
   | { type: 'code'; text: string }
   /** `before` is what the address needs to open, when it was written without it. */
-  | { type: 'link'; text: string; before?: 'https://' | 'mailto:' };
+  | { type: 'link'; text: string; before?: 'https://' | 'mailto:' }
+  /** A telephone number: as it was written, and whole, as it was understood. */
+  | { type: 'phone'; text: string; phone: string };
 export type Block =
   | { type: 'text' | 'quote'; children: Inline[] }
   | { type: 'code'; text: string }
@@ -35,6 +38,19 @@ function trimmed(address: string): string {
 
 const specials = `https?:\\/\\/|\`\`\`|[*_~\`]|${bareStart}`;
 
+/** Plain text, with the telephone numbers in it apart. */
+function withPhones(text: string): Inline[] {
+  const result: Inline[] = [];
+  let done = 0;
+  for (const { at, text: written, phone } of phonesAmong(text)) {
+    if (at > done) result.push(text.slice(done, at));
+    result.push({ type: 'phone', text: written, phone });
+    done = at + written.length;
+  }
+  if (done < text.length) result.push(text.slice(done));
+  return result;
+}
+
 /** Marks inside one paragraph. Reads the text once per nesting level, at most four. */
 export function parseInline(text: string, inside = ''): Inline[] {
   const result: Inline[] = [];
@@ -43,8 +59,7 @@ export function parseInline(text: string, inside = ''): Inline[] {
   const missing: Record<string, number> = {};
   let done = 0;
   const add = (from: number, to: number, node: Inline) => {
-    if (from > done) result.push(text.slice(done, from));
-    result.push(node);
+    result.push(...withPhones(text.slice(done, from)), node);
     done = special.lastIndex = to;
   };
   for (let found; (found = special.exec(text));) {
@@ -98,7 +113,7 @@ export function parseInline(text: string, inside = ''): Inline[] {
         children: parseInline(text.slice(at + 1, end), inside + mark),
       });
   }
-  if (done < text.length) result.push(text.slice(done));
+  result.push(...withPhones(text.slice(done)));
   return result;
 }
 

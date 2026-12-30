@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { samePhone, typedIn } from './typed.ts';
+import { invitedBy, phonesAmong, samePhone, typedIn } from './typed.ts';
 
 // Fictional accounts and numbers.
 const account = '5561900000100';
@@ -96,4 +96,58 @@ test('one mobile has two spellings, and no other number does', () => {
   // A landline is of somebody else.
   assert.ok(!samePhone('+5511934567890', '+551134567890'));
   assert.ok(samePhone('+12025550143', '12025550143'));
+});
+
+test('a number among words says where it is written', () => {
+  const found = (text: string) =>
+    phonesAmong(text).map(({ at, text: written, phone }) => {
+      assert.equal(text.slice(at, at + written.length), written);
+      return [written, phone];
+    });
+  assert.deepEqual(found('Davi (11) 98765\u20114321, ou +1 202 555-0143.'), [
+    ['(11) 98765\u20114321', mobile],
+    ['+1 202 555-0143', '+12025550143'],
+  ]);
+  assert.deepEqual(found('(11 98765-4321)'), [['11 98765-4321', mobile]]);
+  for (const text of [
+    '98765-4321',
+    'CPF 123.456.789-09',
+    'CEP 12345-678',
+    'pedido 1234567890123',
+    'em 30/12/2026 às 10:30',
+    'R$ 11.987.654,32',
+    '@5511987654321',
+    'nota_11987654321',
+  ])
+    assert.deepEqual(found(text), [], text);
+});
+
+test('a link of WhatsApp says whom it is to and what it brings, and no other one does', () => {
+  for (const address of [
+    'https://wa.me/5511987654321',
+    'http://www.wa.me/+5511987654321/',
+    'https://wa.me/%2B5511987654321',
+    'https://api.whatsapp.com/send?phone=5511987654321',
+    'https://web.whatsapp.com/send/?phone=+55+11+98765-4321',
+  ])
+    assert.deepEqual(invitedBy(address), { phone: mobile, text: '' }, address);
+  assert.deepEqual(invitedBy('https://wa.me/12025550143?text=Oi%2C+tudo%3F'), {
+    phone: '+12025550143',
+    text: 'Oi, tudo?',
+  });
+  for (const address of [
+    'https://wa.me/',
+    'https://wa.me/message/ABC123',
+    'https://wa.me/qr/5511987654321',
+    'https://wa.me/123',
+    'https://wa.me/?text=oi',
+    'https://wa.me.exemplo.invalid/5511987654321',
+    'https://exemplo.invalid/wa.me/5511987654321',
+    'https://exemplo.invalid/send?phone=5511987654321',
+    'https://chat.whatsapp.com/5511987654321',
+    'https://whatsapp.com/channel/5511987654321',
+    'mailto:5511987654321@wa.me',
+    'wa.me/5511987654321',
+  ])
+    assert.equal(invitedBy(address), null, address);
 });

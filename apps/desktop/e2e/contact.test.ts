@@ -363,3 +363,52 @@ scenario(
   },
   { actions: ['resolve', 'send'] },
 );
+
+scenario(
+  'a number and a link of WhatsApp in a message say whose they are, and a text comes to an empty box alone',
+  async (world) => {
+    const [account] = world.accounts;
+    const page = await world.open();
+    await openChat(page, 'Dona Marmota');
+    const link = 'https://wa.me/12025550188?text=Quero%20a%20escada';
+    await account.receive(
+      'Dona Marmota',
+      `A escada: +1 (202) 555-0177 ou ${link}`,
+    );
+    await seesLast(page, 'A escada:');
+    await page.click('button', '+1 (202) 555-0177');
+    let card = await page.find('dialog', '+1 202 555-0177');
+    await page.find('button', 'Conversar', card);
+    await page.press('Escape');
+    await closed(page);
+
+    await page.click('button', link);
+    card = await page.find('dialog', '+1 202 555-0188');
+    // Until here nobody was asked, and no browser opened.
+    assert.deepEqual(account.actions, []);
+    assert.deepEqual(world.opened, []);
+    await page.click('button', 'Conversar', card);
+    await page.find('region', '+1 202 555-0188');
+    await until(
+      'the text',
+      async () => (await draft(page)) === 'Quero a escada',
+    );
+
+    // What is written there stays, and the text of the link does not come.
+    await page.type(' azul');
+    await openChat(page, 'Dona Marmota');
+    await page.click('button', link);
+    await page.click('button', 'Conversar');
+    await page.find('region', '+1 202 555-0188');
+    await page.see('já há um rascunho aqui');
+    assert.equal(await draft(page), 'Quero a escada azul');
+    assert.deepEqual(
+      account.actions.map(({ command, phone }) => [command, phone]),
+      [
+        ['resolve', '+12025550188'],
+        ['resolve', '+12025550188'],
+      ],
+    );
+  },
+  { actions: ['resolve'] },
+);

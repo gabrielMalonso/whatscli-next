@@ -803,3 +803,36 @@ test('a mention goes with its text wherever the text goes, and leaves as an addr
     mentions: [other],
   });
 });
+
+test('the text of a link enters only an empty box, once the chat is there, and is not sent', () => {
+  const { writing, asked } = setup();
+  writing.settle(other, [other]);
+  writing.offer(pn, ' Oi,\u202e tudo?\n');
+  assert.equal(writing.draft(pn), null);
+  writing.settle(pn, both);
+  assert.equal(writing.draft(pn)?.text, 'Oi, tudo?');
+  assert.equal(writing.notice(pn), null);
+  // The chat that is open already.
+  writing.offer(pn, 'Outra coisa');
+  assert.equal(writing.draft(pn)?.text, 'Oi, tudo?');
+  assert.match(writing.notice(pn)!, /já há um rascunho/);
+  assert.equal(asked.length, 0);
+});
+
+test('a draft under the other address of the person also stays', () => {
+  const { writing } = setup();
+  writing.write(lid, 'Meu rascunho');
+  writing.offer(pn, 'Texto do link');
+  writing.settle(pn, both);
+  assert.equal(writing.draft(pn)?.text, 'Meu rascunho');
+  assert.match(writing.notice(pn)!, /já há um rascunho/);
+});
+
+test('the text of a link is forgotten when another chat opens instead', () => {
+  const { writing } = setup();
+  writing.offer(pn, 'Texto do link');
+  writing.settle(other, [other]);
+  writing.settle(pn, [pn]);
+  assert.equal(writing.draft(other), null);
+  assert.equal(writing.draft(pn), null);
+});

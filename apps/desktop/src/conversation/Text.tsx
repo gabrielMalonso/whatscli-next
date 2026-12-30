@@ -7,13 +7,19 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { ReactNode } from 'react';
+import type { AccountView } from '../accounts.ts';
 import type { Doing } from '../actions/doing.ts';
-import { safeText, withNames } from '../list/text.ts';
+import { below, opens } from '../actions/Floating.tsx';
+import type { MenuPlace } from '../actions/Floating.tsx';
+import { formatPhone, safeText, withNames } from '../list/text.ts';
 import type { Named } from '../list/text.ts';
+import { invitedBy } from '../list/typed.ts';
+import { pnOf } from './contacts.ts';
 import { parseText } from './format.ts';
 import { addressOf, openLink } from './link.ts';
 import type { Inline } from './format.ts';
 import type { People } from './people.ts';
+import { pressed } from './pressed.ts';
 
 /** Who is who in the account on screen. */
 export const PeopleContext = createContext<People | null>(null);
@@ -21,10 +27,65 @@ export const PeopleContext = createContext<People | null>(null);
 /** Where a link that cannot be opened is told. */
 export const LinkContext = createContext<Doing | null>(null);
 
+/** What the messages of an open conversation can do there. Elsewhere there is none. */
+export const SharingContext = createContext<{
+  account: AccountView;
+  /** Goes to a chat of the account. */
+  onChat: (jid: string) => void;
+  /**
+   * Opens the card of a person there, by the name they came with. `text` is for the box of the
+   * chat with them, if the person goes there.
+   */
+  onPerson: (
+    jid: string,
+    at: MenuPlace,
+    called: string | null,
+    text?: string,
+  ) => void;
+} | null>(null);
+
+/** A number in a message. A click says whose it is and asks nothing: "Conversar" is there. */
+function Phone({
+  phone,
+  title = formatPhone(phone),
+  brings = '',
+  children,
+}: {
+  phone: string;
+  /** What it is, whole. */
+  title?: string;
+  brings?: string;
+  children: string;
+}) {
+  const sharing = useContext(SharingContext);
+  const pn = pnOf(phone);
+  if (!sharing || !pn) return children;
+  return (
+    <span
+      className="link"
+      title={title}
+      {...pressed(({ currentTarget }) =>
+        sharing.onPerson(pn, below(currentTarget), null, brings),
+      )}
+      {...opens('dialog')}
+    >
+      {children}
+    </span>
+  );
+}
+
 export function Link({ text, before = '' }: { text: string; before?: string }) {
   const doing = useContext(LinkContext)!;
+  const talks = useContext(SharingContext) !== null;
   const address = addressOf(before + text);
   if (address === null) return text;
+  const invited = talks && invitedBy(address);
+  if (invited)
+    return (
+      <Phone phone={invited.phone} title={address} brings={invited.text}>
+        {text}
+      </Phone>
+    );
   return (
     <span
       className="link"
@@ -90,6 +151,14 @@ export const inline = (
       case 'link':
         return links ? (
           <Link key={index} text={node.text} before={node.before ?? ''} />
+        ) : (
+          node.text
+        );
+      case 'phone':
+        return links ? (
+          <Phone key={index} phone={node.phone}>
+            {node.text}
+          </Phone>
         ) : (
           node.text
         );

@@ -2,6 +2,7 @@ import type { Act, BridgeEvent, Call } from '../bridge.ts';
 import { isChange } from '../bridge.ts';
 import { record as fields } from '../json.ts';
 import { text as string } from '../list/rows.ts';
+import { safeText } from '../list/text.ts';
 import { newKey } from '../actions/key.ts';
 import {
   explain,
@@ -147,6 +148,8 @@ export class Writing extends Listeners {
   private readonly pairs = new Map<string, readonly string[]>();
   /** The chat on screen, as last settled. */
   private shown: string | null = null;
+  /** What a link brings to the box of a chat that opens. */
+  private offered: { jid: string; text: string } | null = null;
   private readonly notices = new Map<string, string>();
   private outgoing: readonly Outgoing[] = [];
   /** What did not go yet in each chat, in order, so that none overtakes another. */
@@ -367,6 +370,29 @@ export class Writing extends Listeners {
    * person comes back to the box; when the two separate it stays with its own address.
    */
   settle(jid: string, jids: readonly string[]): void {
+    this.join(jid, jids);
+    const { offered } = this;
+    this.offered = null;
+    if (!offered || !jids.includes(offered.jid)) return;
+    // Only now is it known under which address a draft was left.
+    if (this.draft(jid))
+      this.warn(jid, 'O texto do link ficou de fora: já há um rascunho aqui.');
+    else this.write(jid, offered.text);
+  }
+
+  /**
+   * The person goes to a chat by a link with a text, which is anybody's: it enters an empty box
+   * once the chat is there, takes the place of nothing, and only the person sends it.
+   */
+  offer(jid: string, text: string): void {
+    const words = safeText(text).trim();
+    this.offered = words ? { jid, text: words } : null;
+    const { shown } = this;
+    const jids = shown === null ? undefined : this.pairs.get(shown);
+    if (jids?.includes(jid)) this.settle(shown!, jids);
+  }
+
+  private join(jid: string, jids: readonly string[]): void {
     this.shown = jid;
     this.pairs.set(jid, jids);
     const address = this.addressOf(jid);
@@ -599,8 +625,7 @@ export class Writing extends Listeners {
   takeBack(items: readonly Outgoing[]): void {
     this.putBack(items);
     // The two addresses can have separated while it was on its way.
-    if (this.shown !== null)
-      this.settle(this.shown, this.pairs.get(this.shown)!);
+    if (this.shown !== null) this.join(this.shown, this.pairs.get(this.shown)!);
     this.tell();
   }
 
@@ -634,8 +659,7 @@ export class Writing extends Listeners {
         : `${others}: ${explain(refusal, 'o runtime recusou a mensagem.')}`;
     this.notices.set(from, problem);
     // The two addresses can have separated while it was on its way.
-    if (this.shown !== null)
-      this.settle(this.shown, this.pairs.get(this.shown)!);
+    if (this.shown !== null) this.join(this.shown, this.pairs.get(this.shown)!);
     const warning = this.notices.get(from);
     if (warning !== problem) this.notices.set(from, `${warning} ${problem}`);
     this.tell();

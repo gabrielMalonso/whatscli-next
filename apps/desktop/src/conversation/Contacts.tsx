@@ -1,13 +1,6 @@
-import {
-  createContext,
-  useContext,
-  useState,
-  useSyncExternalStore,
-} from 'react';
-import type { AccountView } from '../accounts.ts';
+import { useContext, useState, useSyncExternalStore } from 'react';
 import { copyText } from '../actions/copy.ts';
 import { below, opens } from '../actions/Floating.tsx';
-import type { MenuPlace } from '../actions/Floating.tsx';
 import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
 import { useOpening } from '../panel/opening.ts';
@@ -16,20 +9,11 @@ import { pnOf } from './contacts.ts';
 import type { SharedContact } from './contacts.ts';
 import { HoldContext } from './Scroller.tsx';
 import { pressed } from './pressed.ts';
-import { LinkContext, PeopleContext } from './Text.tsx';
+import { LinkContext, PeopleContext, SharingContext } from './Text.tsx';
 import './contacts.css';
 
 /** Of a message with more, the others wait for a click. */
 const most = 3;
-
-/** What a shared contact needs of the conversation it is in. */
-export const SharingContext = createContext<{
-  account: AccountView;
-  /** Goes to a chat of the account. */
-  onChat: (jid: string) => void;
-  /** Opens the card of a person there, by the name they came with. */
-  onPerson: (jid: string, at: MenuPlace, called: string | null) => void;
-} | null>(null);
 
 type Opening = ReturnType<typeof useOpening>;
 

@@ -112,7 +112,7 @@ export function typeInto(box: HTMLTextAreaElement, event: KeyboardEvent): void {
   if (
     !active ||
     active === document.body ||
-    ((button || active.matches('.area, .quote, .author, .person')) &&
+    ((button || active.matches('.area, .quote, .author, .person, .link')) &&
       active.closest('.conversation')?.contains(box))
   )
     box.focus();

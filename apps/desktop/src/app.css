@@ -43,7 +43,9 @@ strong {
 }
 
 /* Where the keyboard is. Weak, so that a piece can put it elsewhere. */
-:where(button, .quote, .author, .person, .rows, .area):where(:focus-visible) {
+:where(button, .quote, .author, .person, .link, .rows, .area):where(
+  :focus-visible
+) {
   outline: var(--ring) solid var(--focus);
   outline-offset: calc(-1 * var(--ring));
 }
