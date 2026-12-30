@@ -330,6 +330,8 @@ pub struct Preferences {
     pub emoji_tones: Tones,
     /// Those that agents sent, that nobody confirmed, and that the person went to see.
     pub agents_seen: Sends,
+    /// The chats that are away show below their heading.
+    pub away_open: bool,
 }
 
 /// The app as it was before there was anything to choose, with the options of writing on.
@@ -373,6 +375,7 @@ impl Default for Preferences {
             emoji_own: Own::default(),
             emoji_tones: Tones::default(),
             agents_seen: Sends::default(),
+            away_open: false,
         }
     }
 }
@@ -504,6 +507,7 @@ mod tests {
             emoji_own: Own(vec!["⏳".to_owned()]),
             emoji_tones: Tones(BTreeMap::from([("🤝".to_owned(), "15".to_owned())])),
             agents_seen: Sends(BTreeMap::from([("3EB0FICTICIA".to_owned(), 1)])),
+            away_open: true,
             ..Preferences::default()
         };
         kept.set(&wanted).unwrap();

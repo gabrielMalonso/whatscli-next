@@ -53,7 +53,8 @@ export class Lists {
     return model;
   }
 
-  private create(account: string): ListModel {
+  /** `whole` shows the chats that are away too, as the person left them. */
+  private create(account: string, whole = true): ListModel {
     const call = (command: ReadCommand) => this.call(account, command);
     const pending = this.pendings.of(account);
     let every = this.every.get(account);
@@ -66,20 +67,23 @@ export class Lists {
       unsent = new Unsent(this.sources(account));
       this.unsent.set(account, unsent);
     }
+    const away = this.snoozes?.of(account);
     return new ListModel(
       call,
       this.everyone.of(account),
       undefined,
-      this.snoozes?.of(account),
+      away && !whole ? { ...away, unfolded: () => false } : away,
       pending,
       every,
       unsent,
     );
   }
 
-  private together(accounts: readonly string[]): AllChats {
+  private together(accounts: readonly string[], whole = true): AllChats {
     return new AllChats(
-      new Map(accounts.map((account) => [account, this.create(account)])),
+      new Map(
+        accounts.map((account) => [account, this.create(account, whole)]),
+      ),
     );
   }
 
@@ -96,7 +100,7 @@ export class Lists {
     const names = namesOf(accounts);
     let finder = this.finders.get(names);
     if (!finder) {
-      finder = this.together(accounts);
+      finder = this.together(accounts, false);
       this.finders.set(names, finder);
     }
     return finder;

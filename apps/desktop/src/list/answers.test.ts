@@ -145,7 +145,14 @@ function account(
     return {};
   };
   const people = new People((_account, command) => call(command), '1');
+  const listeners = new Set<() => void>();
+  let unfolded = false;
   return {
+    /** Shows the ones that are away. */
+    unfold(open: boolean) {
+      unfolded = open;
+      for (const listener of listeners) listener();
+    },
     model: new ListModel(
       call,
       people,
@@ -160,7 +167,11 @@ function account(
               .filter(({ jid }) => away.has(jid) || back.has(jid))
               .map(({ at }) => at ?? 0),
           ),
-        subscribe: () => () => {},
+        unfolded: () => unfolded,
+        subscribe: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
       },
       pending,
     ),
@@ -425,7 +436,7 @@ test('a chat that is away leaves the list, also from the pinned ones, and stands
     ['3@lid', 10],
     ['4@lid', 20],
   ]);
-  const { model } = account(rows, away);
+  const { model, unfold } = account(rows, away);
   const other = account(
     [{ jid: '5@lid', at: ago(2), said: [them] }],
     new Map([['5@lid', 25]]),
@@ -434,7 +445,7 @@ test('a chat that is away leaves the list, also from the pinned ones, and stands
   const folded = await shown(model);
   assert.deepEqual(folded.slice(0, 3), ['# Hoje', '1', '# Mais antigas']);
   assert.equal(folded.at(-1), '# Adiadas 3');
-  model.unfold(true);
+  unfold(true);
   assert.deepEqual((await shown(model)).slice(-4), [
     '# Adiadas 3',
     '3',
@@ -459,7 +470,7 @@ test('a chat that is away leaves the list, also from the pinned ones, and stands
   );
   list.show();
   list.choose('all');
-  list.unfold(true);
+  other.unfold(true);
   assert.deepEqual((await shown(list)).slice(-5), [
     '# Adiadas 4',
     'a3',
@@ -467,7 +478,15 @@ test('a chat that is away leaves the list, also from the pinned ones, and stands
     'b5',
     'a2',
   ]);
-  list.unfold(false);
+  unfold(false);
+  other.unfold(false);
+  assert.equal((await shown(list)).at(-1), '# Adiadas 4');
+  // The open one stays in sight, of its account alone.
+  list.openChat('b', '5@lid');
+  assert.deepEqual((await shown(list)).slice(-2), ['# Adiadas 4', 'b5']);
+  list.openChat('a', '4@lid');
+  assert.deepEqual((await shown(list)).slice(-2), ['# Adiadas 4', 'a4']);
+  list.openChat('a', '1@lid');
   assert.equal((await shown(list)).at(-1), '# Adiadas 4');
 });
 

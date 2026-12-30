@@ -536,6 +536,8 @@ export type PreferenceValues = {
    * they ask for them: the ID of each message, which is random, and when it was sent.
    */
   agentsSeen: Readonly<Record<string, number>>;
+  /** The chats that are away show below their heading, in every list. */
+  awayOpen: boolean;
   /** The skins last chosen for an emoji, by the one without them: `1` to `5`, one or two. */
   emojiTones: Readonly<Record<string, string>>;
 };

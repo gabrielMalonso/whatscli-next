@@ -4,6 +4,7 @@ import type { TestContext } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
 import type { Call } from '../bridge.ts';
 import { Everyone } from '../conversation/people.ts';
+import type { Away } from '../snoozing/snoozes.ts';
 import { Lists } from './lists.ts';
 import { searchDelayMs } from './model.ts';
 
@@ -19,7 +20,7 @@ type Row = {
 };
 
 /** Two runtimes with these chats, and what each was asked. */
-function setup(chats: Record<string, Row[]>) {
+function setup(chats: Record<string, Row[]>, away?: Away) {
   const asked: string[] = [];
   const down = new Set<string>();
   const call: Call = async (account, command) => {
@@ -69,7 +70,7 @@ function setup(chats: Record<string, Row[]>) {
       }));
     return [];
   };
-  const lists = new Lists(call, new Everyone(call));
+  const lists = new Lists(call, new Everyone(call), away && { of: () => away });
   return { lists, list: lists.all([one, two]), asked, down };
 }
 
@@ -369,6 +370,27 @@ test('the search window searches the same accounts, and leaves the list behind i
   );
   for (const hide of hides) hide();
   assert.equal(finder.query, '');
+});
+
+test('the search window has none of the chats that are away among those of late, also when the list shows them', async () => {
+  const { lists } = setup(
+    { [one]: [{ jid: vera, at: 50 }] },
+    {
+      until: () => 5,
+      back: () => null,
+      open: () => {},
+      oldest: () => 0,
+      unfolded: () => true,
+      subscribe: () => () => {},
+    },
+  );
+  const [list, finder] = [lists.of(one), lists.finder([one])];
+  list.show();
+  finder.show();
+  await settle();
+  const chats = (items: readonly { type: string }[]) =>
+    items.filter(({ type }) => type === 'chat').length;
+  assert.deepEqual([chats(list.items), chats(finder.items)], [1, 0]);
 });
 
 test('the search window finds the open chat also when it is archived or old', async () => {

@@ -1,12 +1,24 @@
 import { Component, createRef } from 'react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { leave } from '../motion.ts';
 import './snoozing.css';
 
-type Props = { open: boolean; children: ReactNode };
+type Props = {
+  open: boolean;
+  /** The list passes below them. */
+  covers: boolean;
+  /** How high the list is, which leaves them the rest, or null when it only says it is empty. */
+  above: number | null;
+  children: ReactNode;
+};
 /** How much of a row was seen, and how far it was from its place. */
 type Seen = { opacity: string; from: string };
-type Was = { tops: [HTMLElement, number][]; rows: Map<string, Seen> };
+type Was = {
+  tops: [HTMLElement, number][];
+  rows: Map<string, Seen>;
+  /** The open chat shows also while they are closed: how far below the top of them it was. */
+  kept: Map<string, number>;
+};
 
 /** The rows after these come with the last of them, so many chats take no longer. */
 const most = 6;
@@ -55,10 +67,14 @@ export class AwayChats extends Component<Props> {
     const all = list.querySelector<HTMLElement>('.all')!;
     const block = box.querySelector<HTMLElement>('.block');
     const picture = list.querySelector('.away-rows');
-    const rows = seenIn(rowsIn(block ?? picture));
+    const shown = rowsIn(block);
+    const rows = seenIn([...rowsIn(picture), ...shown]);
     picture?.remove();
     const top = topOf(box);
-    if (block) this.sink(block, rows, list);
+    const kept = new Map(
+      open ? [] : shown.map((row) => [row.dataset.key!, topOf(row) - top]),
+    );
+    if (block && open) this.sink(block, rows, list);
     return {
       tops: [
         [box, top],
@@ -66,6 +82,7 @@ export class AwayChats extends Component<Props> {
         [all, topOf(all)],
       ],
       rows,
+      kept,
     };
   }
 
@@ -79,14 +96,28 @@ export class AwayChats extends Component<Props> {
       element.style.setProperty('--from', `${by}px`);
       move(element);
     }
-    const { clientHeight } = this.box.current!;
-    for (const [index, row] of rowsIn(this.box.current).entries()) {
+    const box = this.box.current!;
+    if (!this.props.open) {
+      // The rows go below the one that stays, which was there all the time.
+      this.down += box.querySelector<HTMLElement>('.block')?.offsetHeight ?? 0;
+      return;
+    }
+    const { clientHeight } = box;
+    const top = topOf(box);
+    const tops = rowsIn(box).map((row) => topOf(row) - top);
+    for (const [index, row] of rowsIn(box).entries()) {
       if (row.offsetTop > clientHeight) break;
       const seen = was.rows.get(row.dataset.key!);
       row.style.setProperty('--at', `${Math.min(index + 1, most)}`);
       if (seen) {
         row.style.setProperty('--faint', seen.opacity);
         row.style.setProperty('--from', seen.from);
+      }
+      const from = was.kept.get(row.dataset.key!);
+      if (from !== undefined) {
+        // From its place alone to the one among the others, with their heading.
+        row.style.setProperty('--at', '0');
+        row.style.setProperty('--from', `${from - tops[index]!}px`);
       }
       move(row);
     }
@@ -122,9 +153,17 @@ export class AwayChats extends Component<Props> {
   }
 
   override render(): ReactNode {
+    const { covers, above, children } = this.props;
     return (
-      <div ref={this.box} className="away" role="presentation">
-        {this.props.children}
+      <div
+        ref={this.box}
+        className={covers ? 'away covers' : 'away'}
+        role="presentation"
+        style={
+          { '--above': above === null ? null : `${above}px` } as CSSProperties
+        }
+      >
+        {children}
       </div>
     );
   }

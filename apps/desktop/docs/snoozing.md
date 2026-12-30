@@ -3,6 +3,7 @@
 "Adiar", in the menu of a chat and in [its details](conversation.md#the-panel), takes it out of the list until a time: one hour from now, 20:00 today while it is still to come, tomorrow at 9:00, or the next Monday at 9:00. **It is of this app alone, on this computer**: WhatsApp, the phone, the runtime and the agents never hear of it.
 
 - The chat goes to "Adiadas", at the foot of the list in "Tudo", folded until you open it, the first one to come back at the top. The block stays on screen while the list scrolls, and does not show when it is empty.
+- Open or folded, the block stays so in every account and the next time that the app opens. Folded, it still shows the chat that is on screen, when that one is away.
 - It comes back at its time, or as soon as a message comes there, also in a group. A reaction does not bring it. An answer of yours or of an agent does not either.
 - The [search window](../README.md) of Ctrl+K or Cmd+K offers both for the open chat, each time in a row of its own: "Adiar: amanhã, 9:00".
 - "Trazer de volta", in the same menu, brings it at once. That and putting it off can be [undone for a moment](toasts.md).

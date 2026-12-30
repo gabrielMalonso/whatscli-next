@@ -1,10 +1,25 @@
 /** From which edge of the window they come, and how much of it they leave clear. */
 type Place = { edge: 'top' | 'bottom'; clear: number };
 
+/** How much of the list the chats that are away can take with the toasts still above them. */
+const most = 1 / 3;
+
 /**
- * Over the end of the list, above the chats that are away and what is below them. Where only the conversation is on
- * screen, at its top: at its end they would cover the text box, or the last message. A panel that
- * takes its place has its own box there, and nothing at the foot.
+ * How much the chats that are away push the toasts up. A few stay in sight, also the one that was
+ * just put off. Above many, the toasts would be at the top of the window: they stay where they were
+ * while those were folded.
+ */
+function heightOfAway(list: Element | null | undefined): number {
+  const away = list?.querySelector<HTMLElement>('.away');
+  if (!away) return 0;
+  const isLarge = away.offsetHeight > away.parentElement!.offsetHeight * most;
+  return (isLarge ? away.querySelector('button')! : away).offsetHeight;
+}
+
+/**
+ * Over the end of the list, above what is below it. Where only the conversation is on screen, at
+ * its top: at its end they would cover the text box, or the last message. A panel that takes its
+ * place has its own box there, and nothing at the foot.
  */
 function placeNow(): Place {
   const chats = document.querySelector('.place:not([inert]) > .chats');
@@ -21,11 +36,10 @@ function placeNow(): Place {
     return { edge: 'top', clear: bottom };
   }
   const clear = [
-    list?.querySelector<HTMLElement>('.away'),
     // The audio that plays elsewhere is below them, also where there is no list.
     document.querySelector<HTMLElement>('.now-playing'),
     document.querySelector<HTMLElement>('.tools:not([inert])'),
-  ].reduce((sum, part) => sum + (part?.offsetHeight ?? 0), 0);
+  ].reduce((sum, part) => sum + (part?.offsetHeight ?? 0), heightOfAway(list));
   return { edge: 'bottom', clear };
 }
 
