@@ -489,7 +489,7 @@ test('a send waits for the reading that tells whether a favorite has a sound', a
   let release = () => {};
   runtime.state.hold = new Promise((resolve) => (release = resolve));
   const waiting = runtime.send('s2', sticker('quiet'));
-  await delay(20);
+  await eventually(() => runtime.waits(10_000));
   assert.partialDeepStrictEqual(
     (await runtime.favorites()).items!.find(
       ({ sha256 }) => sha256 === hashOf(sticker('quiet')),
@@ -501,7 +501,7 @@ test('a send waits for the reading that tells whether a favorite has a sound', a
   await assert.rejects(waiting, reasonOf('sound-unknown'));
   assert.equal(await runtime.recorded('s2'), false);
   const patient = runtime.send('s2', sticker('quiet'));
-  await delay(20);
+  await eventually(() => runtime.waits(10_000));
   release();
   runtime.state.hold = undefined;
   assert.equal((await patient).attempt, 'sdk-returned');
@@ -878,11 +878,11 @@ test('a favorite whose sound nobody told of yet does not lose it when it is take
   });
   runtime.state.hold = new Promise(() => {});
   const removal = change('k3', false);
-  await delay(20);
+  await eventually(() => runtime.waits(10_000));
   runtime.advance(10_000);
   await removal;
   const adding = change('k4', true);
-  await delay(20);
+  await eventually(() => runtime.waits(10_000));
   runtime.advance(10_000);
   await assert.rejects(adding, reasonOf('sound-unknown'));
   assert.equal(runtime.patches.length, 3);
