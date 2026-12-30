@@ -7,7 +7,10 @@ import { proto } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { chatKind, isLid, isPn } from '../src/identity.js';
 import { parseCommand } from '../src/protocol.js';
+import type { ChatFilters } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
+import { isLastMessage } from '../src/store-classify.js';
+import { decodeMessage } from '../src/store-codec.js';
 import { Store } from '../src/store.js';
 import { publicResponse } from './fixtures/responses.js';
 import { runCli } from './helpers.js';
@@ -879,4 +882,73 @@ test('--with-messages lists what lastMessage names, in full pages, and changes n
     () => parseCommand({ command: 'chats', withMessages: 'true' }),
     /withMessages must be boolean/,
   );
+});
+
+test('--with-messages reads the messages of the chats up to its page, and no more', () => {
+  const store = new Store(temporary());
+  let read = 0;
+  store.db.function('last_message', { deterministic: true }, (value) => {
+    read++;
+    return Number(isLastMessage(decodeMessage(String(value))));
+  });
+  const jids = Array.from({ length: 40 }, (_, i) => `${800000 + i}@lid`);
+  const number = '12025550140@s.whatsapp.net';
+  const list = (limit: number, offset = 0, filters: ChatFilters = {}) => {
+    read = 0;
+    return store
+      .chats(limit, offset, { ...filters, withMessages: true })
+      .map((chat) => chat.jid);
+  };
+  const stub = (jid: string) =>
+    store.observeMessage({
+      key: { remoteJid: jid, id: 'stub', fromMe: false },
+      messageTimestamp: 10,
+      messageStubType: proto.WebMessageInfo.StubType.GROUP_CREATE,
+    });
+  try {
+    // Every chat has the same time, so only the JID orders them.
+    for (const [i, id] of jids.entries()) {
+      store.observeChat({
+        id,
+        conversationTimestamp: 100,
+        archived: i % 2 === 0,
+        unreadCount: i % 3,
+      });
+      if (i < 30) store.observeMessage(incoming(id, 'text', 10));
+      else stub(id);
+    }
+    // The last person wrote only under the number, which has no chat here.
+    store.observeMapping(number, jids[39]!, 'lid-mapping.update');
+    store.observeMessage(incoming(number, 'moved', 10));
+    store.db.prepare('DELETE FROM chats WHERE jid=?').run(number);
+    const expected = [...jids.slice(0, 30), jids[39]!];
+
+    assert.deepEqual(list(5), expected.slice(0, 5));
+    assert.equal(read, 5);
+    assert.deepEqual(list(5, 10), expected.slice(10, 15));
+    assert.equal(read, 15);
+    assert.deepEqual(list(5, 28), expected.slice(28));
+    assert.equal(read, 41);
+    assert.deepEqual(list(5, 31), []);
+    assert.deepEqual(
+      list(100, 0, { archived: true, unread: false }),
+      expected.filter((_, i) => i < 30 && i % 6 === 0),
+    );
+    assert.equal(read, 7);
+    assert.deepEqual(list(100, 0, { kinds: ['group'] }), []);
+    assert.equal(read, 0);
+
+    // The pins are few: only their messages are read, and their order is theirs.
+    assert.deepEqual(list(100, 0, { pinned: true }), []);
+    for (const [at, i] of [35, 1, 3, 39].entries())
+      store.chatPins.changed(jids[i]!, true, at + 1, at + 1);
+    assert.deepEqual(
+      list(2, 0, { pinned: true }),
+      [39, 3].map((i) => jids[i]),
+    );
+    assert.equal(read, 5);
+    assert.deepEqual(list(2, 2, { pinned: true }), [jids[1]]);
+  } finally {
+    store.close();
+  }
 });

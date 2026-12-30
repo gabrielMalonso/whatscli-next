@@ -425,15 +425,12 @@ export class ChatViews {
       values.push(...filters.kinds);
     }
     if (filters.pinned) {
+      const pinned = this.store.chatPins.all();
+      if (!pinned.length) return [];
       clauses.push(`jid IN (SELECT value FROM json_each(?))`);
-      values.push(JSON.stringify(this.store.chatPins.all()));
+      values.push(JSON.stringify(pinned));
     }
-    // The person's row, whichever half has the messages and gives it its name.
-    if (filters.withMessages)
-      clauses.push(`jid<>'status@broadcast' AND jid IN (
-        SELECT jid FROM talked
-        UNION ALL SELECT lid FROM known WHERE pn IN (SELECT jid FROM talked)
-        UNION ALL SELECT pn FROM known WHERE lid IN (SELECT jid FROM talked))`);
+    if (filters.withMessages) clauses.push(`jid<>'status@broadcast'`);
     // Reading state from every row is most of the cost: only what a filter needs.
     const fields = (['unread', 'archived'] as const).filter(
       (field) => filters[field] !== undefined,
@@ -476,15 +473,17 @@ export class ChatViews {
         ) THEN l.${field}${kind} ELSE s.${field}${kind} END AS ${field}${kind}`,
         )
         .join('');
+    // The page of the pinned ones is of the order by pin, at the end.
+    const [most, skip] = filters.pinned ? [Infinity, 0] : [limit, offset];
     const rows = this.store
       .statement(
         `WITH known(pn,lid) AS MATERIALIZED (
+        -- Only of the numbers with a chat, but a conflict may be with any other.
         SELECT a.pn,a.lid FROM
-          (SELECT pn,MIN(lid) AS lid FROM identity_mappings GROUP BY pn HAVING MIN(lid)=MAX(lid)) a
-          JOIN (SELECT lid,MIN(pn) AS pn FROM identity_mappings GROUP BY lid HAVING MIN(pn)=MAX(pn)) b
-          ON b.lid=a.lid AND b.pn=a.pn
+          (SELECT c.jid AS pn,MIN(m.lid) AS lid FROM chats c JOIN identity_mappings m ON m.pn=c.jid
+            GROUP BY c.jid HAVING MIN(m.lid)=MAX(m.lid)) a
+          WHERE NOT EXISTS (SELECT 1 FROM identity_mappings o WHERE o.lid=a.lid AND o.pn<>a.pn)
       ),
-      ${filters.withMessages ? talkedSql : ''}
       person AS MATERIALIZED (
         SELECT k.pn,k.lid,l.jid AS lid_row,${pnDeletedSql('k.pn', 'k.lid')} AS pn_deleted,
           (${newestSql('k.lid')},COALESCE(l.activity_timestamp,0))>=
@@ -524,9 +523,13 @@ export class ChatViews {
       ) ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
       ORDER BY activity_timestamp DESC,jid COLLATE BINARY ASC LIMIT ? OFFSET ?`,
       )
-      .all(...values, ...(filters.pinned ? [-1, 0] : [limit, offset]));
-    const views = rows.flatMap((row) => {
-      const jid = String(row.jid);
+      .all(
+        ...values,
+        ...(filters.pinned || filters.withMessages ? [-1, 0] : [limit, offset]),
+      )
+      .map((row) => String(row.jid));
+    const page = filters.withMessages ? this.talked(rows, most, skip) : rows;
+    const views = page.flatMap((jid) => {
       const chat = this.chatView(jid);
       if (!chat) return [];
       const enrichment = {
@@ -568,11 +571,26 @@ export class ChatViews {
       };
     });
     if (!filters.pinned) return views;
-    // The page is of the order by pin.
     return views
       .filter(({ pinnedAt }) => pinnedAt)
       .sort((a, b) => b.pinnedAt! - a.pinnedAt!)
       .slice(offset, offset + limit);
+  }
+
+  /**
+   * A page of the `jids`, in their order, with a message to show as the last
+   * one under either JID of the person. It reads no chat after the page.
+   */
+  private talked(jids: string[], limit: number, offset: number): string[] {
+    const statement = this.store.statement(talkedSql);
+    const has = (jid: string | null) =>
+      jid !== null && statement.get(jid) !== undefined;
+    const found: string[] = [];
+    for (const jid of jids) {
+      if (found.length >= offset + limit) break;
+      if (has(jid) || has(this.store.knownPeer(jid))) found.push(jid);
+    }
+    return found.slice(offset);
   }
 
   /** Why a chat row exists without an SDK observation, if that is the case. */

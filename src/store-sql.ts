@@ -11,13 +11,10 @@ export const notResolvedEdit = `NOT EXISTS (
         AND v.json='true'
       )`;
 
-/** Every JID with a stored message that `lastMessage` would return. */
-export const talkedSql = `talked(jid) AS MATERIALIZED (
-        SELECT stored.jid FROM (SELECT DISTINCT jid FROM messages) stored
-        WHERE EXISTS (SELECT 1 FROM messages m ${deletionJoin}
-          WHERE m.jid=stored.jid AND last_message(COALESCE(d.audit_json,m.json))
-            AND ${notResolvedEdit})
-      ),`;
+/** Whether a JID has a stored message that `lastMessage` would return. */
+export const talkedSql = `SELECT 1 FROM messages m ${deletionJoin}
+      WHERE m.jid=? AND last_message(COALESCE(d.audit_json,m.json))
+        AND ${notResolvedEdit} LIMIT 1`;
 
 /** One listing over both halves of a person: `?1` is one JID, `?2` the other or NULL. */
 export const eitherHalf = (select: (jid: '?1' | '?2') => string): string =>
