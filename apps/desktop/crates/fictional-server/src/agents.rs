@@ -107,9 +107,20 @@ impl World {
         let mut places: Vec<usize> = (1..24).filter(|place| *place != 2).collect();
         // Not the same people at the same time in both accounts.
         places.rotate_left(self.base as usize / 10 - 10);
+        let answered = starts.get(1).copied();
         for (index, start) in starts.into_iter().enumerate().rev() {
             let place = places[index % places.len()];
             self.visit(place, start, index);
+        }
+        // While the shop is closed, the account's own messages of before are newer than the visit,
+        // and the person would be answering one of those.
+        if let Some(start) = answered {
+            self.chats[places[1]].messages.retain(|row| {
+                row["timestamp"].as_u64() < Some(start)
+                    || row["id"]
+                        .as_str()
+                        .is_some_and(|id| id.contains("-visita-1-"))
+            });
         }
         let jid = self.chats[places[1]].jid.clone();
         self.write_to(&jid, "Quero a maior, por favor!");
