@@ -31,6 +31,7 @@ export function createRuntime(options: RuntimeOptions) {
     start() {
       runtime.start();
       events.emit('connection.update', { connection: 'open' });
+      process.send?.('ready');
     },
     async close() {
       await runtime.close();
