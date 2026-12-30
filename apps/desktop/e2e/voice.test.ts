@@ -374,10 +374,12 @@ scenario(
           came: number[][];
           most: number;
           heard?: number[];
+          file: string;
         };
         delete seen.heard;
         void (async () => {
           const file = await seen.files.at(-1)!.arrayBuffer();
+          seen.file = btoa(String.fromCharCode(...new Uint8Array(file)));
           const sound = await new OfflineAudioContext(
             1,
             1,
@@ -429,7 +431,12 @@ scenario(
     // Without anything chosen, 20 dB more.
     const quiet = await record(-40);
     await whole();
-    assert.ok(near(quiet[0], 20) && near(quiet[1], 20), `${quiet}`);
+    // Once in CI the file came 3 dB louder than asked, though its peak before Opus was normal. The
+    // next time, it is here.
+    const file = await page.run(
+      () => (window as unknown as { file: string }).file,
+    );
+    assert.ok(near(quiet[0], 20) && near(quiet[1], 20), `${quiet}\n${file}`);
     const loud = await record(-18);
     await whole();
     // Sent while the person still speaks, without a pause.
