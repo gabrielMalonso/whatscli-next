@@ -1,5 +1,15 @@
 import type { WAMessage, WASocket } from 'baileys';
 import type { FavoriteSticker } from './app-state.js';
+import {
+  closedHash,
+  favoriteName,
+  FILE,
+  filesOf,
+  KEPT,
+  noteFile,
+  READY,
+  WANTED,
+} from './favorite-file.js';
 import { readFavorites, readingFailure } from './favorite-read.js';
 import type { KeeperIO, MediaKeeper } from './media-keeper.js';
 import { httpStatus, sha256Of } from './media-facts.js';
@@ -39,12 +49,6 @@ type Read = { version: number; at: number; sounds?: true };
 /** What came of a download; `stop` when no other should be tried now. */
 type Loaded =
   { file: Buffer } | { failed: 'gone' | 'too-large' | 'other'; stop: boolean };
-
-/** A favorite whose file is here: only these are shown. */
-const READY = `favorite=1 AND state='stored' AND sha256 IN (SELECT sha256 FROM media_files)`;
-/** One whose file is wanted, or that came by itself in a message after it was given up. */
-const WANTED = `favorite=1 AND (state='queued' OR (state='stored' AND sha256 NOT IN (SELECT sha256 FROM media_files))
-  OR (state IN ('unavailable','deleted') AND sha256 IN (SELECT sha256 FROM media_files)))`;
 
 /** The picture alone: a reading that only adds the sound changes nothing of it. */
 const picture = (link: string) => `json_remove(${link},'$.sound','$.record')`;
@@ -151,7 +155,7 @@ export class FavoriteStickers {
     const coming = this.count(WANTED) + this.links.coming();
     const rows = this.store.db
       .prepare(
-        `SELECT sha256,animated,(SELECT bytes FROM media_files WHERE sha256=favorite_stickers.sha256) AS bytes
+        `SELECT sha256,animated,(SELECT bytes FROM media_files WHERE sha256=${FILE}) AS bytes
           FROM favorite_stickers WHERE ${READY} ORDER BY changed_at DESC, version DESC, sha256 LIMIT ?`,
       )
       .all(limit);
@@ -203,7 +207,7 @@ export class FavoriteStickers {
   find(sha256: string) {
     const row = this.store.db
       .prepare(`SELECT link FROM favorite_stickers WHERE sha256=? AND ${READY}`)
-      .get(sha256);
+      .get(favoriteName(this.store, sha256) ?? sha256);
     if (!row) return undefined;
     const { width, height } = JSON.parse(String(row.link)) as Link;
     return {
@@ -395,20 +399,26 @@ export class FavoriteStickers {
   private async takeKept(): Promise<void> {
     const rows = this.store.db
       .prepare(
-        `SELECT sha256 FROM favorite_stickers WHERE ${WANTED} AND sha256 IN (SELECT sha256 FROM media_files)`,
+        `SELECT sha256 FROM favorite_stickers WHERE ${WANTED} AND ${KEPT}`,
       )
       .all();
-    for (const { sha256 } of rows) {
+    const isHere = this.store.db.prepare(
+      'SELECT 1 FROM media_files WHERE sha256=?',
+    );
+    for (const row of rows) {
       if (this.ending.signal.aborted) return;
+      const sha256 = String(row.sha256);
+      const name = filesOf(this.store, sha256).find((one) => isHere.get(one));
+      if (!name) continue;
       let file: Buffer | undefined;
       try {
-        file = await this.library.whole(String(sha256));
+        file = await this.library.whole(name);
       } catch {
         // One that cannot be read holds no other, and is brought again.
         continue;
       }
-      if (file) this.stored(String(sha256), moves(file));
-      else this.keeper.lost(String(sha256));
+      if (file) this.stored(sha256, name, moves(file));
+      else this.keeper.lost(name);
     }
   }
 
@@ -440,16 +450,37 @@ export class FavoriteStickers {
       return !stop;
     }
     const { file } = loaded;
+    const isIts = await this.isIts(sha256, file, link, recorded);
     // Taken out, or everything was deleted, while it came.
     if (!this.wanted(sha256)) return true;
     const animated = moves(file);
+    const name = sha256Of(file);
     // Not what the account has under that name.
-    if (sha256Of(file) !== sha256) this.links.refused(sha256, link);
+    if (!isIts) this.links.refused(sha256, link);
     else if (animated === undefined) this.set(sha256, 'unsupported');
-    else if (await this.keeper.keepFile(sha256, file))
-      this.stored(sha256, animated);
+    else if (await this.keeper.keepFile(name, file))
+      this.stored(sha256, name, animated);
     else return false;
     return true;
+  }
+
+  /**
+   * Whether a file is the one of a favorite: by its name, or because the record of the account
+   * points to it, whose name can be that of an older file. What a message or the phone says of a
+   * file is no proof.
+   */
+  private async isIts(
+    sha256: string,
+    file: Buffer,
+    { mediaKey }: Link,
+    { fileEncSha256 }: Link,
+  ): Promise<boolean> {
+    if (filesOf(this.store, sha256).includes(sha256Of(file))) return true;
+    return (
+      fileEncSha256 !== null &&
+      mediaKey !== null &&
+      (await closedHash(file, mediaKey)) === fileEncSha256
+    );
   }
 
   /** Brings the sound of a sticker, of a favorite or of a message. False as above. */
@@ -523,19 +554,24 @@ export class FavoriteStickers {
     );
   }
 
-  private stored(sha256: string, animated: boolean | undefined): void {
+  private stored(
+    sha256: string,
+    file: string,
+    animated: boolean | undefined,
+  ): void {
     if (animated === undefined) {
       this.set(sha256, 'unsupported');
       return;
     }
     this.store.transaction(() => {
       // Unless a deletion of everything took it meanwhile.
-      this.store.db
+      const { changes } = this.store.db
         .prepare(
           `UPDATE favorite_stickers SET state='stored',animated=?2,attempts=0,next_at=0
-            WHERE sha256=?1 AND sha256 IN (SELECT sha256 FROM media_files)`,
+            WHERE sha256=?1 AND ?3 IN (SELECT sha256 FROM media_files)`,
         )
-        .run(sha256, Number(animated));
+        .run(sha256, Number(animated), file);
+      if (changes) noteFile(this.store, sha256, file);
       noteSound(this.store, this.sounds.of(sha256), true);
       changed(this.store);
     });

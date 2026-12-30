@@ -1,6 +1,7 @@
 import { proto } from 'baileys';
 import type { WAMessage, WASocket } from 'baileys';
 import type { FavoriteSticker } from './app-state.js';
+import { KEPT } from './favorite-file.js';
 import { declaredHash } from './media-facts.js';
 import { stickerLinks } from './sent-stickers.js';
 import { STICKER_MIME } from './sticker.js';
@@ -47,7 +48,7 @@ const FORM = 1;
 const ASKED_FOR = `'${FORM} ' || COALESCE(json_extract(favorite_stickers.link,'$.directPath'),'')
   || CASE WHEN state='stored' THEN ' sound' ELSE '' END`;
 /** One without a file, which no known link gave. */
-const MISSING = `favorite=1 AND state='unavailable' AND sha256 NOT IN (SELECT sha256 FROM media_files)`;
+const MISSING = `favorite=1 AND state='unavailable' AND NOT ${KEPT}`;
 const OF_IT = 'favorite_sticker_links.sha256=favorite_stickers.sha256';
 /** The phone gave it with a sound, and nothing says which. */
 const UNNAMED = `(json_type(given,'$.sound')='object' AND json_extract(given,'$.sound.sha256') IS NULL
@@ -103,6 +104,7 @@ export class StickerLinks {
       `UPDATE favorite_stickers SET state='queued',attempts=0,next_at=0 WHERE favorite=1 AND state='unavailable'
         AND sha256 NOT IN (SELECT sha256 FROM favorite_sticker_links)`,
     );
+    this.resumeProven();
     if (this.store.get('favorite-stickers', 'with-sound')) return;
     // An older build put aside those with a sound, and did not keep where the sound was.
     const mute = `SELECT sha256 FROM favorite_stickers WHERE favorite=1 AND state='unsupported'
@@ -115,6 +117,25 @@ export class StickerLinks {
         UPDATE favorite_stickers SET state='queued',attempts=0,next_at=0 WHERE sha256 IN (${mute})`,
       );
       this.store.set('favorite-stickers', 'with-sound', true);
+    });
+  }
+
+  /**
+   * An older build refused the right file when its hash was not the name of the favorite. Every
+   * link is tried once more, and what the phone was asked for stays as it is.
+   */
+  private resumeProven(): void {
+    if (this.store.get('favorite-stickers', 'by-record')) return;
+    const linked = `json_extract(link,'$.directPath') IS NOT NULL AND json_extract(link,'$.mediaKey') IS NOT NULL
+      AND json_extract(link,'$.fileEncSha256') IS NOT NULL`;
+    this.store.transaction(() => {
+      this.store.db.exec(
+        `UPDATE favorite_sticker_links SET tried='[]' WHERE sha256 IN
+          (SELECT sha256 FROM favorite_stickers WHERE state<>'stored' AND ${linked});
+        UPDATE favorite_stickers SET state='queued',attempts=0,next_at=0
+          WHERE favorite=1 AND state='unavailable' AND ${linked}`,
+      );
+      this.store.set('favorite-stickers', 'by-record', true);
     });
   }
 

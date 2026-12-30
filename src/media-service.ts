@@ -4,6 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { createBackup } from './backup.js';
 import { dirname } from 'node:path';
 import { CommandError } from './errors.js';
+import { filesOf } from './favorite-file.js';
 import { FavoriteStickers } from './favorite-stickers.js';
 import { checkUnchanged, forwardedMessage, textContent } from './forward.js';
 import { sha256Of } from './media-facts.js';
@@ -348,12 +349,13 @@ export class MediaService {
             hold();
             const kept = select();
             const file = kept
-              ? ((await this.library.whole(sticker!).catch(() => undefined)) ??
-                (await this.bytes(kept.message)))
+              ? ((await this.keptSticker(sticker!, (name) =>
+                  this.library.whole(name),
+                )) ?? (await this.bytes(kept.message)))
               : (await prepareFile(path!, MAX_STICKER_BYTES, stickerTooLarge))
                   .buffer;
             const sha256 = sha256Of(file);
-            if (kept && sha256 !== sticker)
+            if (kept && !filesOf(this.store, sticker!).includes(sha256))
               throw new CommandError(
                 'PRECONDITION_FAILED',
                 'WhatsApp brought another file for that sticker; nothing was sent',
@@ -372,7 +374,8 @@ export class MediaService {
               operation: {
                 ...operation,
                 bytes: file.length,
-                sha256,
+                // The name that it was asked for by, so that the key is of the same request.
+                sha256: sticker ?? sha256,
                 ...second?.operation,
               },
               content: fileContent(
@@ -390,7 +393,19 @@ export class MediaService {
     );
   }
 
-  /** A sticker that a message or the favorites show, by the hash of its file. */
+  /** The file of a sticker, when it is here. One that cannot be read is as if it were not. */
+  private async keptSticker<T>(
+    sha256: string,
+    read: (name: string) => Promise<T | undefined>,
+  ): Promise<T | undefined> {
+    for (const name of filesOf(this.store, sha256)) {
+      const file = await read(name).catch(() => undefined);
+      if (file) return file;
+    }
+    return undefined;
+  }
+
+  /** A sticker that a message or the favorites show, by the hash of its file or its name there. */
   private known(sha256: string): {
     media: Omit<FileContent, 'caption'>;
     message?: WAMessage;
@@ -588,8 +603,9 @@ export class MediaService {
       return this.soundStream(this.sounds.of(sticker), left);
     const { reupload } = command;
     return this.streaming(left, async (options) => {
-      // One that cannot be read is as if it were not here.
-      const kept = await this.library.read(sticker).catch(() => undefined);
+      const kept = await this.keptSticker(sticker, (name) =>
+        this.library.read(name),
+      );
       if (kept)
         return MediaStream.stored(kept.source, {
           ...options,

@@ -3,6 +3,7 @@ import type { WAMessage, WAPatchCreate } from 'baileys';
 import type { FavoriteSticker } from './app-state.js';
 import { CommandError } from './errors.js';
 import { declaredHash } from './media-facts.js';
+import { favoriteName } from './favorite-file.js';
 import type { FavoriteRequest } from './media-request.js';
 import { isViewOnce } from './output.js';
 import { messageSticker, stickersWithSound } from './sent-stickers.js';
@@ -109,7 +110,10 @@ export async function stickerToFavorite(
   const row = rowOf(store, sha256);
   const unread = !request.value && !store.get('favorite-stickers', 'read');
   if (row ? row.link.sound === undefined : unread) await learn();
-  return select(store, request);
+  const sticker = select(store, request);
+  // The record that WhatsApp has of it can have the name of an older file, and two can share one.
+  const named = 'sticker' in request ? request.sticker : sticker.sha256;
+  return { ...sticker, sha256: favoriteName(store, named) ?? named };
 }
 
 function select(store: Store, request: FavoriteRequest): Sticker {
@@ -177,11 +181,12 @@ function withLink(sticker: Sticker): Sticker {
 function rowOf(store: Pick<Store, 'statement'>, sha256: string) {
   const row = store
     .statement(
-      'SELECT link,state,favorite FROM favorite_stickers WHERE sha256=?',
+      'SELECT sha256,link,state,favorite FROM favorite_stickers WHERE sha256=?',
     )
-    .get(sha256);
+    .get(favoriteName(store, sha256) ?? sha256);
   return (
     row && {
+      sha256: String(row.sha256),
       link: JSON.parse(String(row.link)) as Link,
       state: row.state,
       favorite: row.favorite === 1,
@@ -243,5 +248,7 @@ export function stickerMark(
   if (!canBeAdded(found) && !row?.favorite) return undefined;
   // Before the whole list was read, one that nobody told of is not known.
   const none = store.get('favorite-stickers', 'read') ? false : null;
-  return { sha256, favorite: row ? row.favorite : none };
+  return row
+    ? { sha256: row.sha256, favorite: row.favorite }
+    : { sha256, favorite: none };
 }

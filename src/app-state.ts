@@ -189,7 +189,7 @@ export function starAction({
 }
 
 export type FavoriteSticker = {
-  /** Of the file itself, which the index of the record names. */
+  /** Its name, in the index of the record. Its file can have another (`favorite-file.ts`). */
   sha256: string;
   favorite: boolean;
   time: number;

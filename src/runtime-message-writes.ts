@@ -164,7 +164,10 @@ export function messageWrites({
             ...sendPreparation,
             prepare: async () => {
               sticker = await stickerToFavorite(store, command, learnSounds);
-              return { ...operation, sha256: sticker.sha256 };
+              // By a hash it stays as it was asked for, so that the key is of the same request.
+              return 'target' in command
+                ? { ...operation, sha256: sticker.sha256 }
+                : operation;
             },
           },
         );

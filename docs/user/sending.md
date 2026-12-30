@@ -83,7 +83,7 @@ A sticker is a send like any other: the same `--key`, checks, evidence, `--wait-
 
 Stickers in Lottie (`lottieStickerMessage`) are not sent: they are of another format. One file goes at a time per runtime (`too-many-uploads`): the same key works when the other ends.
 
-The record has `operation.kind: "send-media"` with `media: "sticker"`, the size and the SHA-256, and `notSent: "upload-failed"` when the message certainly never left.
+The record has `operation.kind: "send-media"` with `media: "sticker"`, the size and the SHA-256 (with `--sticker`, the one that was asked for), and `notSent: "upload-failed"` when the message certainly never left.
 
 ### Stickers the account has (`stickers`)
 
@@ -95,6 +95,7 @@ node dist/src/cli.js stickers --favorites
 It only reads: nothing of the account changes. `--recent` is the default, and `--limit` goes up to 200. `data` has:
 
 - **`list`**, **`source`** and **`items`**: `[{sha256, animated, bytes, kept, label, sound}]`, the last one first, each file once. Every one of them can go again with `send-sticker --sticker`. `kept`: the file is on this machine; otherwise the send brings it, if WhatsApp or the phone still has it. `label` is what the sender says that it shows, or `null`. `truncated: true`: there are more than `--limit`.
+- **`sha256`** names the sticker. That of a favorite is the one that WhatsApp's record has, and the file under it can have another: use it to name the sticker, never to check the file. The hash that `download` answers is that of the file, and it names the same sticker.
 - **`sound`** of each: `{kept, seconds}` when it has one, `false` when it has none, and `null` while that is not known, which only happens to a favorite. `kept` is about that second file; `seconds` is what the sender says, or `null`. The same picture can come with a sound and without one: it has one if the favorite or any message that still shows here has it, and it goes with that of the favorite, or else of the newest message.
 - **Recent** (`source: "messages"`): what the account sent, also from the phone, in the messages stored here. It is not WhatsApp's own list of recent stickers, and it knows nothing from before the stored history.
 - **Favorites** (`source: "app-state"`): the favorites of WhatsApp.

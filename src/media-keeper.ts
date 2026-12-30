@@ -1,6 +1,7 @@
 import { isGroupStatusMessage } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { CommandError } from './errors.js';
+import { KEPT } from './favorite-file.js';
 import { chatKind } from './identity.js';
 import type { MediaLibrary } from './media-library.js';
 import { MAX_FILE_BYTES } from './media-request.js';
@@ -158,7 +159,7 @@ export class MediaKeeper {
         this.store.db.exec(
           `UPDATE media_messages SET state='deleted',sha256=NULL WHERE sha256 IS NOT NULL;
           UPDATE favorite_stickers SET state='deleted'
-            WHERE state<>'unsupported' OR sha256 IN (SELECT sha256 FROM media_files);
+            WHERE state<>'unsupported' OR ${KEPT};
           UPDATE sticker_sounds SET state='deleted';
           DELETE FROM media_files`,
         );

@@ -124,6 +124,9 @@ export function createSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS favorite_sticker_links (
       sha256 TEXT PRIMARY KEY, tried TEXT NOT NULL DEFAULT '[]', given TEXT, spent INTEGER NOT NULL DEFAULT 0, asked_for TEXT, asked_at INTEGER
     );
+    CREATE TABLE IF NOT EXISTS favorite_sticker_files (
+      sha256 TEXT PRIMARY KEY, file TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS sticker_sounds (
       sha256 TEXT PRIMARY KEY, state TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, sticker TEXT
     );
