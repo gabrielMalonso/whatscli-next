@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { makeEventBuffer, proto, toNumber } from 'baileys';
-import type { WAMessage, WASocket } from 'baileys';
-import { pino } from 'pino';
-import { createRuntime } from '../../src/runtime.js';
+import { proto, toNumber } from 'baileys';
+import type { WAMessage } from 'baileys';
 import { Store } from '../../src/store.js';
-import { appStateSeam, patchIntent } from './app-state.js';
+import { patchIntent } from './app-state.js';
+import { connected } from './connected.js';
 
 // The message ranges that the CLI sends, beside WhatsApp Web's comparison of
 // them. All chats, IDs and times are fictional.
@@ -15,7 +14,6 @@ import { appStateSeam, patchIntent } from './app-state.js';
 export const jid = '200000000000201@lid';
 export const group = '120363000000000201@g.us';
 export const T = 1700000300;
-const logger = pino({ level: 'silent' });
 
 export type Entry = {
   id: string;
@@ -138,51 +136,37 @@ export function fixture(
     } as WAMessage);
   prepare?.(seed);
   seed.close();
-  const ev = makeEventBuffer(logger);
   const sent: { kind: string; range: Range }[] = [];
-  const appState = appStateSeam();
-  const runtime = createRuntime(
-    { dataDir: directory, connect: true },
-    (config) => {
-      appState.connect(config);
-      return {
-        ev,
-        ws: { isClosed: true },
-        ...appState.one,
-        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
-          const intent = patchIntent(patch);
-          assert.equal(intent.jid, chat);
-          // The pinned SDK encodes the patch exactly as it would send it.
-          const value = proto.SyncActionValue.decode(
-            proto.SyncActionValue.encode(patch.syncAction).finish(),
-          );
-          const range =
-            value.markChatAsReadAction?.messageRange ??
-            value.archiveChatAction?.messageRange;
-          assert.ok(range);
-          sent.push({
-            kind: intent.command === 'archive' ? 'archive' : 'markRead',
-            range: {
-              last: toNumber(range.lastMessageTimestamp!),
-              ...(range.lastSystemMessageTimestamp
-                ? { system: toNumber(range.lastSystemMessageTimestamp) }
-                : {}),
-              messages: range.messages!.map(({ key, timestamp }) => ({
-                id: key!.id!,
-                fromMe: key!.fromMe!,
-                timestamp: toNumber(timestamp!),
-                ...(key!.participant ? { participant: key!.participant } : {}),
-              })),
-            },
-          });
-          appState.reply(patch, sent.length);
+  const { runtime, ev, close } = connected(directory, (appState) => ({
+    appPatch: async (patch) => {
+      const intent = patchIntent(patch);
+      assert.equal(intent.jid, chat);
+      // The pinned SDK encodes the patch exactly as it would send it.
+      const value = proto.SyncActionValue.decode(
+        proto.SyncActionValue.encode(patch.syncAction).finish(),
+      );
+      const range =
+        value.markChatAsReadAction?.messageRange ??
+        value.archiveChatAction?.messageRange;
+      assert.ok(range);
+      sent.push({
+        kind: intent.command === 'archive' ? 'archive' : 'markRead',
+        range: {
+          last: toNumber(range.lastMessageTimestamp!),
+          ...(range.lastSystemMessageTimestamp
+            ? { system: toNumber(range.lastSystemMessageTimestamp) }
+            : {}),
+          messages: range.messages!.map(({ key, timestamp }) => ({
+            id: key!.id!,
+            fromMe: key!.fromMe!,
+            timestamp: toNumber(timestamp!),
+            ...(key!.participant ? { participant: key!.participant } : {}),
+          })),
         },
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      } as unknown as WASocket;
+      });
+      appState.reply(patch, sent.length);
     },
-  );
-  runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
+  }));
   let n = 0;
   return {
     sent,
@@ -202,10 +186,7 @@ export function fixture(
         type: 'append',
         messages: [{ ...message, key: { remoteJid: chat, ...message.key } }],
       }),
-    close: async () => {
-      await runtime.close();
-      ev.destroy();
-    },
+    close,
   };
 }
 

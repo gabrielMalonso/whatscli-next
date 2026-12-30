@@ -6,16 +6,15 @@ import { test } from 'node:test';
 import {
   chatModificationToAppPatch,
   initAuthCreds,
-  makeEventBuffer,
   processSyncAction,
 } from 'baileys';
-import type { WASocket } from 'baileys';
 import processMessage from 'baileys/lib/Utils/process-message.js';
 import { pino } from 'pino';
 import { object } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
-import { appStateSeam, patchIntent } from './fixtures/app-state.js';
+import { patchIntent } from './fixtures/app-state.js';
+import { connected } from './fixtures/connected.js';
 
 process.umask(0o077);
 const pn = '12025550101@s.whatsapp.net';
@@ -32,19 +31,13 @@ function fixture() {
   seed.observeChat({ id: pn, archived: false, unreadCount: 0 });
   seed.observeMessage({ ...last, message: { conversation: 'Fictional text' } });
   seed.close();
-  const ev = makeEventBuffer(logger);
   let calls = 0;
-  const appState = appStateSeam();
-  const runtime = createRuntime(
-    { dataDir: directory, connect: true, allowedJid: pn },
-    (config) => {
+  const { runtime, ev, close } = connected(
+    directory,
+    (appState, config) => {
       assert.equal(config.emitOwnEvents, false);
-      appState.connect(config);
       return {
-        ev,
-        ws: { isClosed: true },
-        ...appState.one,
-        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
+        appPatch: async (patch) => {
           calls++;
           const { command, jid, range } = patchIntent(patch);
           assert.equal(jid, pn);
@@ -56,12 +49,10 @@ function fixture() {
           });
           appState.reply(patch, calls);
         },
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      } as unknown as WASocket;
+      };
     },
+    { allowedJid: pn },
   );
-  runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
   const view = async () => {
     const chat = (await runtime.execute({
       command: 'chat',
@@ -105,10 +96,7 @@ function fixture() {
         shouldProcessHistoryMsg: false,
       } as unknown as Parameters<typeof processMessage>[1]); // Only the partial SDK context is erased; this text path needs no I/O.
     },
-    close: async () => {
-      await runtime.close();
-      ev.destroy();
-    },
+    close,
   };
 }
 

@@ -4,20 +4,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { initAuthCreds, makeEventBuffer, proto } from 'baileys';
-import type { WAMessage, WASocket } from 'baileys';
+import { initAuthCreds, proto } from 'baileys';
+import type { WAMessage } from 'baileys';
 import processMessage from 'baileys/lib/Utils/process-message.js';
 import { NO_MESSAGE_FOUND_ERROR_TEXT } from 'baileys/lib/Utils/decode-wa-message.js';
-import { pino } from 'pino';
 import { object } from '../src/protocol.js';
-import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
-import { appStateSeam, patchReply } from './fixtures/app-state.js';
+import { patchReply } from './fixtures/app-state.js';
+import { connected } from './fixtures/connected.js';
 
 process.umask(0o077);
 const me = '12025550100@s.whatsapp.net';
 const jid = '12025550101@s.whatsapp.net';
-const logger = pino({ level: 'silent' });
 const CIPHERTEXT = proto.WebMessageInfo.StubType.CIPHERTEXT;
 
 const incoming = (id: string, at: number, text = 'Fictional reply') =>
@@ -62,39 +60,19 @@ function fixture() {
 }
 
 function start(directory: string) {
-  const ev = makeEventBuffer(logger);
   const patches: unknown[] = [];
-  const appState = appStateSeam();
-  const runtime = createRuntime(
-    { dataDir: directory, connect: true },
-    (config) => {
-      appState.connect(config);
-      return {
-        ev,
-        ws: { isClosed: true },
-        ...appState.one,
-        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
-          patches.push(patch);
-          // Names no collection, so the marks stay pending.
-          appState.reply(patch, patches.length, patchReply());
-        },
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      } as unknown as WASocket;
+  const live = connected(directory, (appState) => ({
+    appPatch: async (patch) => {
+      patches.push(patch);
+      // Names no collection, so the marks stay pending.
+      appState.reply(patch, patches.length, patchReply());
     },
-  );
-  runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
+  }));
   return {
-    directory,
-    runtime,
-    ev,
+    ...live,
     patches,
     receive: (message: WAMessage) =>
-      ev.emit('messages.upsert', { messages: [message], type: 'notify' }),
-    close: async () => {
-      await runtime.close();
-      ev.destroy();
-    },
+      live.ev.emit('messages.upsert', { messages: [message], type: 'notify' }),
   };
 }
 

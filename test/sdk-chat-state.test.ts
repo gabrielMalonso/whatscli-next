@@ -11,6 +11,7 @@ import { createRuntime } from '../src/runtime.js';
 import { object } from '../src/protocol.js';
 import { Store } from '../src/store.js';
 import { appStateSeam, mutation } from './fixtures/app-state.js';
+import { connected } from './fixtures/connected.js';
 
 process.umask(0o077);
 const jid = '12025550101@s.whatsapp.net';
@@ -30,54 +31,33 @@ function fixture(modify?: (patch: WAPatchCreate) => Promise<void>) {
     message: { conversation: 'Fictional text' },
   });
   seed.close();
-  const ev = makeEventBuffer(logger);
   let calls = 0;
-  const appState = appStateSeam();
-  const accept = (patch: WAPatchCreate) => appState.reply(patch, calls);
-  const runtime = createRuntime(
-    { dataDir: directory, connect: true },
-    (config) => {
-      assert.equal(config.emitOwnEvents, false);
-      appState.connect(config);
-      return {
-        ev,
-        ws: { isClosed: true },
-        ...appState.one,
-        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
-          calls++;
-          if (modify) await modify(patch);
-          else accept(patch);
-        },
-        sendMessage: async (
-          ...[target, _content, options]: Parameters<WASocket['sendMessage']>
-        ) => {
-          const messageId = options?.messageId;
-          assert.ok(messageId);
-          const message: WAMessage = {
-            key: { remoteJid: target, id: messageId, fromMe: true },
-            messageTimestamp: 1900000000,
-            message: { conversation: 'Fictional outgoing text' },
-          };
-          return message;
-        },
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      } as unknown as WASocket;
-    },
-  );
-  runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
+  const live = connected(directory, (appState, config) => {
+    assert.equal(config.emitOwnEvents, false);
+    return {
+      appPatch: async (patch) => {
+        calls++;
+        if (modify) await modify(patch);
+        else appState.reply(patch, calls);
+      },
+      sendMessage: async (target, _content, options) => {
+        const messageId = options?.messageId;
+        assert.ok(messageId);
+        const message: WAMessage = {
+          key: { remoteJid: target, id: messageId, fromMe: true },
+          messageTimestamp: 1900000000,
+          message: { conversation: 'Fictional outgoing text' },
+        };
+        return message;
+      },
+    };
+  });
   return {
-    directory,
-    runtime,
-    ev,
-    appState,
-    accept,
+    ...live,
+    accept: (patch: WAPatchCreate) => live.appState.reply(patch, calls),
     calls: () => calls,
-    view: async () => object(await runtime.execute({ command: 'chat', jid })),
-    close: async () => {
-      await runtime.close();
-      ev.destroy();
-    },
+    view: async () =>
+      object(await live.runtime.execute({ command: 'chat', jid })),
   };
 }
 

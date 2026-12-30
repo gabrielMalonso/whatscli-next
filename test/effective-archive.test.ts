@@ -3,8 +3,8 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { generateWAMessage, initAuthCreds, makeEventBuffer } from 'baileys';
-import type { AuthenticationCreds, WAMessage, WASocket } from 'baileys';
+import { generateWAMessage, initAuthCreds } from 'baileys';
+import type { AuthenticationCreds, WAMessage } from 'baileys';
 import processMessage from 'baileys/lib/Utils/process-message.js';
 import { pino } from 'pino';
 import { createRuntime } from '../src/runtime.js';
@@ -12,7 +12,8 @@ import { object } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
-import { appStateSeam, patchReply } from './fixtures/app-state.js';
+import { patchReply } from './fixtures/app-state.js';
+import { connected } from './fixtures/connected.js';
 
 process.umask(0o077);
 const group = '120363000000000001@g.us';
@@ -43,43 +44,29 @@ function fixture(unarchiveChats: boolean, matched = true) {
     message: { conversation: 'Fictional question' },
   });
   seed.close();
-  const ev = makeEventBuffer(logger);
   let version = 0;
-  const appState = appStateSeam();
   let socketCreds: AuthenticationCreds | undefined;
-  const runtime = createRuntime(
-    { dataDir: directory, connect: true },
-    (config) => {
-      socketCreds = config.auth!.creds;
-      appState.connect(config);
-      return {
-        ev,
-        ws: { isClosed: true },
-        ...appState.one,
-        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
-          version++;
-          appState.reply(
-            patch,
-            version,
-            patchReply(matched ? version : version + 10),
-          );
-        },
-        sendMessage: async (
-          ...[destination, content, config]: Parameters<WASocket['sendMessage']>
-        ) =>
-          generateWAMessage(destination, content as { text: string }, {
-            userJid: me,
-            ...config,
-            upload: async () => {
-              throw new Error('No real uploads');
-            },
-          }),
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      } as unknown as WASocket;
-    },
-  );
-  runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
+  const { runtime, ev, close } = connected(directory, (appState, config) => {
+    socketCreds = config.auth!.creds;
+    return {
+      appPatch: async (patch) => {
+        version++;
+        appState.reply(
+          patch,
+          version,
+          patchReply(matched ? version : version + 10),
+        );
+      },
+      sendMessage: async (destination, content, config) =>
+        generateWAMessage(destination, content as { text: string }, {
+          userJid: me,
+          ...config,
+          upload: async () => {
+            throw new Error('No real uploads');
+          },
+        }),
+    };
+  });
   const chat = async () =>
     object(await runtime.execute({ command: 'chat', jid: group }));
   const queue = async (
@@ -100,10 +87,7 @@ function fixture(unarchiveChats: boolean, matched = true) {
     chat,
     queue,
     creds: () => socketCreds!,
-    close: async () => {
-      await runtime.close();
-      ev.destroy();
-    },
+    close,
   };
 }
 

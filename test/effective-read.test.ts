@@ -3,16 +3,16 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { initAuthCreds, makeEventBuffer, proto } from 'baileys';
-import type { ChatUpdate, WAMessage, WASocket } from 'baileys';
-import { pino } from 'pino';
+import { initAuthCreds, proto } from 'baileys';
+import type { ChatUpdate, WAMessage } from 'baileys';
 import { isLid } from '../src/identity.js';
 import { createRuntime } from '../src/runtime.js';
 import { object } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { CliReads } from '../src/store-cli-reads.js';
 import { Store } from '../src/store.js';
-import { appStateSeam, mutation, patchReply } from './fixtures/app-state.js';
+import { mutation, patchReply } from './fixtures/app-state.js';
+import { connected } from './fixtures/connected.js';
 
 // A `read` the server accepted counts as read, but never over a message its
 // range did not cover. See docs/decisions.md and docs/internals/read-unread.md.
@@ -22,7 +22,6 @@ const jid = '12025550101@s.whatsapp.net';
 const peerLid = '900000000000101@lid';
 const me = '12025550199@s.whatsapp.net';
 const base = 1700000000;
-const logger = pino({ level: 'silent' });
 const { CIPHERTEXT } = proto.WebMessageInfo.StubType;
 
 type Reply = 'matched' | 'unmatched' | 'missing';
@@ -63,35 +62,21 @@ function fixture(unreadCount: number | null = 2) {
 }
 
 function connect(directory: string) {
-  const ev = makeEventBuffer(logger);
-  const appState = appStateSeam();
   let version = 0;
   let reply: Reply = 'matched';
   let beforeReply: (() => void) | undefined;
-  const runtime = createRuntime(
-    { dataDir: directory, connect: true },
-    (config) => {
-      appState.connect(config);
-      return {
-        ev,
-        ws: { isClosed: true },
-        ...appState.one,
-        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
-          version++;
-          beforeReply?.();
-          if (reply !== 'missing')
-            appState.reply(
-              patch,
-              version,
-              patchReply(reply === 'matched' ? version : version + 10),
-            );
-        },
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      } as unknown as WASocket;
+  const { runtime, ev, appState, close } = connected(directory, (appState) => ({
+    appPatch: async (patch) => {
+      version++;
+      beforeReply?.();
+      if (reply !== 'missing')
+        appState.reply(
+          patch,
+          version,
+          patchReply(reply === 'matched' ? version : version + 10),
+        );
     },
-  );
-  runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
+  }));
   const upsert = (msg: WAMessage, type: 'notify' | 'append' = 'notify') =>
     ev.emit('messages.upsert', { messages: [msg], type });
   const f = {
@@ -156,10 +141,7 @@ function connect(directory: string) {
           after: 0,
         })) as unknown[]
       ).map((entry) => object(object(entry).data)),
-    close: async () => {
-      await runtime.close();
-      ev.destroy();
-    },
+    close,
   };
   return f;
 }

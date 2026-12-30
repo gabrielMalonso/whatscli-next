@@ -3,23 +3,21 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { generateWAMessage, makeEventBuffer, proto } from 'baileys';
-import type { ChatUpdate, WAMessage, WASocket } from 'baileys';
-import { pino } from 'pino';
+import { generateWAMessage, proto } from 'baileys';
+import type { ChatUpdate, WAMessage } from 'baileys';
 import { CommandError } from '../src/errors.js';
 import { perform } from '../src/operations.js';
 import { object } from '../src/protocol.js';
 import type { ChatFilters, Command } from '../src/protocol.js';
-import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
-import { appStateSeam, patchIntent, patchReply } from './fixtures/app-state.js';
+import { patchIntent, patchReply } from './fixtures/app-state.js';
+import { connected } from './fixtures/connected.js';
 
 // One proven person is one conversation (docs/decisions.md, identity).
 
 process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'joined-'));
-const logger = pino({ level: 'silent' });
 
 // Fictional identities only.
 const pn = '12025550101@s.whatsapp.net';
@@ -82,48 +80,30 @@ function live(
     seed(store);
     store.close();
   }
-  const ev = makeEventBuffer(logger);
-  const appState = appStateSeam();
   const patches: ReturnType<typeof patchIntent>[] = [];
   let replies = true;
   let answer: (() => void) | undefined;
-  const runtime = createRuntime(
-    {
-      dataDir: directory!,
-      connect: true,
-      ...(allowedJid ? { allowedJid } : {}),
-    },
-    (config) => {
-      appState.connect(config);
-      return {
-        ev,
-        ws: { isClosed: true },
-        executeUSyncQuery: async () => ({
-          list: [{ id: pn, lid }],
-          sideList: [],
+  const { runtime, ev, close } = connected(
+    directory!,
+    (appState) => ({
+      executeUSyncQuery: async () => ({
+        list: [{ id: pn, lid }],
+        sideList: [],
+      }),
+      sendMessage: async (destination, content, options) =>
+        generateWAMessage(destination, content, {
+          userJid: me,
+          ...options,
+          upload: async () => assert.fail('No real uploads'),
         }),
-        sendMessage: async (
-          ...[destination, content, options]: Parameters<
-            WASocket['sendMessage']
-          >
-        ) =>
-          generateWAMessage(destination, content, {
-            userJid: me,
-            ...options,
-            upload: async () => assert.fail('No real uploads'),
-          }),
-        ...appState.one,
-        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
-          const version = patches.push(patchIntent(patch));
-          answer = () => appState.reply(patch, version, patchReply(version));
-          if (replies) answer();
-        },
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      } as unknown as WASocket;
-    },
+      appPatch: async (patch) => {
+        const version = patches.push(patchIntent(patch));
+        answer = () => appState.reply(patch, version, patchReply(version));
+        if (replies) answer();
+      },
+    }),
+    allowedJid ? { allowedJid } : {},
   );
-  runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
   const mark = async (
     command: 'archive' | 'mark-read',
     jid: string,
@@ -158,10 +138,7 @@ function live(
         offset: 0,
         ...command,
       } as Command)) as { jid: string }[],
-    close: async () => {
-      await runtime.close();
-      ev.destroy();
-    },
+    close,
   };
 }
 

@@ -3,12 +3,11 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { makeEventBuffer, proto } from 'baileys';
-import type { WAMessage, WASocket } from 'baileys';
-import { pino } from 'pino';
-import { createRuntime } from '../src/runtime.js';
+import { proto } from 'baileys';
+import type { WAMessage } from 'baileys';
 import { Store } from '../src/store.js';
 import type { UnreadBase } from '../src/store-types.js';
+import { connected } from './fixtures/connected.js';
 
 // How many unread messages a chat has: docs/internals/read-unread.md.
 
@@ -668,18 +667,7 @@ test('counting stops at 1,000', () =>
 
 /** A runtime on a data directory, through the SDK's own event names. */
 function connect(directory: string) {
-  const ev = makeEventBuffer(pino({ level: 'silent' }));
-  const runtime = createRuntime(
-    { dataDir: directory, connect: true },
-    () =>
-      ({
-        ev,
-        ws: { isClosed: true },
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      }) as unknown as WASocket,
-  );
-  runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
+  const { runtime, ev, close } = connected(directory, () => ({}));
   // Own receipts need to know the account.
   ev.emit('creds.update', { me: { id: me } });
   return {
@@ -689,10 +677,7 @@ function connect(directory: string) {
         string,
         unknown
       >,
-    close: async () => {
-      await runtime.close();
-      ev.destroy();
-    },
+    close,
   };
 }
 

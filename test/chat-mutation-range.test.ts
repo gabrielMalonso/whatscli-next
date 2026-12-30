@@ -3,17 +3,14 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { makeEventBuffer, proto, toNumber } from 'baileys';
-import type { WASocket } from 'baileys';
-import { pino } from 'pino';
-import { createRuntime } from '../src/runtime.js';
+import { proto, toNumber } from 'baileys';
 import { object } from '../src/protocol.js';
 import { Store } from '../src/store.js';
-import { appStateSeam, mutation, patchIntent } from './fixtures/app-state.js';
+import { mutation, patchIntent } from './fixtures/app-state.js';
+import { connected } from './fixtures/connected.js';
 
 const jid = '12025550101@s.whatsapp.net';
 const timestamp = 1700000100;
-const logger = pino({ level: 'silent' });
 
 function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'mutation-range-'));
@@ -36,36 +33,14 @@ function fixture() {
       update: { status: proto.WebMessageInfo.Status.READ },
     });
   seed.close();
-  const ev = makeEventBuffer(logger);
   const patches: ReturnType<typeof patchIntent>[] = [];
-  const appState = appStateSeam();
-  const runtime = createRuntime(
-    { dataDir: directory, connect: true },
-    (config) => {
-      appState.connect(config);
-      return {
-        ev,
-        ws: { isClosed: true },
-        ...appState.one,
-        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
-          patches.push(patchIntent(patch));
-          appState.reply(patch, 1);
-        },
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      } as unknown as WASocket;
+  const live = connected(directory, (appState) => ({
+    appPatch: async (patch) => {
+      patches.push(patchIntent(patch));
+      appState.reply(patch, 1);
     },
-  );
-  runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
-  return {
-    runtime,
-    appState,
-    patches,
-    close: async () => {
-      await runtime.close();
-      ev.destroy();
-    },
-  };
+  }));
+  return { ...live, patches };
 }
 
 for (const [command, value] of [
