@@ -11,7 +11,6 @@ import { promisify } from 'node:util';
 import { CommandError, runtimeExitCode } from '../src/errors.js';
 import { Store } from '../src/store.js';
 
-process.umask(0o077);
 const runFile = promisify(execFile);
 const temporary = (): string => mkdtempSync(join(tmpdir(), 'whatscli-fg-'));
 

@@ -11,7 +11,6 @@ import { daemon, received, temporary } from './fixtures/media-daemon.js';
 import { encrypted } from './fixtures/media-files.js';
 import { bigBytes } from './fixtures/media-runtime.js';
 
-process.umask(0o077);
 test('a streamed download arrives whole, says so at the end, and is refused where it cannot work', async () => {
   const runtime = await daemon([
     'photo',

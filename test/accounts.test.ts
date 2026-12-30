@@ -19,8 +19,6 @@ import { dataDirectory } from '../src/paths.js';
 import { queryObservability } from '../src/observability.js';
 import { Store } from '../src/store.js';
 
-process.umask(0o077);
-
 function fixture(homeSuffix = '') {
   // macOS tmpdir() can leave too little room for the account's Unix socket.
   const parent =

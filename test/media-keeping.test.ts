@@ -28,7 +28,6 @@ import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { encrypted, image, mediaKey } from './fixtures/media-files.js';
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'keeping-'));
 const jid = '12025550101@s.whatsapp.net';
 const other = '12025550102@s.whatsapp.net';

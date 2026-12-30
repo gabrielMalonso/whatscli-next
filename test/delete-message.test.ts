@@ -17,7 +17,6 @@ import {
   text,
 } from './fixtures/send-runtime.js';
 
-process.umask(0o077);
 const { ERROR, SERVER_ACK } = proto.WebMessageInfo.Status;
 const day = 24 * 60 * 60;
 const now = Math.floor(Date.now() / 1000);

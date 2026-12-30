@@ -19,7 +19,6 @@ import {
 } from './fixtures/sticker-runtime.js';
 import { fakeDaemon, runCli, tempDir } from './helpers.js';
 
-process.umask(0o077);
 const sticker = (name: string) =>
   webp(canvas(2), chunk('EXIF', Buffer.from(name)));
 type Runtime = ReturnType<typeof stickerRuntime>;

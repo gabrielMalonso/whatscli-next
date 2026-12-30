@@ -9,7 +9,6 @@ import type { RequestRecord } from '../src/store.js';
 import { daemon, jid, received } from './fixtures/media-daemon.js';
 import { image, mediaKey } from './fixtures/media-files.js';
 
-process.umask(0o077);
 const other = '12025550102@s.whatsapp.net';
 const from = (id: string, fromMe = false) => ({ jid, id, fromMe });
 const digest = (data: string) => createHash('sha256').update(data);

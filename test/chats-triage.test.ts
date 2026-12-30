@@ -15,7 +15,6 @@ import { Store } from '../src/store.js';
 import { publicResponse } from './fixtures/responses.js';
 import { runCli } from './helpers.js';
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'chats-triage-'));
 
 // Fictional identities only.

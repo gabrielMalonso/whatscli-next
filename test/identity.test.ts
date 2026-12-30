@@ -24,7 +24,6 @@ const refusedWith =
     return true;
   };
 
-process.umask(0o077);
 const temporary = (): string => mkdtempSync(join(tmpdir(), 'identity-'));
 const phone = '+12025550101';
 const pn = '12025550101@s.whatsapp.net';

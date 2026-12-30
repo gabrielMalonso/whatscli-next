@@ -15,7 +15,6 @@ import type { RequestRecord } from '../src/store.js';
 import { patchReply } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
 
-process.umask(0o077);
 const group = '120363000000000001@g.us';
 const member = '12025550101@s.whatsapp.net';
 const me = '12025550199:1@s.whatsapp.net';

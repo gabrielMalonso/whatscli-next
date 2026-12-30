@@ -11,7 +11,6 @@ import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { fakeDaemon, revocation, runCli, tempDir } from './helpers.js';
 
-process.umask(0o077);
 // Fictional identities only.
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';

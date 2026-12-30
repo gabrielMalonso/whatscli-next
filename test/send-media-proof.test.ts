@@ -17,8 +17,6 @@ import { animated } from './fixtures/stickers.js';
 import { keyServer } from './sdk-shapes/fixtures.js';
 import { ANA, Device, jids, ME, offlineSdk } from './sdk-shapes/harness.js';
 
-process.umask(0o077);
-
 const plain = Buffer.alloc(100_000, 'fictional file ');
 const kinds = {
   image: { mime: 'image/jpeg' },

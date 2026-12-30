@@ -8,7 +8,6 @@ import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { parseRequest, RequestError } from '../src/protocol.js';
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'whatscli-wire-'));
 const runFile = promisify(execFile);
 const group = '120363000000000001@g.us';

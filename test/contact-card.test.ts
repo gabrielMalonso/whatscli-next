@@ -15,7 +15,6 @@ import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { Operation, RequestRecord } from '../src/store.js';
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'contact-card-'));
 const pn = '12025550101@s.whatsapp.net';
 const otherPn = '12025550102@s.whatsapp.net';

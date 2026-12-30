@@ -14,7 +14,6 @@ import { Store } from '../src/store.js';
 import { REACTION_TARGET } from '../src/store-schema.js';
 import { fakeDaemon, runCli } from './helpers.js';
 
-process.umask(0o077);
 const temporary = (): string => mkdtempSync(join(tmpdir(), 'group-reading-'));
 // Fictional identities only.
 const group = '120363000000000077@g.us';

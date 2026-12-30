@@ -25,7 +25,6 @@ import {
 } from './fixtures/stickers.js';
 import { fakeDaemon, runCli, tempDir } from './helpers.js';
 
-process.umask(0o077);
 const other = '12025550102@s.whatsapp.net';
 const hashOf = (file: Buffer | string) =>
   createHash('sha256').update(file).digest('hex');

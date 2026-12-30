@@ -14,7 +14,6 @@ import {
 } from '../src/protocol-signals.js';
 import { createRuntime } from '../src/runtime.js';
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-signals-'));
 const pn = '12025550101@s.whatsapp.net';
 

@@ -31,7 +31,6 @@ import { createRuntime } from '../src/runtime.js';
 import { decode, encode, Store } from '../src/store.js';
 import { revocation } from './helpers.js';
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'context-'));
 const pn = '12025550101@s.whatsapp.net';
 const other = '12025550102@s.whatsapp.net';

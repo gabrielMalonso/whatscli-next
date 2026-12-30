@@ -7,8 +7,6 @@ import { setImmediate } from 'node:timers/promises';
 import { rpc, RpcError } from '../src/rpc.js';
 import { fakeDaemon } from './helpers.js';
 
-process.umask(0o077);
-
 const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-rpc-'));
 
 test('RPC assembles fragmented Unicode, preserves full payload and separates correlation from download messageId', async (t) => {

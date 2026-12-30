@@ -28,7 +28,6 @@ type SocketOptions = Parameters<
   NonNullable<Parameters<typeof createRuntime>[1]>
 >[0];
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'recovery-'));
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';

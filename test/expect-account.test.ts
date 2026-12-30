@@ -10,7 +10,6 @@ import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { fakeDaemon, runCli, runProbe } from './helpers.js';
 
-process.umask(0o077);
 const temporary = (): string => mkdtempSync(join(tmpdir(), 'whatscli-acct-'));
 // Fictional account: its own PN JID carries a device suffix, as linked companions do.
 const phone = '12025550199';

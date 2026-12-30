@@ -8,7 +8,6 @@ import { formatResponse } from '../src/response.js';
 import { fakeDaemon, runCli, tempDir } from './helpers.js';
 import { bob, fixture, group, lid, me, pn } from './fixtures/send-runtime.js';
 
-process.umask(0o077);
 const strangerPn = '12025550188@s.whatsapp.net';
 const strangerLid = '900000000000288@lid';
 const onlyLid = '900000000000289@lid';

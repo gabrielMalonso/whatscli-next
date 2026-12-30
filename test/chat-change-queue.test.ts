@@ -20,7 +20,6 @@ import type { RequestRecord } from '../src/store.js';
 import { appStateSeam, mutation, patchReply } from './fixtures/app-state.js';
 import { base, lid, me, pn, refusal, text } from './fixtures/send-runtime.js';
 
-process.umask(0o077);
 const [ana, bia, caio, davi] = ['3', '4', '5', '6'].map(
   (digit) => `90000000000020${digit}@lid`,
 ) as [string, string, string, string];

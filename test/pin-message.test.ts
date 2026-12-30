@@ -15,7 +15,6 @@ import {
   text,
 } from './fixtures/send-runtime.js';
 
-process.umask(0o077);
 const now = Math.floor(Date.now() / 1000);
 const day = 86_400;
 const own = '900000000000299@lid';

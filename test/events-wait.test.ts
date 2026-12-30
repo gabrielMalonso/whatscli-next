@@ -18,7 +18,6 @@ import type { Committed, Said } from './fixtures/events-runtime.js';
 import { client } from './fixtures/media-daemon.js';
 import { runProbe, spawnDaemon, tempDir } from './helpers.js';
 
-process.umask(0o077);
 type Entry = { sequence: number; kind: string; data: unknown };
 
 /** Time that moves only by hand. */

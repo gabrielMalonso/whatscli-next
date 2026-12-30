@@ -15,7 +15,6 @@ import { tempDir } from './helpers.js';
  *
  *   SEQUENCE_SEED=7 SEQUENCE_RUNS=2000 pnpm test dist/test/sequences.test.js
  */
-process.umask(0o077);
 const options = {
   seed: Number(process.env.SEQUENCE_SEED ?? 20261228),
   numRuns: Number(process.env.SEQUENCE_RUNS ?? 300),

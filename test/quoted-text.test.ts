@@ -21,7 +21,6 @@ import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { revocation, runCli, runProbe } from './helpers.js';
 
-process.umask(0o077);
 const temporary = () => realpathSync(mkdtempSync(join(tmpdir(), 'wcn-quote-')));
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';

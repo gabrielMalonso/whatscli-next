@@ -21,7 +21,6 @@ import { rpc } from '../src/rpc.js';
 import { Store } from '../src/store.js';
 import { fakeDaemon } from './helpers.js';
 
-process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-private-'));
 const refused = (error: unknown) =>
   error instanceof CommandError && error.code === 'PRECONDITION_FAILED';
@@ -328,6 +327,30 @@ test('trusted canonical user/root and sticky-root ancestors work; writable nonst
       });
     if (allowed) assert.doesNotThrow(check);
     else assert.throws(check, refused);
+  }
+});
+
+test('the store keeps its directories and files private, whatever the umask is', () => {
+  const root = temporary();
+  const modes = (path: string) => (lstatSync(path).mode & 0o777).toString(8);
+  // The script that runs the tests sets a private one, which hides a wrong mode.
+  const before = process.umask(0);
+  try {
+    const directory = join(root, 'account', 'data');
+    const store = new Store(directory);
+    try {
+      const files = readdirSync(directory);
+      assert.ok(files.includes('probe.sqlite'));
+      assert.ok(files.includes('writer-lock.sqlite'));
+      for (const name of files)
+        assert.equal(modes(join(directory, name)), '600', name);
+      assert.equal(modes(directory), '700');
+      assert.equal(modes(join(root, 'account')), '700');
+    } finally {
+      store.close();
+    }
+  } finally {
+    process.umask(before);
   }
 });
 

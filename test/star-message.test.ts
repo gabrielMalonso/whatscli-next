@@ -17,7 +17,6 @@ import {
   text,
 } from './fixtures/send-runtime.js';
 
-process.umask(0o077);
 const second = 1700000000;
 
 type Fixture = ReturnType<typeof fixture>;

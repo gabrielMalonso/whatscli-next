@@ -9,7 +9,6 @@ import { object } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { tempDir } from './helpers.js';
 
-process.umask(0o077);
 const phone = '12025550199';
 const linked = {
   me: { id: `${phone}:1@s.whatsapp.net` },

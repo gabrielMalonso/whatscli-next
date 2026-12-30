@@ -21,7 +21,6 @@ import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { CommandError, errorResponse } from '../src/errors.js';
 
-process.umask(0o077);
 const temporary = (): string => mkdtempSync(join(tmpdir(), 'media-'));
 const jid = '12025550101@s.whatsapp.net';
 

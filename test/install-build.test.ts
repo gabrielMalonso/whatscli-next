@@ -19,7 +19,6 @@ import { test } from 'node:test';
 import { pruneBuild, stampBuild } from '../scripts/stamp-build.js';
 import { verifyBuild } from '../scripts/verify-build.js';
 
-process.umask(0o077);
 mkdirSync('.tmp', { recursive: true });
 const fixture = () => mkdtempSync(resolve('.tmp/install-build-'));
 const compiler = resolve('node_modules/typescript/bin/tsc');

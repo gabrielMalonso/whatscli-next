@@ -17,7 +17,6 @@ import { connected } from './fixtures/connected.js';
 // A `read` the server accepted counts as read, but never over a message its
 // range did not cover. See docs/decisions.md and docs/internals/read-unread.md.
 
-process.umask(0o077);
 const jid = '12025550101@s.whatsapp.net';
 const peerLid = '900000000000101@lid';
 const me = '12025550199@s.whatsapp.net';
