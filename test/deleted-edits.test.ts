@@ -10,6 +10,7 @@ process.umask(0o077);
 // Fictional identities only.
 const group = '120363000000000077@g.us';
 const lid = '900000000000201@lid';
+const pn = '12025550101@s.whatsapp.net';
 const { MESSAGE_EDIT } = proto.Message.ProtocolMessage.Type;
 const isEdit = `instr(json,'"MESSAGE_EDIT"')>0`;
 
@@ -203,6 +204,145 @@ test('an edit that an undone transaction had deleted is still found', (t) => {
     assert.equal(store.search('back', 10, 0).length, 1);
     store.deleteMessages({ keys: [missing] });
     assert.equal(store.search('back', 10, 0).length, 0);
+  } finally {
+    store.close();
+  }
+});
+
+/** What a search finds, by the ID of each row. */
+const found = (store: Store, words: string) =>
+  store.search(words, 10, 0).map((message) => message.key.id);
+
+test('an edit whose row was written again is not searchable after a deletion', (t) => {
+  const store = open(tempDir(t));
+  try {
+    const missing = { remoteJid: group, id: 'missing', fromMe: true };
+    const envelope = { ...missing, id: 'envelope' };
+    store.observeMessage(edit(envelope, missing, 'fictional words', 5));
+    store.updateMessage({
+      key: envelope,
+      update: { status: proto.WebMessageInfo.Status.READ },
+    });
+    assert.deepEqual(found(store, 'words'), ['envelope']);
+    store.deleteMessages({ keys: [missing] });
+    assert.deepEqual(found(store, 'words'), []);
+  } finally {
+    store.close();
+  }
+});
+
+/** A group message as history sync gives it, with its author only outside the key. */
+const fromHistory = (message: WAMessage, participant: string): WAMessage => ({
+  ...message,
+  key: { ...message.key, participant: null },
+  participant,
+});
+
+test('an edit of a history copy without author in its key is not searchable after a deletion', (t) => {
+  const store = open(tempDir(t));
+  try {
+    const key = {
+      remoteJid: group,
+      id: 'target',
+      fromMe: false,
+      participant: lid,
+    };
+    store.observeMessage(fromHistory(text(key), lid));
+    for (const [id, time] of [
+      ['valid', 10],
+      ['invalid', null],
+    ] as const)
+      store.observeMessage(edit({ ...key, id }, key, `fictional ${id}`, time));
+    assert.deepEqual(found(store, 'invalid'), ['invalid']);
+    store.deleteMessages({ keys: [key] });
+    assert.deepEqual(found(store, 'fictional'), []);
+  } finally {
+    store.close();
+  }
+});
+
+test('an edit in the other chat of a person is not searchable after a deletion', (t) => {
+  for (const [stored, other] of [
+    [pn, lid],
+    [lid, pn],
+  ] as const)
+    for (const fromMe of [true, false])
+      for (const entireChat of [true, false]) {
+        const store = open(tempDir(t));
+        try {
+          store.observeMapping(pn, lid, 'lid-mapping.update');
+          const key = { remoteJid: stored, id: 'original', fromMe };
+          const there = { ...key, remoteJid: other };
+          store.observeMessage(text(key));
+          for (const [id, time] of [
+            ['valid', 10],
+            ['invalid', null],
+          ] as const)
+            store.observeMessage(
+              edit(
+                { ...there, id },
+                { ...there, fromMe: true },
+                `fictional ${id}`,
+                time,
+              ),
+            );
+          assert.deepEqual(found(store, 'invalid'), ['invalid']);
+          store.deleteMessages(
+            entireChat ? { jid: stored, all: true } : { keys: [key] },
+          );
+          assert.deepEqual(found(store, 'fictional'), []);
+        } finally {
+          store.close();
+        }
+      }
+});
+
+test('a deletion leaves searchable the edits of another author, another copy and an unproven pair', (t) => {
+  const store = open(tempDir(t));
+  try {
+    const inGroup = { remoteJid: group, id: 'target', fromMe: false };
+    const key = { ...inGroup, participant: lid };
+    store.observeMessage(fromHistory(text(key), lid));
+    store.observeMessage(
+      edit({ ...key, id: 'valid' }, key, 'fictional valid', 10),
+    );
+    // Somebody else's edit that names the same ID, its author outside the key too.
+    const foreign = edit(
+      { ...inGroup, id: 'author' },
+      { ...inGroup, fromMe: true },
+      'fictional kept',
+      null,
+    );
+    store.observeMessage(fromHistory(foreign, '900000000000202@lid'));
+    store.deleteMessages({ keys: [key] });
+
+    const direct = (remoteJid: string, id: string) => ({
+      remoteJid,
+      id,
+      fromMe: false,
+    });
+    const edited = (id: string, target: string, time: number | null) =>
+      store.observeMessage(
+        edit(
+          direct(lid, id),
+          { ...direct(lid, target), fromMe: true },
+          `fictional ${time === null ? 'kept' : id}`,
+          time,
+        ),
+      );
+    // Not known yet to be one person.
+    store.observeMessage(text(direct(pn, 'one')));
+    edited('pair', 'one', null);
+    store.deleteMessages({ keys: [direct(pn, 'one')] });
+    assert.deepEqual(found(store, 'kept').sort(), ['author', 'pair']);
+    // One person, with a message of the same ID in each chat.
+    store.observeMapping(pn, lid, 'lid-mapping.update');
+    for (const jid of [pn, lid]) store.observeMessage(text(direct(jid, 'two')));
+    edited('second', 'two', 10);
+    edited('copy', 'two', null);
+    store.deleteMessages({ keys: [direct(pn, 'two')] });
+    const kept = found(store, 'kept');
+    assert.ok(kept.includes('author') && kept.includes('copy'));
   } finally {
     store.close();
   }

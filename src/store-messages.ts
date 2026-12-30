@@ -26,8 +26,16 @@ import type { StoreRecords } from './store-types.js';
 type Source = Pick<StoreRecords, 'statement' | 'get' | 'set' | 'event'> &
   Pick<Contacts, 'knownPeer' | 'halves'>;
 
-/** Whether a stored message can be a plain edit. */
-const PLAIN_EDIT = `instr(json,'"MESSAGE_EDIT"')>0`;
+/** Whether a stored message can be a plain edit, by the name of its type. */
+const NAMED_EDIT = `instr(json,'"MESSAGE_EDIT"')>0`;
+
+/**
+ * The same, also for a row that was read and written again, which has the number
+ * of the type in the place of its name. The first search alone leaves out nearly
+ * every row, so most bodies are still searched only once.
+ */
+const PLAIN_EDIT = `instr(json,'"protocolMessage"')>0
+  AND (${NAMED_EDIT} OR instr(json,'"type":${proto.Message.ProtocolMessage.Type.MESSAGE_EDIT}')>0)`;
 
 type StoredRow = { rowid: number; json: string };
 
@@ -479,14 +487,24 @@ export class StoredMessages {
     this.redactStored(key, source, at);
     const slot = this.historySlot(key);
     if (slot) this.redactStored(slot, source, at);
-    // A whole-chat deletion already reaches every envelope row itself.
-    if (entireChat) return;
     // An edit standing in for this original loses its searchable text too. Also
     // when the original is stored: an edit that could not be applied keeps its own.
+    // It can be in the person's other chat: `localEditTarget` names the message in
+    // the half that stores it, and a history copy by its slot, which has no author.
+    // The deletion of a whole chat reaches each row of that chat by itself.
     const [jid, id, fromMe, participant] = identity;
-    const rows = this.editRows(jid, fromMe, participant);
-    for (const orphan of this.orphansOf(id, rows))
-      if (encode(this.deletionKey(orphan.target)) === encode(identity))
+    const rows = this.store
+      .halves(jid)
+      .filter((half) => !entireChat || half !== jid)
+      .flatMap((half) => this.editRows(half, fromMe, participant));
+    const inSlot = slot && encode(this.deletionKey(slot));
+    for (const orphan of this.orphansOf(id, rows)) {
+      const target = encode(this.deletionKey(orphan.target));
+      if (
+        target === encode(identity) ||
+        (target === inSlot &&
+          messageParticipant(orphan.message) === participant)
+      )
         this.store
           .statement(
             // Another message can be stored in the place of an edit read before.
@@ -494,6 +512,7 @@ export class StoredMessages {
             (SELECT rowid FROM messages WHERE rowid=? AND ${PLAIN_EDIT})`,
           )
           .run(orphan.rowid);
+    }
   }
 
   /**
@@ -754,7 +773,7 @@ export class StoredMessages {
       id,
       this.store
         .statement(
-          `SELECT rowid,json FROM messages WHERE jid=? AND ${PLAIN_EDIT} AND instr(json,?)>0`,
+          `SELECT rowid,json FROM messages WHERE jid=? AND ${NAMED_EDIT} AND instr(json,?)>0`,
         )
         .all(jid, JSON.stringify(id))
         .map((row) => ({ rowid: Number(row.rowid), json: String(row.json) })),
