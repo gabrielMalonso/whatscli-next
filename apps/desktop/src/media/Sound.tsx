@@ -43,6 +43,9 @@ export function Sound({ message }: { message: Message }) {
   const broken = useSyncExternalStore(player.subscribe, () =>
     player.isBroken(key),
   );
+  const left = useSyncExternalStore(player.subscribe, () =>
+    player.leftAt(account, message),
+  );
   const known = useSyncExternalStore(heard.subscribe, () =>
     heard.of(account, message),
   );
@@ -50,7 +53,7 @@ export function Sound({ message }: { message: Message }) {
   const next = (after: string) => voiceAfter(messages(), after);
   const toggle = () => player.toggle(files, message, next);
   const length = playing?.length ?? seconds ?? 0;
-  const time = playing?.time ?? 0;
+  const time = playing?.time ?? left;
   const partOf = useCallback(
     (time: number) => (length ? Math.min(1, time / length) : 0),
     [length],

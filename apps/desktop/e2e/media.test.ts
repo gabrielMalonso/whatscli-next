@@ -212,11 +212,24 @@ scenario(
     await page.click('button', 'Velocidade 1×');
     await page.find('button', 'Velocidade 1.5×');
     assert.equal((await labels())[0], 'Pausar');
+    const reached = (slider: Element, time: number) =>
+      page.run(
+        (slider, time) => (slider as HTMLInputElement).valueAsNumber >= time,
+        slider,
+        time,
+      );
+    await until('more than a second', () => reached(slider!, 1.5));
     await openChat(page, 'Clube do Balão');
     await openChat(page, chat);
     await page.find('button', 'Tocar');
     // At once: later it would have ended by itself.
     assert.deepEqual(await page.all('button', 'Pausar'), []);
+    // It goes on from where it was left.
+    const [again] = await page.all('slider', 'Posição no áudio');
+    assert.ok(await reached(again!, 1.5));
+    await page.click('button', 'Tocar');
+    await page.find('button', /^Velocidade/);
+    assert.ok(await reached(again!, 1.5));
   },
 );
 
