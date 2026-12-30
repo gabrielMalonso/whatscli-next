@@ -582,6 +582,18 @@ textarea + scroll-bar > i {
   }
 }
 
+/* The app behind a window. A photo or a file has its own, in grow.css. */
+dialog:not(.viewer)::backdrop {
+  background: var(--veil);
+  animation: motion-show var(--time-menu) ease-out;
+}
+
+/* What is modal stands outside of it, and stays sharp. Not `backdrop-filter`: WebKitGTK does
+   not draw it without a graphics card. */
+#root:has(dialog:modal:not(.viewer)) {
+  filter: blur(var(--veil-blur));
+}
+
 /* What opens over the window stands below its buttons. A photo or a file takes all of it, around
    them, and the search window is already below the strip. */
 dialog:modal:not(.viewer, .finder) {
