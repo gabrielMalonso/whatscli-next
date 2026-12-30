@@ -10,7 +10,7 @@ import {
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { bundle, licenseNotices } from '../scripts/bundle.js';
+import { bundle, licenseNotices, unlicensedCrates } from '../scripts/bundle.js';
 import { stored, tempDir, temporary } from './helpers.js';
 
 const runFile = promisify(execFile);
@@ -33,11 +33,12 @@ test('a copy of the bundle alone starts, answers and stops, offline', async (t) 
   const notices = readFileSync(join(built, 'THIRD_PARTY_LICENSES.txt'), 'utf8');
   for (const { name, version } of packages)
     assert.ok(notices.includes(`\n${name} ${version} (`), name);
-  // The SDK, the crates of its WebAssembly, and one package that only the CLI's own code uses.
+  // The SDK, the crates of its WebAssembly, what Rust adds to them, and one package that only the CLI's own code uses.
   for (const name of [
     'baileys 7',
     'baileys-core',
     'wacore-libsignal',
+    'dlmalloc 0',
     'qrcode',
   ])
     assert.ok(notices.includes(name), name);
@@ -115,5 +116,17 @@ test('a bundled package without a license stops the bundle', (t) => {
   assert.throws(
     () => licenseNotices([example]),
     /example 1\.0\.0 has no license/,
+  );
+});
+
+test('a crate that the WebAssembly names and the notices do not is found', () => {
+  const wasm = Buffer.from(
+    '\0/src/example-1.0.0/src/lib.rs\0/deps/other-crate-0.2.1/src/a.rs\0',
+  );
+  const notices = '| example | 1.0.0 | MIT |\n\n## example 1.0.0\n';
+  assert.deepEqual(unlicensedCrates(wasm, notices), ['other-crate']);
+  assert.deepEqual(
+    unlicensedCrates(wasm, `${notices}\n## another 1.0.0, other-crate 0.2.1`),
+    [],
   );
 });

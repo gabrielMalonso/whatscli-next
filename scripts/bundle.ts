@@ -87,6 +87,17 @@ export function licenseNotices(packages: readonly Package[]): string {
     .concat('\n');
 }
 
+/** The crates that a WebAssembly file names in its own paths and the notices do not. */
+export function unlicensedCrates(wasm: Buffer, notices: string): string[] {
+  const paths = /\/([\w-]+)-\d+\.\d+\.\d+[^/\s]*\/src\//g;
+  const names = [...wasm.toString('latin1').matchAll(paths)].map(
+    ([, name]) => name!,
+  );
+  return [...new Set(names)].filter(
+    (name) => !new RegExp(`(^|\\s)${name} \\d`, 'm').test(notices),
+  );
+}
+
 /** Writes the bundle in an empty or new directory, and returns the packages in it. */
 export async function bundle(directory: string): Promise<Package[]> {
   const build = await rolldown({
@@ -121,14 +132,17 @@ export async function bundle(directory: string): Promise<Package[]> {
   );
   const core = packages.find(({ name }) => name === 'baileys-core');
   if (!core) throw new Error('baileys-core is not in the bundle');
-  // It reads these beside the file that it is in.
-  cpSync(join(core.directory, 'dist/wasm'), join(directory, 'wasm'), {
-    recursive: true,
-  });
-  writeFileSync(
-    join(directory, 'THIRD_PARTY_LICENSES.txt'),
-    licenseNotices(packages),
-  );
+  // The SDK lists the crates it asked for, but not what the compiler adds to all of them.
+  const notices = `${licenseNotices(packages)}\n${readFileSync(join(root, 'scripts/rust-library-licenses.txt'), 'utf8')}`;
+  const wasm = join(core.directory, 'dist/wasm');
+  for (const name of readdirSync(wasm)) {
+    const missing = unlicensedCrates(readFileSync(join(wasm, name)), notices);
+    if (missing.length)
+      throw new Error(`${name} has no license for ${missing.join(', ')}`);
+  }
+  // The SDK reads these beside the file that it is in.
+  cpSync(wasm, join(directory, 'wasm'), { recursive: true });
+  writeFileSync(join(directory, 'THIRD_PARTY_LICENSES.txt'), notices);
   const { name, version, license } = manifest(root);
   writeFileSync(
     join(directory, 'package.json'),

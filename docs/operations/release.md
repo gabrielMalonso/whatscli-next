@@ -25,7 +25,11 @@ pnpm lint && pnpm format:check && pnpm check && pnpm test && pnpm verify:build
 
 It is made from `dist/src`, so its `status.data.build.fingerprint` is that of the build. As there, the fingerprint covers the code of this repository, not the dependencies.
 
-The command fails when a package that enters has no license, and when the code imports something that is neither installed nor in the list of `scripts/bundle.ts`. An SDK update can cause either: look at the new package before you list it. CI starts, asks and stops a copy of the bundle on Linux and macOS, offline.
+The command fails when a package that enters has no license, when the WebAssembly names a Rust crate that the notices do not, and when the code requires something that is neither installed nor in the list of `scripts/bundle.ts`. An SDK update can cause any of them: look at what is new before you list it. An optional import that is missing stays out in silence, and a new file in the bundle fails the test.
+
+Rust adds its standard library to the WebAssembly, and the SDK does not list it. Its notices are in `scripts/rust-library-licenses.txt`, copied from Rust and from the crates it uses.
+
+CI starts, asks and stops a copy of the bundle on Linux and macOS, offline.
 
 ## SDK updates that change a shape
 
