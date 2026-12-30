@@ -7,6 +7,7 @@ import {
   addressPhone,
   formatPhone,
   labelName,
+  labelOf,
   oneLine,
   safeText,
   unnamed,
@@ -153,12 +154,16 @@ export class People extends Listeners {
     );
   }
 
-  /** The name that this account saved for a person, not one they gave themselves. */
-  saved(jid: string): string | null {
+  private said(jid: string, field: string): string | null {
     const { labels = [], conflict = false } = this.people.get(jid) ?? {};
-    const names = labels.filter(({ field }) => field === 'name');
-    return labelName(names, jid, conflict);
+    return labelOf(labels, field, jid, conflict) ?? null;
   }
+
+  /** The name that this account saved for a person, not one they gave themselves. */
+  readonly saved = (jid: string): string | null => this.said(jid, 'name');
+  /** What they call themselves, or null. */
+  readonly profile = (jid: string): string | null =>
+    this.said(jid, 'notify') ?? this.said(jid, 'verifiedName');
 
   /** What to show for a person or chat, as the list says it (`readRow` in list/rows.ts). */
   name(jid: string, title: string | null = null): string {

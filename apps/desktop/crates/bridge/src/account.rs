@@ -543,8 +543,14 @@ impl Account {
 
     /// One read for the interface. The time limit includes the wait for a turn.
     pub async fn call(&self, command: &ReadCommand) -> Result<Box<RawValue>, Fault> {
+        // The runtime may have to bring all the contacts first, which holds nothing else here.
+        let slow = matches!(command, ReadCommand::SavedContact { .. });
         let work = async {
-            let _turn = self.calls.acquire().await;
+            let _turn = if slow {
+                None
+            } else {
+                Some(self.calls.acquire().await)
+            };
             let link = self.link().ok_or(Fault::NotConnected)?;
             let answer = exchange(&link.socket, command, Some(&self.settings.number)).await;
             let fault = match answer {
@@ -555,7 +561,12 @@ impl Account {
             self.doubt(&link, &fault);
             Err(fault)
         };
-        within(self.options.timeout, work).await
+        let limit = if slow {
+            self.options.action_timeout
+        } else {
+            self.options.timeout
+        };
+        within(limit, work).await
     }
 
     /// One file for the interface, which decides how many come at once.

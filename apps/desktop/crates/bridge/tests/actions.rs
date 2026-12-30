@@ -92,6 +92,11 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         "duration",
         json!("7d"),
     );
+    let save = json!({
+        "command": "save-contact", "key": key(9), "jid": JID, "firstName": "Bia", "lastName": "",
+        "onPhone": true, "was": { "saved": false },
+    });
+    let silent = json!({ "saved": true, "firstName": "B", "lastName": "R", "onPhone": null });
     let good = [
         send("oi"),
         with(send("oi"), "quote", target.clone()),
@@ -123,6 +128,13 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         ),
         unpin.clone(),
         pinned.clone(),
+        save.clone(),
+        // What the contact did not say goes on so.
+        with(
+            with(save.clone(), "was", silent.clone()),
+            "onPhone",
+            Value::Null,
+        ),
     ];
     for request in &good {
         assert!(app.act(ONE, request.clone()).await.is_ok(), "{request}");
@@ -213,6 +225,15 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         with(edit.clone(), "text", json!(" ")),
         with(edit.clone(), "text", json!(long)),
         without(edit, "waitAckMs"),
+        // A contact is of a number, has a name, and is told from what it was.
+        with(save.clone(), "jid", json!("900000001@lid")),
+        with(save.clone(), "firstName", json!(" ")),
+        with(save.clone(), "lastName", json!("a\nb")),
+        with(save.clone(), "onPhone", Value::Null),
+        without(save.clone(), "onPhone"),
+        with(save.clone(), "was", json!({ "saved": true })),
+        with(save.clone(), "was", without(silent, "onPhone")),
+        without(save, "was"),
     ] {
         let failed = app.act(ONE, request.clone()).await.unwrap_err();
         assert_eq!(failed.fault.code(), "NOT_ALLOWED", "{request}");
@@ -255,6 +276,7 @@ async fn a_failure_says_whether_the_message_can_have_left() {
             None => answer(request, ONE, 1),
             Some("caiu") => recorded("connection-lost"),
             Some("prova-nova") => recorded("<b>x</b>"),
+            Some("contato") => recorded("contact-changed"),
             Some("recusada") => refuse("PRECONDITION_FAILED", "mapping-conflict"),
             Some("motivo-inventado") => refuse("PRECONDITION_FAILED", "<b>x</b>"),
             Some("argumento") => refuse("INVALID_ARGUMENT", ""),
@@ -278,6 +300,12 @@ async fn a_failure_says_whether_the_message_can_have_left() {
         ),
         ("motivo-inventado", "PRECONDITION_FAILED", Sent::No, None),
         ("caiu", "SEND_NOT_WRITTEN", Sent::No, None),
+        (
+            "contato",
+            "PRECONDITION_FAILED",
+            Sent::No,
+            Some("contact-changed"),
+        ),
         ("argumento", "INVALID_ARGUMENT", Sent::No, None),
         ("estado-local", "LOCAL_STATE", Sent::Unknown, None),
         ("sem-codigo", "UNKNOWN", Sent::Unknown, None),

@@ -2,6 +2,7 @@
 //! here belongs to anyone: the numbers are reserved for fiction (+1 202 555 01xx).
 
 mod agents;
+mod contacts;
 mod forwarding;
 mod listing;
 mod media;
@@ -99,6 +100,8 @@ pub struct World {
     face: Option<usize>,
     /// The numbers that WhatsApp confirmed, which take a first message.
     confirmed: Vec<String>,
+    /// What became of the contacts that were saved here, by their numbers.
+    saved: Vec<(String, Value)>,
     stickers: stickers::Kept,
 }
 
@@ -178,6 +181,7 @@ impl World {
             pid: std::process::id(),
             face: (base == 100).then_some(0),
             confirmed: Vec::new(),
+            saved: Vec::new(),
             stickers: stickers::Kept::of(base == 100),
         };
         for (index, person) in NAMES.iter().enumerate() {
@@ -806,6 +810,12 @@ impl World {
             "pinned-messages" => self.pinned_messages(text("jid")),
             "profile-pictures" if self.mood != Mood::Older => self.pictures(&request["jids"]),
             "stickers" if self.mood != Mood::Older => self.stickers(&request),
+            "saved-contact" if self.mood != Mood::Older => {
+                if !self.online {
+                    return refuse("PRECONDITION_FAILED", "WhatsApp is not connected");
+                }
+                self.saved_contact(text("jid"))
+            }
             "search" | "starred" => page(self.found(&request)),
             "group" => match self.group(text("jid"), request["members"] == true) {
                 Some(group) => group,

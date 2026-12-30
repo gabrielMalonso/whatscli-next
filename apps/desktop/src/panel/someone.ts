@@ -2,10 +2,12 @@ import type { Call } from '../bridge.ts';
 import { isPn } from '../conversation/address.ts';
 import { kindOf, readMessages } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
+import { isPerson } from '../conversation/people.ts';
 import type { People } from '../conversation/people.ts';
 import { record } from '../json.ts';
 import { text, throughOf } from '../list/rows.ts';
 import { addressPhone } from '../list/text.ts';
+import type { Savable } from '../saving/SavingContact.tsx';
 
 /** Someone as one account knows them: who wrote a message, or a member of a group. */
 export type Someone = {
@@ -45,6 +47,15 @@ export const calledBy = (someone: Someone, called: string | null): Someone =>
 export function numberOf({ phone, conflict, self }: Someone): string | null {
   const number = `+${(phone ?? '').replace(/\D/g, '')}`;
   return !conflict && !self && /^\+[1-9]\d{7,14}$/.test(number) ? number : null;
+}
+
+/** Who the account can save, or change, as the window of that takes them, or null. */
+export function savableOf(people: People, jid: string): Savable | null {
+  if (!isPerson(jid) || !people.answered(jid)) return null;
+  const number = numberOf(someoneOf(people, jid));
+  // Also before the runtime said who the account is.
+  if (!number || number === `+${people.account}`) return null;
+  return { number, name: people.saved(jid), profile: people.profile(jid) };
 }
 
 /** WhatsApp's notices of a missed call, which also put a chat in the list. */

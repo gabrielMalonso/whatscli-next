@@ -384,6 +384,8 @@ pub(crate) fn settled(answer: Answer) -> Result<Answer, Failed> {
     match record.and_then(|record| record.not_sent).as_deref() {
         Some("upload-failed") => Err(Failed::unsent(Fault::NotUploaded)),
         Some("connection-lost") => Err(Failed::unsent(Fault::NotWritten)),
+        Some("contact-changed") => Err(Failed::contact("contact-changed")),
+        Some("contacts-busy") => Err(Failed::contact("contacts-busy")),
         _ => Ok(answer),
     }
 }

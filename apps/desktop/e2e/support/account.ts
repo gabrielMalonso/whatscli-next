@@ -21,6 +21,7 @@ const reads: ReadonlySet<string> = new Set([
   'starred',
   'stickers',
   'profile-pictures',
+  'saved-contact',
   'request',
   'download',
 ]);

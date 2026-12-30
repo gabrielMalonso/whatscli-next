@@ -266,6 +266,17 @@ export class Doing extends Listeners {
   readonly outdate = (isOld: (about: About) => boolean): void =>
     this.drop(({ about }) => about !== undefined && isOld(about));
 
+  /** Asks once, and says nothing. Without an answer or a refusal, nobody knows. */
+  async attempt(
+    command: ActionCommand,
+  ): Promise<{ answer?: Record<string, unknown>; refusal?: Refusal | null }> {
+    try {
+      return { answer: fields(await this.act(this.account, command)) ?? {} };
+    } catch (error) {
+      return { refusal: refusalOf(error) };
+    }
+  }
+
   /** Asks once. Says why when nothing was done, or that nobody knows. */
   async ask(
     command: ActionCommand,
@@ -274,28 +285,23 @@ export class Doing extends Listeners {
     /** What else to say when it was refused. */
     refused: (refusal: Refusal) => string = () => '',
   ): Promise<Record<string, unknown> | null> {
-    try {
-      return fields(await this.act(this.account, command)) ?? {};
-    } catch (error) {
-      const refusal = refusalOf(error);
-      const more = refusal ? refused(refusal) : '';
-      // The request is right, so a runtime that finds it wrong does not know it yet.
-      const old =
-        ['pin-message', 'delete', 'edit', 'star', 'favorite-sticker'].includes(
-          command.command,
-        ) && refusal?.code === 'INVALID_ARGUMENT';
-      const why =
-        refusal &&
-        explain(
-          refusal,
-          old
-            ? 'atualize o runtime desta conta.'
-            : 'o runtime recusou o pedido.',
-        );
-      if (why) this.fail(`Não deu para ${verb}: ${why}${more}`, more !== '');
-      else this.warn(unconfirmed);
-      return null;
-    }
+    const { answer, refusal } = await this.attempt(command);
+    if (answer) return answer;
+    const more = refusal ? refused(refusal) : '';
+    // The request is right, so a runtime that finds it wrong does not know it yet.
+    const old =
+      ['pin-message', 'delete', 'edit', 'star', 'favorite-sticker'].includes(
+        command.command,
+      ) && refusal?.code === 'INVALID_ARGUMENT';
+    const why =
+      refusal &&
+      explain(
+        refusal,
+        old ? 'atualize o runtime desta conta.' : 'o runtime recusou o pedido.',
+      );
+    if (why) this.fail(`Não deu para ${verb}: ${why}${more}`, more !== '');
+    else this.warn(unconfirmed);
+    return null;
   }
 
   private setChange(keys: readonly string[], change: Change | null): void {

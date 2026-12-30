@@ -36,7 +36,8 @@ impl World {
             return true;
         }
         let jid = request["jid"].as_str().unwrap_or_default();
-        let marks = ["archive", "mark-read", "pin", "star"];
+        // A contact is named by its number alone, also of a chat by LID.
+        let marks = ["archive", "mark-read", "pin", "star", "save-contact"];
         let marked = marks.iter().any(|name| request["command"] == *name);
         let seen = self.chats.iter().find(|chat| chat.jid == jid);
         seen.is_some_and(|chat| marked || chat.through.is_none())

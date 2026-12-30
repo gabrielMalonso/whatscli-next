@@ -77,7 +77,7 @@ A telephone number in a message, and a `wa.me` or `whatsapp.com/send` link with 
 A click on the bar of a chat opens a panel beside it, and the magnifying glass there opens the search inside the chat (`src/panel`). Below 720 px for both, the panel covers the conversation, whose text box then takes no keys. Esc or the X closes it. The details have the keyboard as they open, so the arrows and Page Down scroll them and Tab goes on from there. The look of the details was chosen by the owner in a mockup on 2026-12-29, who has not reviewed this text yet.
 
 - **A contact or a group**: a large picture, the name, the number with a button beside it that copies it, four things to do, and small cards of only a line.
-  - **"Buscar", "Silenciar", "Adiar" and "Arquivar"** (`Acts.tsx`) do what the menu of the chat does, by the same code and with the same guards. One that was done says so, in the color of the app ("Mudo", "Até amanhã, 9:00", "Arquivada"), and a click takes it back. An archived chat cannot be put off. These are the only things that the panel does to a chat; only "Conversar" asks WhatsApp about a number.
+  - **"Buscar", "Silenciar", "Adiar" and "Arquivar"** (`Acts.tsx`) do what the menu of the chat does, by the same code and with the same guards. One that was done says so, in the color of the app ("Mudo", "Até amanhã, 9:00", "Arquivada"), and a click takes it back. An archived chat cannot be put off. These are the only things that the panel does to a chat; only "Conversar" asks WhatsApp about a number, and only ["Salvar contato"](#saving-a-contact) changes who it is.
   - **The cards** are what the person wrote about themselves, or the description of the group, of which a long one opens with "Mais"; who is in the group; and the newest photos and videos, documents and links (`Cards.tsx`). Each leads to its own page, and a photo opens there. What has nothing has no card. The runtime is asked for only a few of each kind, but goes back as far as it takes to find them, while the details are open. When none was found and nobody can say that there is none, as without a connection or with an older runtime, one card leads to "Mídia, links e docs", which tells why.
 - **Who is in a group**, [as WhatsApp says](../../../docs/user/history.md#a-group-group) when the panel opens. The runtime asks each time (`group` with `members`), so without a connection the panel says that this is not known. A runtime too old to say who is in it gives only how many.
   - The account comes first, then the administrators, then the others by name, then who has only a number. A name that the person chose starts with "~" and has the number beside it; a saved one, and the verified name of a business, do not. Who has neither a name nor a number that WhatsApp gave is "Contato sem nome": the digits of a LID are never shown as a number. Over ten members, a search finds them by name or number.
@@ -89,7 +89,21 @@ A click on the bar of a chat opens a panel beside it, and the magnifying glass t
   - The newest page is read again when something of the tab arrives, and the whole list when one of its messages that the conversation has loaded is deleted or edited. The runtime of an account may be older than these lists: the panel then says to update it.
 - **The search** asks the runtime's [`search`](../../../docs/user/history.md) for this chat only, under both addresses of a proven person, from two characters on. Accents count. Each result has the picture of who wrote it. A result goes to its message, by the same way back of 20 pages: an older one is not reached, and the app says so and stays where it is.
 
-What the runtime does not give is not there: how many photos, documents or links there are, groups in common, and changing the data of a contact or a group.
+What the runtime does not give is not there: how many photos, documents or links there are, groups in common, and changing the data of a group.
+
+### Saving a contact
+
+Asked for by the owner, who chose this small window in a mockup on 2026-12-30 and has not reviewed this text yet. It puts the person in the contacts of the account in WhatsApp, and with "Sincronizar com o celular" also in the phone's own ones. `src/saving` has all of it.
+
+- **Where it opens**: for who is not saved, an icon in the bar of the chat and "Salvar contato" under the number in the panel. For who is, a pencil beside the name there. Nothing offers it without a number that WhatsApp gave, with one in conflict, for your own, or for a group.
+- **The window** says the number, which cannot be changed, and always the account. A new contact begins with the name that the person gave themselves, apart at its first space, and with the switch on. Enter saves and Esc leaves.
+- **Someone who is saved** shows as WhatsApp has them, which the runtime [reads as the window opens](../../../docs/internals/overview.md#a-person-in-the-contacts). The first time can take a while: what is written meanwhile stays, and the save waits for it.
+- **Nothing shows as saved before WhatsApp accepts it.** On its way the window stays, with its fields closed. Then the name changes everywhere and a notice says "Contato salvo". It never says that the phone has it: nothing tells.
+- **What went wrong is one line** in the window, and what was written stays: no connection, no answer, a refusal, or a runtime to be updated. If the chat was left meanwhile, a notice says it.
+- **When another device changed the contact**, nothing is written over it: the window shows it as it is now, and says so.
+- **Without a confirmation** nothing goes again by itself. "Tentar de novo" first asks WhatsApp how the contact is, and saves only what is not there yet, with another key.
+
+No contact is taken out from here, and nothing waits for a connection to be saved later.
 
 ## What became of a message
 

@@ -57,7 +57,7 @@
 
   /* The whole bar opens the panel; this is what the keyboard reaches. */
   > header .about,
-  > header .find {
+  > header :is(.save, .find) {
     max-width: 100%;
     padding: 0;
     overflow: hidden;
@@ -68,7 +68,7 @@
     color: inherit;
   }
 
-  > header .find {
+  > header :is(.save, .find) {
     display: grid;
     place-items: center;
     width: var(--avatar-small);
@@ -76,6 +76,10 @@
     /* Its drawing, not the room around it, stands at the edge. */
     margin-right: calc((var(--icon) - var(--avatar-small)) / 2);
     border-radius: var(--radius-full);
+  }
+
+  > header .save {
+    flex: none;
   }
 
   .unnamed,
@@ -147,7 +151,7 @@
   /* Another chat: it is there at once, and only its last steps are drawn. The whole area moves,
      because Scroller.tsx measures the rows from it. */
   &[data-way] {
-    > header > :not(.find) {
+    > header > :not(.save, .find) {
       animation: motion-turn var(--time-chat) ease-out;
     }
 

@@ -147,6 +147,22 @@ export const unnamed = (jid: string): string =>
 
 export type Label = { field: string; value: string; jid: string };
 
+/** What one field says. In a conflict, only of that exact identity. */
+export function labelOf(
+  labels: readonly Label[],
+  field: string,
+  jid: string,
+  conflict: boolean,
+): string | undefined {
+  const found = labels.find(
+    (label) =>
+      label.field === field &&
+      oneLine(label.value) &&
+      (!conflict || label.jid === jid),
+  );
+  return found && oneLine(found.value);
+}
+
 /** The account's saved name wins; a name people gave themselves is marked "~" as in WhatsApp. */
 export function labelName(
   labels: readonly Label[],
@@ -154,15 +170,7 @@ export function labelName(
   conflict: boolean,
   title: string | null = null,
 ): string | null {
-  const value = (field: string) => {
-    const found = labels.find(
-      (label) =>
-        label.field === field &&
-        oneLine(label.value) &&
-        (!conflict || label.jid === jid),
-    );
-    return found && oneLine(found.value);
-  };
+  const value = (field: string) => labelOf(labels, field, jid, conflict);
   const notify = value('notify');
   return (
     value('name') ??

@@ -19,6 +19,7 @@ export function Header({
   view,
   onDetails,
   onSearch,
+  onSave,
 }: {
   jid: string;
   title: string;
@@ -27,6 +28,8 @@ export function Header({
   view: HistoryView;
   onDetails: () => void;
   onSearch: () => void;
+  /** Only for a person who can be saved, and is not. */
+  onSave: (() => void) | null;
 }) {
   const phone = isPerson(jid) ? people.phone(jid) : null;
   const detail = people.conflict(jid)
@@ -69,6 +72,14 @@ export function Header({
           )}
         </div>
       </div>
+      {onSave && (
+        <IconButton
+          className="save only-icon"
+          name="Salvar contato"
+          icon="newPerson"
+          onClick={onSave}
+        />
+      )}
       <IconButton
         className="find only-icon"
         name="Buscar na conversa"
