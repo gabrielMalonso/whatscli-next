@@ -37,6 +37,7 @@ import { ackWaits } from './runtime-ack-waits.js';
 import { eventWaits } from './runtime-event-waits.js';
 import { issueHistory } from './runtime-issues.js';
 import { sdkLogger } from './runtime-sdk-log.js';
+import { watchSilence } from './silence.js';
 import { Observability } from './observability.js';
 import type { ObsFields } from './observability.js';
 import {
@@ -687,6 +688,7 @@ export function createRuntime(
         armOfflineWatch();
       });
       readReceipts.follow(current, () => owner === token);
+      watchSilence(current, clock, () => owner === token);
       current.ws.on('CB:stream:error', (node: BinaryNode) => {
         if (owner !== token) return;
         const ackClass = demandedAckClass(node);

@@ -93,7 +93,12 @@ export async function sdkRuntime() {
     const ws = Object.create(sdk.sock.ws, {
       isClosed: { value: true },
     }) as WASocket['ws'];
-    const end = () => ev.emit('connection.update', { connection: 'close' });
+    // As in the SDK, what waits for an answer goes on waiting for it.
+    const end = async (error?: Error) =>
+      ev.emit('connection.update', {
+        connection: 'close',
+        ...(error && { lastDisconnect: { error, date: new Date() } }),
+      });
     return { ...sdk.sock, ws, end } as unknown as WASocket;
   });
   runtime.start();
@@ -117,6 +122,7 @@ export async function sdkRuntime() {
       sdk.run(
         () => runtime.execute(parseCommand(command)) as Promise<RequestRecord>,
       ),
+    recovery: () => runtime.snapshot().recovery,
     /** The messages that were written to the connection. */
     written: () => sdk.sent.filter(({ tag }) => tag === 'message').length,
     async close() {

@@ -422,10 +422,9 @@ test(
       const f = listening
         ? connected(tempDir(t, 'status-answers-'), () => ({
             ev: sdk.sock.ev,
-            ws: {
-              isClosed: true,
-              on: sdk.sock.ws.on.bind(sdk.sock.ws),
-            } as unknown as WASocket['ws'],
+            ws: Object.create(sdk.sock.ws, {
+              isClosed: { value: true },
+            }) as WASocket['ws'],
             end: async () => {
               sdk.sock.ev.emit('connection.update', { connection: 'close' });
             },

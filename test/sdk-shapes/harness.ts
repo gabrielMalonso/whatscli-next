@@ -262,7 +262,7 @@ export async function offlineSdk(
 
   /** Dispatches a stanza as the socket's frame handler does, awaiting each handler. */
   async function receive(node: BinaryNode): Promise<void> {
-    const names = [`TAG:${node.attrs.id}`];
+    const names = ['frame', `TAG:${node.attrs.id}`];
     const l2 = Array.isArray(node.content) ? (node.content[0]?.tag ?? '') : '';
     for (const [key, value] of Object.entries(node.attrs))
       names.push(

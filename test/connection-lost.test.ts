@@ -66,7 +66,8 @@ for (const [chat, { jid, quote }] of Object.entries(chats))
 test(
   'nothing is sent or recorded while the SDK closes the connection, and a queued change waits',
   over(async (f) => {
-    f.silence();
+    // The rest is still answered, so the connection stays open.
+    f.silence(({ attrs }) => attrs.xmlns === 'usync');
     const { notSent } = await f.execute({ ...text, jid: GROUP });
     assert.equal(notSent, 'connection-lost');
     f.closing();
@@ -207,5 +208,29 @@ test(
     });
     assert.equal(record.attempt, 'uncertain');
     assert.equal(record.notSent, undefined);
+  }),
+);
+
+test(
+  'the runtime reconnects after 30 s of silence, and stays connected while the pinned SDK is answered',
+  over(async (f) => {
+    const pings = () =>
+      f.sdk.sent.filter(({ attrs }) => attrs.xmlns === 'w:p').length;
+    f.silence();
+    await f.sdk.tick(15_000);
+    assert.equal(pings(), 1);
+    assert.equal(f.recovery().state, 'open');
+    await f.sdk.tick(15_000);
+    const { state, code, attempt } = f.recovery();
+    assert.deepEqual([state, code, attempt], ['waiting-retry', 408, 1]);
+
+    f.silence(() => false);
+    await f.sdk.tick(1000);
+    assert.equal(f.recovery().state, 'connecting');
+    f.sdk.sock.ev.emit('connection.update', { connection: 'open' });
+    const { since } = f.recovery();
+    for (let i = 0; i < 40; i++) await f.sdk.tick(15_000);
+    assert.partialDeepStrictEqual(f.recovery(), { state: 'open', since });
+    assert.ok(pings() > 30);
   }),
 );

@@ -32,8 +32,11 @@ const lid = '123450001@lid';
 const me = '12025550199:1@s.whatsapp.net';
 
 class Clock extends ManualClock {
+  /** Pending timers other than the watch over an open connection, which waits 15 s (silence.ts). */
   pending() {
-    return this.tasks.filter((task) => !task.cancelled);
+    return this.tasks.filter(
+      (task) => !task.cancelled && task.delay !== 15_000,
+    );
   }
   /** Pending timers other than the connecting-phase handshake watchdog. */
   retries() {
