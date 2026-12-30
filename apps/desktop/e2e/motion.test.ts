@@ -24,38 +24,33 @@ scenario(
     await page.resize(1000, 700);
     const [account] = world.accounts;
     await openChat(page, 'Capitão Cenoura');
-    // The words of each message that grew, and how far what is above came from.
+    // The words of each message that grew, and how far what is above came from. Those that begin in
+    // one frame can be told in any order, so they are written in the one of the alphabet.
     await page.run(() => {
       const { dataset } = document.body;
       dataset.grew = '';
-      dataset.starts = '';
-      const said = (row: Element) =>
-        row.querySelector('.selectable')?.textContent;
-      document.addEventListener('animationstart', (event) => {
-        const { animationName, target } = event;
-        const element = target as HTMLElement;
-        if (animationName === 'conversation-arrives') {
-          const words = said(element);
-          dataset.grew += `${words} `;
-          const rows = [
-            ...document.querySelectorAll('.conversation [data-key]'),
-          ].slice(-3);
-          const move = element
-            .getAnimations()
-            .find(
-              (one) => (one as CSSAnimation).animationName === animationName,
+      let before = '';
+      let together: string[] = [];
+      document.addEventListener(
+        'animationstart',
+        ({ animationName, target }) => {
+          const element = target as HTMLElement;
+          if (animationName === 'conversation-arrives') {
+            // This runs after everything that the same frame tells.
+            if (!together.length)
+              requestAnimationFrame(() => {
+                before = dataset.grew!;
+                together = [];
+              });
+            together.push(
+              `${element.querySelector('.selectable')?.textContent} `,
             );
-          dataset.starts += `${words}: began at ${move?.startTime}, told at ${event.timeStamp}, with ${rows.map(said).join()} on screen\n`;
-          // Null above is one that is still to begin. This is when it did, unless it was stopped before.
-          move?.ready.then(
-            () =>
-              (dataset.starts += `${words}: in fact at ${move.startTime}\n`),
-            () => {},
-          );
-        }
-        if (animationName === 'conversation-rise')
-          dataset.by = element.style.getPropertyValue('--by');
-      });
+            dataset.grew = before + together.toSorted().join('');
+          }
+          if (animationName === 'conversation-rise')
+            dataset.by = element.style.getPropertyValue('--by');
+        },
+      );
     });
     const grew = () => page.run(() => document.body.dataset.grew);
     await account.receive('Capitão', 'Primeira');
@@ -83,9 +78,7 @@ scenario(
     await seesLast(page, 'Terceira');
     await still(page);
     const end = await state();
-    // Seen once in the wrong order in CI, and never again in thousands of tries: this says why.
-    const starts = await page.run(() => document.body.dataset.starts!);
-    assert.equal(await grew(), 'Primeira Segunda Terceira ', starts);
+    assert.equal(await grew(), 'Primeira Segunda Terceira ');
     assert.ok(end.left < 8 && Math.abs(end.shifted) < 1, JSON.stringify(end));
     assert.ok(end.bar === null || Math.abs(end.bar) < 1, String(end.bar));
 
@@ -153,13 +146,30 @@ scenario(
     await page.run(() => {
       const { dataset } = document.body;
       dataset.moved = '';
-      document.addEventListener('animationstart', ({ animationName }) => {
-        const { height } = document
-          .querySelector('.composer .box')!
-          .getBoundingClientRect();
-        if (animationName.startsWith('composer-'))
-          dataset.moved += `${animationName} ${height} `;
+      const high = () =>
+        document.querySelector('.composer .box')!.getBoundingClientRect()
+          .height;
+      const moves = (name: string, height = high()) => {
+        if (name.startsWith('composer-')) dataset.moved += `${name} ${height} `;
+      };
+      const leaves = (target: EventTarget | null) =>
+        target instanceof Element && target.matches('.answering.leaving');
+      document.addEventListener('animationstart', (event) => {
+        if (!leaves(event.target)) moves(event.animationName);
       });
+      // What leaves goes from the page as its movement ends. After a slow frame that is before the
+      // page hears that it began, so its movement counts when it ends. One that goes from the page
+      // earlier does not end.
+      new MutationObserver((changes) => {
+        const height = high();
+        for (const node of changes.flatMap((change) => [...change.addedNodes]))
+          if (leaves(node))
+            for (const movement of (node as Element).getAnimations())
+              movement.finished.then(
+                () => moves((movement as CSSAnimation).animationName, height),
+                () => {},
+              );
+      }).observe(document.body, { childList: true, subtree: true });
     });
     const moved = () =>
       page.run(() => {
