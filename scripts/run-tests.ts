@@ -2,7 +2,9 @@ import { spawn } from 'node:child_process';
 import {
   accessSync,
   constants as modes,
+  lstatSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   rmSync,
   statfsSync,
@@ -21,6 +23,30 @@ const args = process.argv.slice(2);
 if (!args.some((arg) => arg.endsWith('.test.js')))
   args.push('dist/test/*.test.js');
 
+const limitMs = Number(process.env.TEST_RUN_LIMIT_MS ?? 5 * 60_000);
+
+/** Of nothing else: `removeLeftovers` deletes by it. */
+const memoryPrefix = 'wtest-';
+
+/**
+ * Removes what killed runs left on the memory disk, where it takes memory until the
+ * computer restarts. A run is stopped after `limitMs`: one of an hour before is over.
+ */
+function removeLeftovers(disk: string): void {
+  for (const name of readdirSync(disk).filter((it) =>
+    it.startsWith(memoryPrefix),
+  ))
+    try {
+      const { mode, mtimeMs, uid } = lstatSync(join(disk, name));
+      const isOver = Date.now() - mtimeMs > limitMs + 3_600_000;
+      // As `mkdtemp` makes it: a directory, not a link, and closed to others.
+      if (isOver && mode === 0o40700 && uid === process.getuid?.())
+        rmSync(join(disk, name), { recursive: true, force: true });
+    } catch {
+      // Another run removed it first.
+    }
+}
+
 /**
  * The memory disk of Linux, when it has room: the databases of the tests wait for
  * the disk at every write, and no test needs a file to outlive the machine. With
@@ -31,6 +57,7 @@ function memoryDisk(): string | undefined {
   if (process.platform !== 'linux' || process.env.TMPDIR) return undefined;
   try {
     accessSync('/dev/shm', modes.W_OK | modes.X_OK);
+    removeLeftovers('/dev/shm');
     const { bavail, bsize } = statfsSync('/dev/shm');
     return bavail * bsize > 6 * 2 ** 30 ? '/dev/shm' : undefined;
   } catch {
@@ -39,11 +66,12 @@ function memoryDisk(): string | undefined {
 }
 
 // Short, and in /tmp on macOS: Unix socket paths below it have a small length limit.
-const parent =
-  process.platform === 'darwin' ? '/tmp' : (memoryDisk() ?? tmpdir());
+const disk = memoryDisk();
+const parent = disk ?? (process.platform === 'darwin' ? '/tmp' : tmpdir());
 // /tmp is a link on macOS, and the CLI refuses private paths below a link.
-const directory = mkdtempSync(join(realpathSync(parent), 'wt-'));
-const limitMs = Number(process.env.TEST_RUN_LIMIT_MS ?? 5 * 60_000);
+const directory = mkdtempSync(
+  join(realpathSync(parent), disk ? memoryPrefix : 'wt-'),
+);
 const child = spawn(process.execPath, ['--test', ...args], {
   stdio: 'inherit',
   env: { ...process.env, TMPDIR: directory },
