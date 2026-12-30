@@ -18,7 +18,14 @@ import { Heart } from '../stickers/Heart.tsx';
 import { MessageCard } from './Card.tsx';
 import { parseInline } from './format.ts';
 import { tellsMore } from './menu.ts';
-import { clock, goneText, kindOf, mediaKind, size } from './message.ts';
+import {
+  clock,
+  goneText,
+  kindOf,
+  mediaKind,
+  onceNotice,
+  size,
+} from './message.ts';
 import type { Item, Message, Quote, Sender } from './message.ts';
 import { tickOf } from './people.ts';
 import { quotedOf } from './quoted.ts';
@@ -51,9 +58,7 @@ function Attachment({ message }: { message: Message }) {
         <span className="selectable">{name || label}</span>
       </span>
       <span className="size">
-        {message.media?.viewOnce
-          ? 'Abra no celular para ver'
-          : [name && label, bytes].filter(Boolean).join(' · ')}
+        {[name && label, bytes].filter(Boolean).join(' · ')}
       </span>
     </div>
   );
@@ -156,6 +161,20 @@ export function QuoteBox({
   );
 }
 
+/** One to be seen once, with what it is when that came. */
+function Once({ message }: { message: Message }) {
+  const kind = mediaKind(message.contentType);
+  if (!kind) return <span className="aside selectable">{onceNotice}</span>;
+  return (
+    <div className="attachment alone">
+      <Icon name={kind[0]} label={kind[1]} />
+      <span className="file">
+        <span className="selectable">{onceNotice}</span>
+      </span>
+    </div>
+  );
+}
+
 function Body({ message }: { message: Message }) {
   if (message.deletion)
     return (
@@ -163,6 +182,7 @@ function Body({ message }: { message: Message }) {
         <Icon name="blocked" /> {goneText(message.deletion)}
       </span>
     );
+  if (message.viewOnce) return <Once message={message} />;
   if (kindOf(message) === 'waiting')
     return (
       <span className="aside selectable">

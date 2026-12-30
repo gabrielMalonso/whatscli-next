@@ -91,7 +91,7 @@ export class MessageHistory {
       const { id, fromMe, timestamp, contentType } = view;
       const last = { id, fromMe, timestamp, contentType };
       if (!options.text) return last;
-      const { mentions, deletion, media } = view;
+      const { mentions, deletion, media, viewOnce } = view;
       // A caption to be seen once belongs on the phone, like its media.
       const once = isViewOnce(visible.message);
       return {
@@ -100,6 +100,7 @@ export class MessageHistory {
         ...(mentions && !once ? { mentions } : {}),
         deletion,
         media,
+        ...(viewOnce ? { viewOnce } : {}),
       };
     }
     return null;
