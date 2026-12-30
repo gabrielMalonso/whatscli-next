@@ -40,6 +40,8 @@ export function toKeep(
   drafts: ReadonlyMap<string, Draft>,
   outgoing: readonly Outgoing[],
   now: number,
+  /** When each draft was left. */
+  times: ReadonlyMap<string, number> = new Map(),
 ): object | null {
   const sending = outgoing.filter(
     ({ state, at }) =>
@@ -52,6 +54,7 @@ export function toKeep(
     drafts: Array.from(drafts, ([jid, draft]) => ({
       ...draft,
       jid,
+      left: times.get(jid),
       quote: answered(draft.quote),
     })),
     sending: sending.map(
@@ -101,7 +104,7 @@ const rowsOf = (value: unknown) =>
 
 /** Reads it back. The file can be of another version or changed by hand, so nothing is believed. */
 export function fromKept(value: unknown): {
-  drafts: (readonly [jid: string, Draft])[];
+  drafts: (readonly [jid: string, Draft, left: number | null])[];
   /** Waiting, or uncertain when it was asked for. */
   outgoing: Outgoing[];
 } {
@@ -117,7 +120,9 @@ export function fromKept(value: unknown): {
         joined: row.joined === true,
         refused: row.refused === true,
       };
-      return jid && (draft.text || draft.quote) ? [[jid, draft] as const] : [];
+      return jid && (draft.text || draft.quote)
+        ? [[jid, draft, number(row.left)] as const]
+        : [];
     }),
     outgoing: rowsOf(kept?.sending).flatMap((row) => {
       const [jid, from] = [chat(row.jid), chat(row.from)];

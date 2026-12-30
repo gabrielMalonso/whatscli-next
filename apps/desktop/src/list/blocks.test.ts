@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blocksOf, inBlocks } from './blocks.ts';
-import type { Item } from './model.ts';
+import type { Item } from './items.ts';
 
 type Chat = Extract<Item, { type: 'chat' }>;
 const now = new Date(2026, 11, 29, 9, 0);

@@ -1,5 +1,5 @@
 import type { MenuItem } from '../actions/Menu.tsx';
-import type { Item } from '../list/model.ts';
+import type { Item } from '../list/items.ts';
 import { searchMinimum } from '../list/model.ts';
 import { graphemes, plainSearch } from '../list/text.ts';
 

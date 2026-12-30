@@ -697,7 +697,7 @@ test('one without an answer goes back to the box, and not again, once its accoun
     );
     answers[0]!.fail({ code: 'NOT_CONNECTED', sent: 'unknown' });
     await rest();
-    writing.leave();
+    writing.end();
     assert.deepEqual(states(writing), ['uncertain']);
     assert.equal(writing.draft(pn)!.text, 'dois');
     // Added again, it hears that the first did not leave.

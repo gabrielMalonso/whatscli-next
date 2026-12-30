@@ -1,4 +1,4 @@
-import type { Item } from './model.ts';
+import type { Item } from './items.ts';
 import type { Opened } from './opened.ts';
 import { isOpen } from './opened.ts';
 

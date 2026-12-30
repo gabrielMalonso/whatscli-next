@@ -62,6 +62,7 @@ export function Chat({
   number,
   opened,
   waiting,
+  stays,
   whose,
 }: {
   chat: ChatRow;
@@ -77,6 +78,8 @@ export function Chat({
   opened: Opened | null;
   /** The person waits for an answer. */
   waiting: boolean;
+  /** It stands above because something there did not go, also when it is archived. */
+  stays: boolean;
   /** The account, in a list of several: on a line of its own, which then has the marks too. */
   whose: ReactNode;
 }) {
@@ -105,7 +108,9 @@ export function Chat({
   const open = isOpen(chat, opened);
   const draft = open ? null : left;
   const unread = chat.unread === true;
+  const archived = stays && chat.archived === true;
   const marks = (waiting ||
+    archived ||
     until !== null ||
     back ||
     line.files ||
@@ -115,6 +120,7 @@ export function Chat({
     unread) && (
     <span className="marks">
       {waiting && <Wait since={chat.saidAt!} />}
+      {archived && <Sign icon="archive" label="Arquivada" />}
       {until !== null && <Sign icon="clock" label="Adiada" tone="snoozed" />}
       {back && <Sign icon="clock" label="De volta" tone="returned" />}
       {line.files && <Files files={line.files} />}

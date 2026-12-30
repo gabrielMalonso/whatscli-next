@@ -263,6 +263,13 @@ export class Recordings extends Listeners {
       (jid) => this.all.get(`${account} ${jid}`)?.snapshot().state === 'held',
     );
 
+  /** Where one waits in the chats of an account. */
+  readonly unsent = (account: string): readonly string[] =>
+    [...this.all].flatMap(([key, one]) => {
+      const [of, jid] = key.split(' ') as [string, string];
+      return of === account && one.snapshot().state === 'held' ? [jid] : [];
+    });
+
   /** That of a chat, under whichever of its addresses it began. */
   of(account: string, jids: readonly string[]): Recording {
     const known = jids

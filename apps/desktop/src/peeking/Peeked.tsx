@@ -18,7 +18,7 @@ import { QuoteBox } from '../conversation/Row.tsx';
 import { PeopleContext, Text } from '../conversation/Text.tsx';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
-import type { Item } from '../list/model.ts';
+import type { Item } from '../list/items.ts';
 import { hue, oneLine } from '../list/text.ts';
 import { Card } from '../media/Card.tsx';
 import { duration, inPlace, levelsOf, ratioOf } from '../media/look.ts';
