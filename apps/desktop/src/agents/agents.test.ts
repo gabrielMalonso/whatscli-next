@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { accountState } from '../account.fixture.ts';
 import { Accounts } from '../accounts.ts';
 import type { Call, PreferenceValues, ReadCommand } from '../bridge.ts';
 import { Everyone } from '../conversation/people.ts';
@@ -66,19 +67,6 @@ function setup({ old = false } = {}) {
   const accounts = new Accounts(call);
   const everyone = new Everyone(call);
   const agents = new Agents(call, everyone, accounts);
-  const state = {
-    account,
-    name: 'Livraria Exemplo',
-    host: null,
-    status: 'connected' as const,
-    online: true,
-    reason: null,
-    command: null,
-    next: null,
-    keepRunning: false,
-    outside: false,
-    addedHere: false,
-  };
   const receive = (event: Parameters<Accounts['receive']>[0]) => {
     accounts.receive(event);
     everyone.receive(event);
@@ -91,7 +79,12 @@ function setup({ old = false } = {}) {
     agents,
     accounts,
     open: () =>
-      receive({ type: 'accounts', accounts: [state], muted: [], snoozed: [] }),
+      receive({
+        type: 'accounts',
+        accounts: [accountState(account)],
+        muted: [],
+        snoozed: [],
+      }),
     change: () => receive({ type: 'changed', account }),
     log(kind: string, at: number, data: Record<string, unknown>) {
       world.events.push({ sequence: ++sequence, at, kind, data });

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
+import { accountState } from '../account.fixture.ts';
 import type { AccountState, BridgeEvent, ReadCommand } from '../bridge.ts';
 import { ownJid, Pictures } from './pictures.ts';
 
@@ -16,17 +17,7 @@ const state = (
   online = true,
 ): BridgeEvent => ({
   type: 'state',
-  account,
-  name: 'Livraria Exemplo',
-  host: null,
-  status,
-  online,
-  reason: null,
-  command: null,
-  next: null,
-  keepRunning: false,
-  outside: false,
-  addedHere: false,
+  ...accountState(account, { status, online }),
 });
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 /** Time goes by, and what it starts ends. */

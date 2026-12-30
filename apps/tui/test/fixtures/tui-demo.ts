@@ -29,7 +29,7 @@ type Line = {
   message?: WAMessage['message'];
   /** A system notice of this type, with no content. */
   stub?: number;
-  reactions?: [string, number][];
+  reactions?: string[];
   edited?: boolean;
   /** This line is a reaction to that line of the same chat. */
   reactsTo?: { line: number; emoji: string };
@@ -98,7 +98,7 @@ const chats: DemoChat[] = [
         ago: 1490,
         from: marina,
         text: 'Perfeito, então pode reservar 🙌',
-        reactions: [['❤️', 1]],
+        reactions: ['❤️'],
       },
       {
         ago: 64,
@@ -432,7 +432,7 @@ function add(jid: string, line: Line, id: string): void {
     } as WAMessage,
     {
       edited: line.edited ?? false,
-      reactions: (line.reactions ?? []).map(([emoji]) => ({
+      reactions: (line.reactions ?? []).map((emoji) => ({
         emoji,
         fromMe: true,
         sender: null,
@@ -579,8 +579,7 @@ export const demoCall: TuiCall = async (command) => {
             (!command.unread ||
               (chat.pending?.unread
                 ? chat.pending.unread.value
-                : chat.unread === null || chat.unread)) &&
-            (!command.kinds || chat.jid.endsWith('@g.us')),
+                : chat.unread === null || chat.unread)),
         )
         .map((chat) => {
           const { jid } = chat;

@@ -128,7 +128,7 @@ test('an address without http leaves the marks around it alone', () => {
   ]);
 });
 
-test('no text is lost, whatever looks like an address or a mark', () => {
+test('no text is lost, whatever looks like an address or a mark', async () => {
   const textOf = (nodes: ReturnType<typeof parseInline>): string =>
     nodes
       .map((node) => {
@@ -141,7 +141,7 @@ test('no text is lost, whatever looks like an address or a mark', () => {
     assert.equal(textOf(parseInline(text)), text);
   const parts = ['a', '1', '.', 'é', '@', ' ', '-', '_', '*', '~', '/', '.com'];
   const bare = (value: string) => value.replace(/[*_~]/g, '');
-  void fc.assert(
+  await fc.assert(
     fc.property(fc.array(fc.constantFrom(...parts)), (picked) => {
       const text = picked.join('');
       assert.equal(bare(textOf(parseInline(text))), bare(text));
