@@ -1,5 +1,6 @@
 import type { WAMessageKey, WASocket } from 'baileys';
 import { CommandError } from './errors.js';
+import { readForSend } from './group-for-send.js';
 import { messageParticipant } from './output.js';
 import type { MessageSelector } from './protocol.js';
 import { receiptUserJid } from './send-route.js';
@@ -62,7 +63,7 @@ export function reactionKey(target: ReactionTarget): WAMessageKey {
 /** What a send must know about the group first. */
 export async function readGroup(socket: WASocket, jid: string) {
   try {
-    return await socket.groupMetadata(jid);
+    return await readForSend(socket, jid);
   } catch {
     return refuse(
       'group-not-verified',

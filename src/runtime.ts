@@ -63,7 +63,6 @@ import {
   offlinePreviewCount,
 } from './protocol-signals.js';
 import type { FrameSink } from './frame-census.js';
-
 import { ackWaitOf } from './protocol.js';
 import type { Command } from './protocol.js';
 
@@ -553,7 +552,7 @@ export function createRuntime(
   }
   const { observeAppState, sendChatPatch, sendChanges, withDeletionAuthors } =
     appStateEvidence({ store, persistAs, connected, owner: () => owner });
-  const { write, changes } = chatWrites({
+  const { write, changes, groupForSend } = chatWrites({
     store,
     clock,
     allowedJid,
@@ -631,6 +630,7 @@ export function createRuntime(
         emitOwnEvents: false,
         syncFullHistory: false,
         enableRecentMessageCache: false,
+        cachedGroupMetadata: async (jid) => groupForSend(socket, jid),
         // The SDK can re-relay outgoing messages on retry receipts. Withhold that content
         // to prevent automatic resend of uncertain requests. Inbound decryption retries remain enabled.
         getMessage: async (key) =>

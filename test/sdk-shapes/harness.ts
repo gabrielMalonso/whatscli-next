@@ -180,6 +180,7 @@ export type Sdk = Awaited<ReturnType<typeof offlineSdk>>;
  */
 export async function offlineSdk(
   onAppState?: UserFacingSocketConfig['onAppState'],
+  cachedGroupMetadata?: UserFacingSocketConfig['cachedGroupMetadata'],
 ) {
   mock.timers.enable({
     apis: ['Date', 'setTimeout', 'setInterval'],
@@ -210,6 +211,7 @@ export async function offlineSdk(
     syncFullHistory: false,
     enableRecentMessageCache: false,
     getMessage: async () => undefined,
+    ...(cachedGroupMetadata ? { cachedGroupMetadata } : {}),
     onAppState: (data) => {
       events.push({ event: 'onAppState', data });
       onAppState?.(data);
