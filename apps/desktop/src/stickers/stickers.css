@@ -109,6 +109,28 @@
     opacity: 1;
   }
 
+  /* The heart has the upper corner. */
+  .keeps > .hears {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    padding: 0;
+    border-radius: var(--radius-small);
+  }
+
+  .hears > .speaker {
+    position: static;
+    padding: calc(var(--space) / 2);
+    font-size: var(--font-size-time);
+  }
+
+  .hears:hover > .speaker[data-state='still'] {
+    color: var(--main-text);
+  }
+
   .cell > .away {
     visibility: hidden;
   }
@@ -179,6 +201,6 @@
 }
 
 /* The picture from the panel, in the message that the runtime lists, until its own is drawn. */
-.just-sent ~ * {
+.conversation .just-sent ~ :not(.just-sent) {
   display: none;
 }

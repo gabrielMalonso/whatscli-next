@@ -10,7 +10,7 @@ import { lookOf, panel } from './favoring.ts';
 import type { Favoring, Look } from './favoring.ts';
 import { filesOf } from './files.ts';
 import { emptyWords, moreWords, shelfNames, step } from './shelf.ts';
-import type { ShelfName } from './shelf.ts';
+import type { ShelfName, Sticker } from './shelf.ts';
 import { isTrouble, keepShelf, lastShelf, useShelves } from './shelves.ts';
 import type { Shown } from './shelves.ts';
 import './stickers.css';
@@ -47,7 +47,7 @@ export function StickerPanel({
   account: string;
   favoring: Favoring;
   at: MenuPlace;
-  onSend: (sha256: string, url: string, picture: Element) => void;
+  onSend: (sticker: Sticker, url: string, picture: Element) => void;
   onClose: () => void;
 }) {
   const grid = useRef<HTMLDivElement>(null);

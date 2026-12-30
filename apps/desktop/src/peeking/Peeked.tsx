@@ -24,6 +24,7 @@ import { Ribbon } from '../media/Ribbon.tsx';
 import { openFiles, Thumbnail } from '../media/scene.tsx';
 import { transcripts } from '../media/Transcript.tsx';
 import { leave } from '../motion.ts';
+import { Speaker } from '../stickers/Speaker.tsx';
 import { Tint } from '../tint.tsx';
 import type { Glance } from './glances.ts';
 import type { By } from './peek.ts';
@@ -31,9 +32,23 @@ import './peeked.css';
 
 type ChatItem = Extract<Item, { type: 'chat' }>;
 
-const Line = ({ icon, words }: { icon: IconName; words: string }) => (
+const Line = ({
+  icon,
+  words,
+  sound = false,
+}: {
+  icon: IconName;
+  words: string;
+  sound?: boolean;
+}) => (
   <span className="aside">
     <Icon name={icon} /> {words}
+    {sound && (
+      <>
+        {' '}
+        <Icon name="sound" label="Com som" />
+      </>
+    )}
   </span>
 );
 
@@ -57,6 +72,7 @@ function Picture({ account, message }: { account: string; message: Message }) {
       ) : (
         thumbnail && <Thumbnail base64={thumbnail} />
       )}
+      {media!.sound && <Speaker />}
       {kind === 'video' && (
         <span className="film">
           <Icon name="play" />
@@ -130,6 +146,7 @@ function Carried({ account, message }: { account: string; message: Message }) {
     <Line
       icon={icon}
       words={oneLine(media?.fileName ?? cards.join(', ')) || label}
+      sound={media?.sound ?? false}
     />
   );
 }
@@ -175,16 +192,11 @@ function Messages({
     ({ key, joined, message }) => {
       if (!message) return null;
       const { participant, quote, forwarded, deletion, timestamp } = message;
-      const shows = deletion ? null : inPlace(message);
       const author = group && !message.fromMe && !joined ? participant : null;
       return (
         <li
           key={key}
-          className={[
-            senderOf(message),
-            joined && 'joined',
-            /^(photo|video|sticker)$/.test(shows ?? '') && 'seen',
-          ]
+          className={[senderOf(message), joined && 'joined']
             .filter(Boolean)
             .join(' ')}
         >

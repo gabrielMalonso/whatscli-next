@@ -123,6 +123,30 @@ async fn brings_each_kind_whole_and_tells_why_one_does_not_come() {
     assert_eq!(bring(&app, "a", unknown).await, Err("MEDIA_GONE"));
     let path = by_hash(&json!("/etc/hosts"));
     assert_eq!(bring(&app, "a", path).await, Err("NOT_ALLOWED"));
+
+    // The sound of a sticker is another file, asked for by the same name.
+    let sounding = find(&|row| row["media"]["sound"].is_object());
+    let mut heard = request(&sounding, "audio");
+    heard["sound"] = json!(true);
+    let sound = bring(&app, "a", heard.clone()).await.unwrap();
+    assert_eq!(sound.mimetype, Some("audio/ogg"));
+    let items = shelf["items"].as_array().unwrap();
+    let listed = items.iter().filter(|one| one["sound"].is_object());
+    let hashes: Vec<_> = listed.map(|one| &one["sha256"]).collect();
+    assert_eq!(hashes.len(), 2);
+    let mut by_name = json!({ "sticker": hashes[0], "show": "audio", "sound": true });
+    assert_eq!(
+        bring(&app, "a", by_name.clone()).await.unwrap().mimetype,
+        sound.mimetype
+    );
+    by_name["sticker"] = shelf["items"][0]["sha256"].clone();
+    assert_eq!(bring(&app, "a", by_name.clone()).await, Err("MEDIA_GONE"));
+    // Nobody asks the phone for it, nor shows it as a picture.
+    by_name["reupload"] = json!(true);
+    assert_eq!(bring(&app, "a", by_name).await, Err("NOT_ALLOWED"));
+    heard["show"] = json!("image");
+    assert_eq!(bring(&app, "a", heard).await, Err("NOT_ALLOWED"));
+
     let slow = request(&text("Esta demora"), "image");
     let (slow, ()) = tokio::join!(bring(&app, "slow", slow), async {
         tokio::time::sleep(Duration::from_millis(100)).await;

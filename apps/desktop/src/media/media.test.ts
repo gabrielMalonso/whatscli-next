@@ -437,6 +437,66 @@ test('one audio plays at a time, and the voice messages after it follow', async 
   assert.equal(sound.src, '');
 });
 
+test('the sound of a sticker waits for its picture, plays once, and never stands still', async () => {
+  const { net, files } = start();
+  const { sound, emit } = silence();
+  const heard: string[] = [];
+  const player = new Player(sound as unknown as Sound, (_, { key }) =>
+    heard.push(key),
+  );
+  let drawn = () => {};
+  const one = (key: string) => ({
+    key,
+    files,
+    file: `${key} sound`,
+    want: () =>
+      files.wantAs(`${key} sound`, {
+        sticker: key,
+        show: 'audio',
+        sound: true,
+      }),
+    picture: `blob:${key}#1`,
+    ready: new Promise<void>((over) => (drawn = over)),
+  });
+  const a = voice('a');
+  player.toggle(files, a, () => null);
+  await net.answer('a');
+  player.faster();
+
+  player.playShort(one('x'));
+  assert.equal(player.of(a.key), null);
+  await net.answer('x');
+  assert.equal(sound.src, '');
+  drawn();
+  await settle();
+  assert.equal(sound.src, 'blob:1');
+  // The speed is of voice messages.
+  assert.equal(sound.playbackRate, 1);
+  // Its picture begins only with what is heard.
+  assert.equal(player.of('x')?.begun, false);
+  emit('playing');
+  assert.equal(player.of('x')?.begun, true);
+  assert.equal(player.of('x')?.picture, 'blob:x#1');
+  assert.deepEqual(heard, []);
+  // As with a key of the keyboard: its picture would go on alone.
+  sound.pause();
+  assert.equal(player.of('x'), null);
+  assert.equal(sound.src, '');
+
+  // Stopped before its picture can be drawn, it is never heard.
+  player.playShort(one('x'));
+  player.stop();
+  drawn();
+  await settle();
+  assert.equal(sound.src, '');
+
+  // One that does not come leaves nothing playing.
+  player.playShort(one('y'));
+  await net.answer('y', { code: 'MEDIA_EXPIRED' });
+  assert.equal(player.of('y'), null);
+  assert.equal(files.get('y sound')?.state, 'failed');
+});
+
 test('what the sender declared is only a hint', () => {
   const kind = (row: object) => inPlace(message('x', row));
   assert.equal(kind({}), 'photo');

@@ -155,10 +155,24 @@ The icon beside the microphone opens a panel with only stickers (owner, 2026-12-
 - **Two lists**, the favorites of WhatsApp and those the account sent of late, also from the phone, asked of the runtime with `stickers` each time that the panel opens. It opens at the one last gone to, and at first at the favorites, unless only the other has something.
 - **A click, or Enter, sends it at once, and the panel closes.** So a double click never sends two, and its second click does nothing to what was under the panel. A held key sends nothing. Looking, the arrows, Esc and a click elsewhere send nothing either.
 - **It goes alone**, as the answer if a message is being answered. What is written, and the files that wait, stay in the box.
-- **By its name.** The runtime has the file, so only its SHA-256 leaves the app, with `send-sticker`. It waits its turn among the files, because the runtime sends one at a time, and has their three ends: sent; refused, with the reason, "Tentar de novo" and "Descartar"; or not confirmed, which is never sent again.
+- **By its name.** The runtime has the file, so only its SHA-256 leaves the app, with `send-sticker`. It waits its turn among the files, because the runtime sends one at a time, and has their three ends: sent; refused, with the reason, "Tentar de novo" and "Descartar" ([one with a sound](#stickers-with-a-sound) has another choice); or not confirmed, which is never sent again.
 - **Only what is seen is sent.** One whose file did not come has a click to try again, and one that cannot be had takes none.
 - **Still, until the mouse or the keyboard is on it**: only then an animated one moves. The app draws its first picture apart, because the web view plays every one that it shows.
 - **What is not known is said so.** The runtime reads the favorites from WhatsApp the first time that they are asked for. Until then there are empty places, never "Nenhuma favorita", and those that come later go after the ones on screen, or a click could send another one. An older runtime knows no stickers: the panel says to update it.
+
+### Stickers with a sound
+
+Some stickers of WhatsApp have a sound (asked for by the owner on 2026-12-29, who saw it in a sample; the owner has not reviewed this text yet). The picture and the sound are two files, and one thing for the person. `src/stickers/sounding.ts` has it.
+
+- **A small speaker** on the lower corner says that it has one. It is mute until somebody asks: nothing plays by itself, nor under the mouse.
+- **In the conversation**, a click on the sticker, or Enter, plays it, and another one stops it. A click on one without a sound does nothing, as before.
+- **In the panel**, a click on the sticker sends it, with its sound, and one on the speaker only plays it: nothing is sent, and the panel stays. With the keyboard, the speaker is one Tab after the heart.
+- **Picture and sound begin together.** Both are here before anything plays, and then the picture begins again from its first frame as the sound begins. From there each has its own clock, which does not drift: measured in WebKitGTK, the picture comes some 15 to 45 ms after the sound, at the beginning and after 11 seconds (`e2e/sounding.test.ts` measures it each time, and fails from 80).
+- **It counts as an audio**: one plays at a time in the app, and leaving the conversation, or closing the panel, stops it. So does what takes it out of sight, such as a scroll or a hidden window, because the web view stops the picture there and it would come back out of time. At the end of the sound the sticker is mute again. The speed of the voice messages is not for it.
+- **A sound that did not come** is said on the speaker, in few words, to who asked for it. Another click tries again.
+- **It never goes mute by itself.** When the runtime cannot send the sound, or does not know yet whether there is one, nothing leaves, and "Enviar sem som" stands beside "Tentar de novo". It is another request, with a key of its own and `withoutSound`. Where WhatsApp would not take the sound, trying again is not offered.
+- **A forward** takes the sound along, or is refused with the reason.
+- **With an older runtime**, which says nothing of `sound`, nothing changes on screen.
 
 ### Favorite stickers
 
@@ -170,7 +184,7 @@ A heart puts a sticker among the favorites of WhatsApp, the same as on the phone
 - **The open panel follows the account.** A new favorite goes to the top. While the mouse or the keyboard is on the stickers it goes after the last one, and nothing moves, until the list is opened again.
 - **The heart lights with the click** ([decision](plan.md#decisions-owner-2026-12-28)), and only `appStateResponse.status: "version-matched"` keeps it. After a refusal, or with no proof, it is again what the runtime says, and a notice says why. Nothing is tried again.
 - **Back and forth**: each request has its own key, one at a time for each sticker, and only the last click waits. Closing the app is held once while one was not asked for yet.
-- **No heart** where the runtime says nothing of it, in `media.sticker` of `messages`: in Lottie, with sound, to be seen once, deleted, or with an older runtime. With `favorite: null` nobody knows, so the heart is empty and only adds, which does no harm to one that is there, and the app asks once for the favorites, which makes the runtime read them.
+- **No heart** where the runtime says nothing of it, in `media.sticker` of `messages`: in Lottie, to be seen once, deleted, or with an older runtime. With `favorite: null` nobody knows, so the heart is empty and only adds, which does no harm to one that is there, and the app asks once for the favorites, which makes the runtime read them.
 
 ## Forwarding
 

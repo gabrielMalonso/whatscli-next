@@ -161,12 +161,12 @@
     white-space: pre-wrap;
   }
 
-  /* As wide as the photo, so a caption goes under it. */
-  .seen {
+  /* As wide as the photo, so a caption goes under it. A sticker that is not here has only words. */
+  > ol > li:has(> :is(.photo, .sticker)) {
     width: min-content;
   }
 
-  .seen :is(.author, .quoted) {
+  li:has(> :is(.photo, .sticker)) :is(.author, .quoted) {
     width: 0;
     min-width: 100%;
   }

@@ -99,6 +99,9 @@ async fn main() -> Result<(), Failure> {
     );
     println!("!stickers phone (that of the messages is a favorite now), !stickers phone-out,");
     println!("!stickers agent (an agent makes it one),");
+    println!("!stickers sound-gone (their sounds no longer come), !stickers sound-unknown (nobody");
+    println!("knows which favorites have one), !stickers sound-refused (WhatsApp would not take");
+    println!("them), !stickers sound (as at first),");
     println!("!split and !join (the first person's number and LID).");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ActionCommand, FileRequest, SendProgress } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
-import { nameOf } from './attached.ts';
+import { mediaOf, nameOf } from './attached.ts';
 import { filesOf, pastedFiles } from './given.ts';
 import { bare } from './jpeg.ts';
 import { fit } from './picture.ts';
@@ -604,6 +604,7 @@ test('a voice message holds the closing until it left or was thrown away', async
 const sticker = {
   sha256: 'a'.repeat(64),
   blob: new Blob(['RIFF'], { type: 'image/webp' }),
+  sound: false,
 };
 
 test('a sticker goes by its name alone, once, as an answer, and its message keeps the picture', async () => {
@@ -662,4 +663,46 @@ test('a sticker without an answer is never sent again, and a refused one only on
   const [, , again] = acted;
   assert.equal(again!.command.command, 'send-sticker');
   assert.notEqual(again!.command.key, second);
+});
+
+test('a sticker never goes without its sound unless the person says so', async () => {
+  const { shipping, acted } = start();
+  const refuse = async (reason: string) => {
+    const key = shipping.stick(chat, false, { ...sticker, sound: true }, null);
+    acted.at(-1)!.fail({ code: 'PRECONDITION_FAILED', reason, sent: 'no' });
+    await settled();
+    return shipping.find(key)!;
+  };
+  const without = (at: number) =>
+    (acted[at]!.command as { withoutSound?: true }).withoutSound;
+  const first = await refuse('sound-not-brought');
+  assert.equal(first.refusal, 'o som da figurinha não veio.');
+  assert.deepEqual(first.again, ['same', 'without-sound']);
+  shipping.retry(first.key);
+  await settled();
+  assert.deepEqual([without(0), without(1)], [undefined, undefined]);
+  acted[1]!.answer({ messageId: 'M', attempt: 'sdk-returned' });
+  await settled();
+
+  const second = await refuse('sound-unknown');
+  shipping.retry(second.key, 'without-sound');
+  await settled();
+  assert.equal(without(3), true);
+  assert.notEqual(acted[3]!.command.key, second.key);
+  // Nor does it look as if it had one, and trying again does not bring the sound back.
+  const left = shipping.outbox().at(-1)!;
+  assert.equal(mediaOf(left.file).sound, false);
+  acted[3]!.fail({ code: 'NOT_CONNECTED', sent: 'no' });
+  await settled();
+  shipping.retry(left.key);
+  await settled();
+  assert.equal(without(4), true);
+  acted[4]!.answer({ messageId: 'N', attempt: 'sdk-returned' });
+  await settled();
+
+  // Asking again for what WhatsApp does not take would change nothing.
+  const third = await refuse('unsupported-sound');
+  assert.deepEqual(third.again, ['without-sound']);
+  shipping.retry(third.key);
+  assert.equal(shipping.find(third.key), third);
 });

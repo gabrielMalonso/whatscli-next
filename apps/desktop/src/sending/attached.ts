@@ -12,7 +12,12 @@ export type Attached = Filed &
   (
     | { readonly kind: FileRequest['kind'] }
     /** The runtime has its file, by this SHA-256, and only its name leaves. */
-    | { readonly kind: 'sticker'; readonly sha256: string }
+    | {
+        readonly kind: 'sticker';
+        readonly sha256: string;
+        /** Null when it has none, as far as is known. */
+        readonly sound: 'goes' | 'left-out' | null;
+      }
   );
 type Chosen = Extract<Attached, { kind: FileRequest['kind'] }>;
 
@@ -185,16 +190,23 @@ export const spoken = ({ blob, seconds, waveform }: Voice): Attached => ({
   place: false,
 });
 
+/** A sticker of the panel, as it is sent. */
+export type SentSticker = {
+  readonly sha256: string;
+  readonly blob: Blob;
+  readonly sound: boolean;
+};
+
 /** A sticker of the account, already here to be seen. */
 export const stuck = (
-  sha256: string,
-  blob: Blob,
+  { sha256, blob, sound }: SentSticker,
   toUrl: Camera['toUrl'],
 ): Attached => ({
   id: crypto.randomUUID(),
   name: 'Figurinha',
   kind: 'sticker',
   sha256,
+  sound: sound ? 'goes' : null,
   mimetype: blob.type,
   blob,
   seconds: null,
@@ -220,6 +232,7 @@ export const mediaOf = (file: Attached): MediaInfo => ({
   thumbnail: null,
   waveform: file.voice,
   sticker: null,
+  sound: file.kind === 'sticker' && file.sound === 'goes',
 });
 
 /** WhatsApp shows no text with an audio. */

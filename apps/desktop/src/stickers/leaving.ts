@@ -45,6 +45,8 @@ function move(picture: HTMLElement, from: From): Animation {
  */
 function stay(picture: HTMLImageElement, moving: Animation | null): void {
   const entries = picture.closest('.entries')!;
+  // With its speaker, when it has a sound.
+  const all = [...picture.parentElement!.children];
   const rows = new MutationObserver(() => {
     if (picture.isConnected) return;
     rows.disconnect();
@@ -54,16 +56,19 @@ function stay(picture: HTMLImageElement, moving: Animation | null): void {
     );
     if (!box) return;
     // stickers.css shows nothing else there meanwhile.
-    picture.className = 'just-sent';
-    box.append(picture);
+    for (const part of all) part.classList.add('just-sent');
+    box.append(...all);
+    const leave = () => all.forEach((part) => part.remove());
     const parts = new MutationObserver(() => {
       const own = box.querySelector<HTMLImageElement>('img:not(.just-sent)');
       if (!own && box.querySelector('.loading')) return;
       parts.disconnect();
       // It failed, and says so.
-      if (!own) return picture.remove();
+      if (!own) return leave();
       const change = () => {
-        picture.remove();
+        // Its address changes when its sound plays, and that is not for this.
+        own.onload = own.onerror = null;
+        leave();
         const effect = moving?.effect as KeyframeEffect | undefined;
         if (effect) effect.target = own;
       };

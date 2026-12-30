@@ -53,6 +53,9 @@ pub enum ActionCommand {
         sticker: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quote: Option<Selector>,
+        /// True when the person chose to send only the picture of one that has a sound.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        without_sound: Option<bool>,
     },
     /// Puts a sticker among the favorites of WhatsApp, or takes it out. It is `sticker`, the SHA-256
     /// of its file, or that of one message, `jid` with `target`.
@@ -215,6 +218,7 @@ impl ActionCommand {
                 jid,
                 sticker,
                 quote,
+                ..
             } => (
                 key,
                 jid,
@@ -429,7 +433,7 @@ impl Failed {
 }
 
 /// `details.reason` of the CLI's refusals. Anything else is not passed on.
-const REASONS: [&str; 45] = [
+const REASONS: [&str; 48] = [
     "connection-not-open",
     "recipient-not-allowed",
     "recipient-not-observed",
@@ -452,6 +456,9 @@ const REASONS: [&str; 45] = [
     "not-a-sticker",
     "unsupported-sticker",
     "sticker-link-missing",
+    "sound-not-brought",
+    "sound-unknown",
+    "unsupported-sound",
     "view-once",
     "source-changed",
     "media-not-brought",

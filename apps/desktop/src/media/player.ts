@@ -24,7 +24,35 @@ export type Playing = {
   /** Null until the file says it. */
   length: number | null;
   rate: number;
+  /** It was asked for, and by now it is heard. */
+  begun: boolean;
+  /** Of a sticker, the address of the picture that begins with its sound. */
+  picture: string | null;
 };
+/** The sound of a sticker, which plays whole and from its start, or not at all. */
+export type Short = {
+  key: string;
+  files: Files;
+  /** What names its file there, and what brings it. */
+  file: string;
+  want: () => () => void;
+  /** Another address of the same picture. It begins to move when it is first drawn. */
+  picture: string;
+  /** When that one can be drawn at once. The sound waits for it. */
+  ready: Promise<unknown>;
+};
+type Track = Omit<Short, 'picture' | 'ready'> & {
+  message: Message | null;
+  short: Pick<Short, 'picture' | 'ready'> | null;
+};
+const trackOf = (files: Files, message: Message): Track => ({
+  key: message.key,
+  files,
+  file: message.key,
+  want: () => files.want(message, 'audio'),
+  message,
+  short: null,
+});
 type Next = (key: string) => Message | null;
 
 const rates = [1, 1.5, 2];
@@ -42,8 +70,7 @@ export class Player {
   /** Where to start, until the file says its length and can be moved in. */
   private from = 0;
   private next: Next = () => null;
-  private files: Files | null = null;
-  private message: Message | null = null;
+  private track: Track | null = null;
   private release: () => void = () => {};
   /** Audio this system cannot play. */
   private readonly broken = new Set<string>();
@@ -56,8 +83,11 @@ export class Player {
     this.sound = sound;
     sound.addEventListener('playing', () => {
       // An event of the last file can come while the next one is on its way.
-      if (this.view && this.files && this.message && sound.src)
-        onHeard(this.files.account, this.message);
+      const { view, track } = this;
+      if (!view || !track || !sound.src) return;
+      if (track.message) onHeard(track.files.account, track.message);
+      this.view = { ...view, begun: true };
+      this.show();
     });
     const show = () => this.show();
     for (const event of ['timeupdate', 'play', 'pause', 'durationchange'])
@@ -74,7 +104,8 @@ export class Player {
     });
     sound.addEventListener('ended', () => {
       const following = this.view && this.next(this.view.key);
-      if (following && this.files) this.start(this.files, following, this.next);
+      if (following && this.track)
+        this.start(trackOf(this.track.files, following), this.next);
       else this.stop();
     });
   }
@@ -99,16 +130,26 @@ export class Player {
 
   /** Plays, pauses or goes on. `next` finds what follows. */
   toggle(files: Files, message: Message, next: Next): void {
-    if (this.view?.key !== message.key) this.start(files, message, next);
+    if (this.view?.key !== message.key)
+      this.start(trackOf(files, message), next);
     else if (!this.view.playing) this.play();
     else if (this.sound.src) this.sound.pause();
     // Asked for, and not here yet.
     else this.stop();
   }
 
+  /** Plays the sound of a sticker, once. */
+  playShort({ picture, ready, ...track }: Short): void {
+    this.start(
+      { ...track, message: null, short: { picture, ready } },
+      () => null,
+    );
+  }
+
   /** Plays from this second on. */
   playFrom(files: Files, message: Message, next: Next, time: number): void {
-    if (this.view?.key !== message.key) this.start(files, message, next, time);
+    if (this.view?.key !== message.key)
+      this.start(trackOf(files, message), next, time);
     else if (this.sound.src) {
       this.from = 0;
       this.seek(time);
@@ -163,6 +204,7 @@ export class Player {
   }
 
   private empty(): void {
+    this.track = null;
     this.release();
     this.release = () => {};
     if (!this.sound.src) return;
@@ -171,14 +213,13 @@ export class Player {
     this.sound.load();
   }
 
-  private start(files: Files, message: Message, next: Next, from = 0): void {
-    const { key } = message;
+  private start(track: Track, next: Next, from = 0): void {
+    const { key, files, message, short } = track;
     this.empty();
-    this.files = files;
-    this.message = message;
+    this.track = track;
     this.next = next;
     this.from = from;
-    const rate = message.media?.voice ? this.rate : 1;
+    const rate = message?.media?.voice ? this.rate : 1;
     this.setRate(rate);
     this.view = {
       key,
@@ -186,15 +227,24 @@ export class Player {
       time: from,
       length: null,
       rate,
+      begun: false,
+      picture: short?.picture ?? null,
     };
-    const drop = files.want(message, 'audio');
+    const drop = track.want();
     const check = () => {
-      const file = files.get(key);
+      const file = files.get(track.file);
       if (file?.state === 'failed') this.stop();
       if (file?.state !== 'ready') return;
       stopWaiting();
-      this.sound.src = file.url;
-      this.play();
+      const { url } = file;
+      const hear = () => {
+        // Another one was asked for meanwhile, or none.
+        if (this.track !== track) return;
+        this.sound.src = url;
+        this.play();
+      };
+      if (short) void short.ready.then(hear, hear);
+      else hear();
     };
     const stopWaiting = files.subscribe(check);
     this.release = () => {
@@ -216,6 +266,8 @@ export class Player {
     const { currentTime, duration, paused, src } = this.sound;
     // Events of the last file can come while the next one is on its way.
     if (!src) return;
+    // Paused, as by a key of the keyboard, its picture would go on without it.
+    if (paused && this.track?.short) return this.stop();
     this.view = {
       ...this.view,
       playing: !paused,

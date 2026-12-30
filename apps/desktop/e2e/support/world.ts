@@ -18,7 +18,7 @@ import { Account } from './account.ts';
 import { Newcomer } from './newcomer.ts';
 import { Page } from './page.ts';
 import { Processes } from './processes.ts';
-import { answerDialog, askToClose, floats } from './screen.ts';
+import { answerDialog, askToClose, film, floats } from './screen.ts';
 import { until } from './until.ts';
 import { Visits } from './visits.ts';
 
@@ -302,6 +302,14 @@ echo "{\\"ok\\":true,\\"pid\\":$(cat "$3/pid")}"
   /** Whether the words of a button are on screen, which come once the mouse rests on it. */
   showsWords(): Promise<boolean> {
     return floats(this.display);
+  }
+
+  /** Looks at a part of the window, as it is drawn on the screen, until one look is enough. */
+  film(
+    box: Parameters<typeof film>[1],
+    isEnough: Parameters<typeof film>[2],
+  ): Promise<void> {
+    return film(this.display, box, isEnough);
   }
 
   /** The person takes the name and the place that the system's dialog offers, or gives up. */

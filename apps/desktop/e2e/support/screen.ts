@@ -10,6 +10,7 @@ const sendEvent = 25;
 const setInputFocus = 42;
 const getInputFocus = 43;
 const grabServer = 36;
+const getImage = 73;
 const queryExtension = 98;
 
 /** Where these are among the attributes of a window. */
@@ -27,6 +28,8 @@ type Screen = {
   ask: (code: number, detail: number, body?: Buffer) => void;
   /** The answer to the oldest request that has one. */
   answer: () => Promise<Buffer>;
+  /** The window behind all the others. */
+  root: number;
   /** Every window directly on the screen. */
   windows: () => Promise<number[]>;
 };
@@ -44,10 +47,14 @@ const named = (name: string): Buffer => {
   return body;
 };
 
-/** Talks to a screen, and returns when it handled all that was asked. */
+/**
+ * Talks to a screen, and returns when it handled all that was asked. Nobody else changes it
+ * meanwhile, unless `alone` is false.
+ */
 async function on<T>(
   display: string,
   talk: (screen: Screen) => Promise<T>,
+  alone = true,
 ): Promise<T> {
   const socket = connect(`/tmp/.X11-unix/X${display}`);
   try {
@@ -105,9 +112,9 @@ async function on<T>(
         tree.readUInt32LE(32 + index * 4),
       );
     };
-    // Nobody else changes the screen until this connection ends: no window goes in between.
-    ask(grabServer, 0);
-    const result = await talk({ ask, answer, windows });
+    // Until this connection ends: no window goes in between.
+    if (alone) ask(grabServer, 0);
+    const result = await talk({ ask, answer, root, windows });
     ask(getInputFocus, 0);
     await answer();
     return result;
@@ -200,5 +207,35 @@ export async function answerDialog(
   await until(
     `the dialog "${title}" to go`,
     async () => (await shown(display, title)) === null,
+  );
+}
+
+/** What a part of a screen showed at a moment, as `Date.now()` says it: four bytes for a pixel, blue first. */
+export type Seen = { at: number; pixels: Buffer };
+
+/** Looks at a part of a screen as often as it can, and tells each look, until one is enough. */
+export async function film(
+  display: string,
+  { x, y, width, height }: Record<'x' | 'y' | 'width' | 'height', number>,
+  isEnough: (seen: Seen) => boolean,
+): Promise<void> {
+  const body = numbers(0, 0, 0, 0xffffffff);
+  [x, y, width, height].forEach((value, at) =>
+    body.writeUInt16LE(value, 4 + at * 2),
+  );
+  await on(
+    display,
+    async ({ ask, answer, root }) => {
+      body.writeUInt32LE(root, 0);
+      const wholePixels = 2;
+      for (;;) {
+        const before = Date.now();
+        ask(getImage, wholePixels, body);
+        const pixels = (await answer()).subarray(32);
+        if (isEnough({ at: (before + Date.now()) / 2, pixels })) return;
+        await new Promise((resolve) => setTimeout(resolve, 4));
+      }
+    },
+    false,
   );
 }

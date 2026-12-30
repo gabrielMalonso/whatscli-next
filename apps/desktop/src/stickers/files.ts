@@ -49,6 +49,8 @@ class SentStickers {
   readonly of = (request: MediaRequest | StickerRequest): Blob | null =>
     ('messageId' in request &&
       request.fromMe &&
+      // What is kept is the picture.
+      !request.sound &&
       this.sent.get(request.messageId)) ||
     null;
 }

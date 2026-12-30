@@ -119,7 +119,13 @@ type ChatCommand = { key: string; jid: string } & (
   /** To a chat of the same account, from any chat of it. */
   | { command: 'forward'; source: Selector & { jid: string } }
   /** One that the account has, by the SHA-256 of its file. */
-  | { command: 'send-sticker'; sticker: string; quote?: Selector }
+  | {
+      command: 'send-sticker';
+      sticker: string;
+      quote?: Selector;
+      /** Only its picture goes, because the person chose so. */
+      withoutSound?: true;
+    }
   /**
    * This and the marks below are answered once they are saved, before WhatsApp has them, with
    * `queued`. A runtime from before that ignores it, and answers at the end.
@@ -298,13 +304,16 @@ export type MediaRequest = {
   /** The phone may be asked for a file WhatsApp no longer has. */
   reupload?: boolean;
   show: 'image' | 'audio' | 'video' | 'pdf';
+  /** The other file of a sticker, which is an audio. The phone is never asked for it. */
+  sound?: true;
 };
 
 /** A sticker of the account, by the SHA-256 of its file: it can be of no message. */
 export type StickerRequest = {
   sticker: string;
   reupload?: boolean;
-  show: 'image';
+  show: 'image' | 'audio';
+  sound?: true;
 };
 
 /** A whole file, in memory only. The Rust side tells its type from its bytes. */

@@ -106,6 +106,7 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         forward.clone(),
         sticker.clone(),
         with(sticker.clone(), "quote", target.clone()),
+        with(sticker.clone(), "withoutSound", json!(true)),
         favorite.clone(),
         of_message.clone(),
         pin.clone(),

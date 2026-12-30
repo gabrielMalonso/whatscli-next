@@ -65,7 +65,7 @@ test('an answer of another form is no list, and a wrong row is left out', () => 
     items: [{ ...item('a'), label: ' Sol ' }, { sha256: '../a' }, null],
   });
   assert.deepEqual(shelf.stickers, [
-    { sha256: hash('a'), animated: false, label: 'Sol' },
+    { sha256: hash('a'), animated: false, label: 'Sol', sound: false },
   ]);
 });
 
@@ -78,7 +78,13 @@ test('what comes later goes after those on screen, which stay in their places', 
   const before = shelf('ab');
   assert.equal(letters(joined(before, shelf('cbd'))), 'abcd');
   // One that is out keeps its place too.
-  assert.equal(joined(before, shelf('b')), before);
+  assert.equal(letters(joined(before, shelf('b'))), 'ab');
+});
+
+test('a sound known only later is told of one on screen too', () => {
+  const [mute] = shelf('a');
+  const now = [{ ...mute!, sound: true }];
+  assert.deepEqual(joined([mute!], now), now);
 });
 
 test('one just asked for goes first, and one that goes out has no place', () => {
@@ -105,4 +111,13 @@ test('the arrows go through the grid, and out of it only by the top', () => {
   assert.equal(go(4, 'ArrowDown'), 4);
   assert.equal(go(5, 'ArrowUp'), 1);
   assert.equal(go(2, 'ArrowUp'), null);
+});
+
+test('a sticker has a sound only when the runtime says so', () => {
+  const sounds = [{ kept: false, seconds: null }, false, null, undefined];
+  const items = sounds.map((sound) => ({ ...item('a'), sound }));
+  assert.deepEqual(
+    favorites({ items }).stickers.map(({ sound }) => sound),
+    [true, false, false, false],
+  );
 });
