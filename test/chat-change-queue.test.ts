@@ -1110,7 +1110,8 @@ test('a change made on another device after the intent ends it', async () => {
     await f.change('archive', davi, true, 'same');
     f.does('accepted');
     // Nothing told this device yet: the queue asks before it sends again.
-    const timestamp = Date.now();
+    // Later, as a change with the time of a patch of this CLI is that patch, which came back.
+    const timestamp = Date.now() + 1000;
     f.unseen.push(
       mutation({ archived: false }, ana, { timestamp }),
       mutation({ read: false }, bia, { timestamp }),
