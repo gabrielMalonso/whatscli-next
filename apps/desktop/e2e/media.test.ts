@@ -406,7 +406,7 @@ scenario(
     await refuse(3);
     await page.clickOn(start);
     await page.see('O vídeo não abriu', row);
-    await page.find('button', 'Salvar o vídeo', row);
+    await page.find('button', 'Baixar o vídeo', row);
     await refuse(2);
     await page.click('button', 'Tentar de novo', row);
     await until('it playing', () =>

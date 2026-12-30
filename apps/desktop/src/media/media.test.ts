@@ -241,7 +241,7 @@ test('a save goes on by itself, once at a time, until it ends or is cancelled', 
   }[] = [];
   const stopped: string[] = [];
   const saves = new Saves(
-    (_account, ticket, request, _name, arrive) =>
+    (_account, ticket, request, _place, arrive) =>
       new Promise((end, fail) =>
         asked.push({ ticket, request, arrive, end, fail }),
       ),
@@ -249,8 +249,8 @@ test('a save goes on by itself, once at a time, until it ends or is cancelled', 
   );
   const one = message('a');
   const save = () => saves.get('one', one)?.state;
-  const begin = (reupload = false) =>
-    void saves.start('one', one, 'nota.pdf', reupload);
+  const begin = (how?: { reupload?: boolean; ask?: boolean }) =>
+    void saves.start('one', one, 'nota.pdf', how);
 
   begin();
   begin();
@@ -276,7 +276,7 @@ test('a save goes on by itself, once at a time, until it ends or is cancelled', 
   asked[2]!.fail({ code: 'MEDIA_EXPIRED', message: 'Fictional' });
   await settle();
   assert.equal(save(), 'failed');
-  begin(true);
+  begin({ reupload: true });
   assert.deepEqual(
     asked.map(({ request }) => 'reupload' in request && request.reupload),
     [false, false, false, true],
@@ -302,6 +302,23 @@ test('a save goes on by itself, once at a time, until it ends or is cancelled', 
   await settle();
   t.mock.timers.tick(5000);
   assert.equal(save(), undefined);
+});
+
+test('a place is asked for when the person wants it, and again when that one fails', async () => {
+  const asked: boolean[] = [];
+  const saves = new Saves(
+    (_account, _ticket, _request, { ask }) => {
+      asked.push(ask);
+      return Promise.reject(new Error('Fictional'));
+    },
+    () => {},
+  );
+  const [one, other] = [message('a'), message('b')];
+  await saves.start('one', one, 'nota.pdf', { ask: true });
+  await saves.start('one', one, 'nota.pdf');
+  await saves.start('one', other, 'nota.pdf');
+  await saves.start('one', other, 'nota.pdf');
+  assert.deepEqual(asked, [true, true, false, false]);
 });
 
 test('what can be seen only once is never saved', async () => {

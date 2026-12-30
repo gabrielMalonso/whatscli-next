@@ -86,7 +86,7 @@ export class World {
   private window: Page | null = null;
   private driver = '';
   private display = '';
-  /** Where the system's dialog saves, unless the person goes elsewhere. */
+  /** The folder of the downloads, where the system's dialog saves too, unless the person goes elsewhere. */
   private readonly folder: string;
 
   private constructor(
@@ -95,7 +95,7 @@ export class World {
     accounts: readonly [Account, Account],
   ) {
     this.root = root;
-    this.folder = join(root, 'files');
+    this.folder = join(root, 'Downloads');
     this.processes = processes;
     this.accounts = accounts;
     this.newcomer = new Newcomer(root, accounts[1]);
@@ -322,7 +322,7 @@ echo "{\\"ok\\":true,\\"pid\\":$(cat "$3/pid")}"
     await answerDialog(this.display, 'Save File', key);
   }
 
-  /** The files that the app wrote where the person chose, also hidden ones. */
+  /** The files that the app wrote in the folder of the downloads, also hidden ones. */
   get saved(): { name: string; mode: number; text: string }[] {
     const names = readdirSync(this.folder);
     try {
@@ -336,6 +336,11 @@ echo "{\\"ok\\":true,\\"pid\\":$(cat "$3/pid")}"
       if (names.join() !== readdirSync(this.folder).join()) return this.saved;
       throw error;
     }
+  }
+
+  /** The person takes the folder of the downloads away. */
+  dropDownloads(): void {
+    rmSync(this.folder, { recursive: true });
   }
 
   /** What the programs wrote, and every command each account got. */
