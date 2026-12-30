@@ -4,6 +4,7 @@ import {
   findChat,
   inConversation,
   draft,
+  delivered,
   lastRow,
   newestOwn,
   openChat,
@@ -23,12 +24,7 @@ scenario(
     await openChat(page, 'Capitão Cenoura');
     await account.receive('Capitão', 'Vamos?');
     await seesLast(page, 'Vamos?');
-    const bubble = await page.run(
-      () =>
-        [...document.querySelectorAll('[data-key] .bubble')].at(
-          -1,
-        ) as unknown as Element,
-    );
+    const bubble = await wordsOf(page, 'Vamos?');
     await page.rightClick(bubble);
     // What comes meanwhile does not take the place of the message.
     await account.receive('Capitão', 'Esqueça');
@@ -38,10 +34,8 @@ scenario(
     await until('the reaction in its bubble, no longer on its way', () =>
       page.run(
         (bubble) =>
-          (bubble as unknown as HTMLElement).querySelector(
-            '[aria-label="Reações"]',
-          )?.textContent === '👍' &&
-          !document.querySelector('[aria-label="Reação a caminho"]'),
+          bubble.querySelector('[aria-label="Reações"]')?.textContent ===
+            '👍' && !document.querySelector('[aria-label="Reação a caminho"]'),
         bubble,
       ),
     );
@@ -115,18 +109,12 @@ scenario(
       const row = await findChat(page, name);
       await page.hover(row);
       return page.run(
-        (row) =>
-          (row as unknown as HTMLElement).querySelector(
-            '[title="Abrir menu da conversa"]',
-          ) as unknown as Element,
+        (row) => row.querySelector('[title="Abrir menu da conversa"]')!,
         row,
       );
     };
     const isOpen = (button: Element) =>
-      page.run(
-        (button) => (button as unknown as HTMLElement).ariaExpanded === 'true',
-        button,
-      );
+      page.run((button) => button.ariaExpanded === 'true', button);
     const isClosed = async (button: Element) => {
       // One that opened again would be there by now.
       await page.drawn();
@@ -161,12 +149,11 @@ scenario(
     // The menu of a message is higher than the room over or under a button in the middle.
     await page.resize(960, 500);
     const middle = await until('the arrow of a message in the middle', () =>
-      page.run(
-        () =>
-          [...document.querySelectorAll('.more')].find((button) => {
-            const { top } = button.getBoundingClientRect();
-            return top > 230 && top < 270;
-          }) as unknown as Element | undefined,
+      page.run(() =>
+        [...document.querySelectorAll('.more')].find((button) => {
+          const { top } = button.getBoundingClientRect();
+          return top > 230 && top < 270;
+        }),
       ),
     );
     await page.hover(middle);
@@ -178,20 +165,14 @@ scenario(
 
     // With the keyboard, which Esc gives back to the button.
     const [, options] = others as [Element, Element];
-    await page.run(
-      (button) => (button as unknown as HTMLElement).focus(),
-      options,
-    );
+    await page.run((button) => button.focus(), options);
     for (const key of ['Enter', 'Escape'] as const) {
       await page.press('Enter');
       await page.find('menuitem', /./);
       await page.press(key);
       await isClosed(options);
       assert.ok(
-        await page.run(
-          (button) => document.activeElement === (button as unknown),
-          options,
-        ),
+        await page.run((button) => document.activeElement === button, options),
       );
     }
     for (const { actions } of world.accounts) assert.deepEqual(actions, []);
@@ -205,11 +186,8 @@ scenario(
     const [account] = world.accounts;
     await openChat(page, 'Clube do Balão');
     // The newest message with reactions.
-    const reactions = await page.run(
-      () =>
-        [...document.querySelectorAll('.reactions')].at(
-          -1,
-        ) as unknown as Element,
+    const reactions = await page.run(() =>
+      [...document.querySelectorAll('.reactions')].at(-1)!,
     );
     await page.click('button', /./, reactions);
     const who = await page.find('dialog', 'Quem reagiu');
@@ -217,7 +195,7 @@ scenario(
     const lines = () =>
       page.run(
         (box) =>
-          [...(box as unknown as HTMLElement).querySelectorAll('li')].map(
+          [...box.querySelectorAll('li')].map(
             (line) => line.querySelector('bdi')!.textContent,
           ),
         who,
@@ -229,13 +207,7 @@ scenario(
         'Você,Baronesa Abacate,~Pipa Vermelha,Contato sem nome',
     );
     // Neither a click on another line nor the right button leaves the box.
-    const other = await page.run(
-      (box) =>
-        (box as unknown as HTMLElement).querySelectorAll(
-          'bdi',
-        )[1] as unknown as Element,
-      who,
-    );
+    const other = await page.run((box) => box.querySelectorAll('bdi')[1]!, who);
     await page.clickOn(other);
     await page.rightClick(other);
     assert.deepEqual(await page.all('menuitem', /./), []);
@@ -249,10 +221,7 @@ scenario(
     await page.click('button', /Clique para remover/);
     await page.gone('dialog', 'Quem reagiu');
     await until('one less', () =>
-      page.run(
-        (box) => (box as unknown as HTMLElement).textContent === '👍 2❤️',
-        reactions,
-      ),
+      page.run((box) => box.textContent === '👍 2❤️', reactions),
     );
     await page.click('button', /./, reactions);
     await page.see('3 reações');
@@ -309,11 +278,9 @@ scenario(
       return until(`the button ${label}`, async () =>
         page.run(
           (row, label) =>
-            [
-              ...(row as unknown as HTMLElement).querySelectorAll('button'),
-            ].find(
+            [...row.querySelectorAll('button')].find(
               (button) => button.title === label && button.checkVisibility(),
-            ) as unknown as Element | null,
+            ),
           await row(),
           label,
         ),
@@ -321,9 +288,7 @@ scenario(
     };
     const wide = async () =>
       page.run(
-        (row) =>
-          (row as unknown as HTMLElement).querySelector('.preview')!
-            .clientWidth,
+        (row) => row.querySelector('.preview')!.clientWidth,
         await row(),
       );
     const before = await wide();
@@ -431,10 +396,7 @@ scenario(
     await page.type('Mandei errado');
     await page.press('Enter');
     await seesLast(page, 'Mandei errado');
-    await until('the message to be delivered', async () => {
-      const row = await lastRow(page);
-      return row?.tick === 'Entregue';
-    });
+    await delivered(page);
     const ask = async (text: string) => {
       await page.rightClick(await wordsOf(page, text));
       await page.click('menuitem', 'Apagar');
@@ -520,10 +482,7 @@ scenario(
     await page.type('as cinco');
     await page.press('Enter');
     await seesLast(page, 'as cinco');
-    await until('the message to be delivered', async () => {
-      const row = await lastRow(page);
-      return row?.tick === 'Entregue';
-    });
+    await delivered(page);
     const open = async () => {
       await page.rightClick(await wordsOf(page, 'as cinco'));
       await page.click('menuitem', 'Editar');
@@ -574,14 +533,7 @@ scenario(
       assert.match(String(text), /^as cinco em ponto @\d+ na praia$/);
     // The box of the conversation has the keyboard again, and it is empty.
     await page.type('oi');
-    const box = await page.find('textbox', 'Mensagem');
-    assert.equal(
-      await page.run(
-        (box) => (box as HTMLTextAreaElement).value,
-        box as unknown,
-      ),
-      'oi',
-    );
+    assert.equal(await draft(page), 'oi');
     assert.deepEqual(other.actions, []);
   },
   { actions: ['send', 'edit'] },
@@ -655,10 +607,8 @@ scenario(
         .map(({ value }) => value);
     const starred = async (text: string) =>
       page.run(
-        (bubble) =>
-          (bubble as HTMLElement).querySelector('[aria-label="Favorita"]') !==
-          null,
-        (await wordsOf(page, text)) as unknown,
+        (bubble) => bubble.querySelector('[aria-label="Favorita"]') !== null,
+        await wordsOf(page, text),
       );
 
     // The app also hears of it from the journal, and would read the messages again.
@@ -720,10 +670,8 @@ scenario(
     const own = await newestOwn(page);
     // It is another bubble once deleted, in the row of the same key.
     const key = await page.run(
-      (bubble) =>
-        (bubble as HTMLElement).closest<HTMLElement>('[data-key]')!.dataset
-          .key!,
-      own as unknown,
+      (bubble) => bubble.closest<HTMLElement>('[data-key]')!.dataset.key!,
+      own,
     );
     const shown = async () =>
       page.run((key) => {

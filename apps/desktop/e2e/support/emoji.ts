@@ -28,7 +28,7 @@ export const isKey = (sequence: string): boolean => /^[\d#*]/.test(sequence);
  */
 export function foreign(
   sequences: readonly string[],
-  font: '--font' | '--font-code',
+  font: string,
   signs: readonly string[] = [],
 ): string[] {
   const box = document.createElement('div');

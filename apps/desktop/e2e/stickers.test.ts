@@ -21,10 +21,7 @@ async function openPanel(page: Page) {
 async function sticker(page: Page, name: string, panel: Element) {
   const cell = await page.find('button', `Enviar figurinha: ${name}`, panel);
   await until(`the picture of ${name}`, () =>
-    page.run(
-      (cell) => (cell as unknown as HTMLElement).ariaDisabled !== 'true',
-      cell,
-    ),
+    page.run((cell) => cell.ariaDisabled !== 'true', cell),
   );
   return cell;
 }
@@ -58,9 +55,7 @@ scenario(
     const cell = await sticker(page, 'Boa!', panel);
     await page.hover(cell);
     const [x, y] = await page.run((cell) => {
-      const { left, top, width, height } = (
-        cell as unknown as HTMLElement
-      ).getBoundingClientRect();
+      const { left, top, width, height } = cell.getBoundingClientRect();
       return [left + width / 2, top + height / 2] as const;
     }, cell);
     await page.clickAt(x, y, 2);
@@ -201,7 +196,7 @@ scenario(
         requestAnimationFrame(() => requestAnimationFrame(done)),
       );
       window.fetch = (...asked) => moving.then(() => real(...asked));
-      (cell as unknown as HTMLElement).click();
+      cell.click();
       const look = () => {
         const last = document.querySelector<HTMLElement>('.entry:last-child')!;
         const seen = [

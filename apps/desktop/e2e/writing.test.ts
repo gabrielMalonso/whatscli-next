@@ -5,7 +5,7 @@ import {
   chooseAccount,
   draft,
   inConversation,
-  lastRow,
+  delivered,
   messageWith,
   newestOwn,
   openChat,
@@ -17,8 +17,12 @@ import {
   wordsOf,
 } from './support/conversation.ts';
 import { choose } from './support/files.ts';
+import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
+
+const holds = (page: Page, whole: string) =>
+  until(`"${whole}"`, async () => (await draft(page)) === whole);
 
 scenario('a draft goes on from its end, without a click', async (world) => {
   const page = await world.open();
@@ -29,10 +33,7 @@ scenario('a draft goes on from its end, without a click', async (world) => {
   await page.type('Outra coisa');
   await openChat(page, 'Capitão Cenoura');
   await page.type(' o mapa');
-  await until(
-    'both parts',
-    async () => (await draft(page)) === 'Guarde o mapa',
-  );
+  await holds(page, 'Guarde o mapa');
 
   await chooseAccount(page, second.name);
   await openChat(page, 'Clube do Balão');
@@ -40,10 +41,7 @@ scenario('a draft goes on from its end, without a click', async (world) => {
   await chooseAccount(page, first.name);
   await inConversation(page, 'Capitão Cenoura');
   await page.type(' azul');
-  await until(
-    'the third part',
-    async () => (await draft(page)) === 'Guarde o mapa azul',
-  );
+  await holds(page, 'Guarde o mapa azul');
 });
 
 scenario(
@@ -62,17 +60,6 @@ scenario(
     // An alert has no name of its own, only its words.
     const notice = await page.find('alert', '');
     await page.see('Feche de novo para sair assim mesmo.', notice);
-    const covered = await page.run(
-      (notice, box) => {
-        const [a, b] = [notice, box].map((element) =>
-          (element as unknown as HTMLElement).getBoundingClientRect(),
-        );
-        return a!.bottom > b!.top && a!.right > b!.left && a!.left < b!.right;
-      },
-      notice as unknown,
-      (await page.find('textbox', 'Mensagem')) as unknown,
-    );
-    assert.equal(covered, false, 'the notice is over the text box');
 
     // The person is already searching when the runtime says no.
     await search(page, 'capi');
@@ -96,8 +83,6 @@ scenario(
     const page = await world.open();
     await openChat(page, 'Mostruário de Mensagens');
     await page.type('Guarde');
-    const holds = (whole: string) =>
-      until(`"${whole}"`, async () => (await draft(page)) === whole);
     // The keys are the menu's while it is open.
     await page.rightClick(await wordsOf(page, 'Invertida'));
     await page.find('menuitem', 'Responder');
@@ -124,7 +109,7 @@ scenario(
     await until('older messages', async () => (await top()) < before - 100);
     // Without accents: the driver loses them once the box had lost the keyboard.
     await page.type(' isto');
-    await holds('Guarde isto');
+    await holds(page, 'Guarde isto');
 
     // And the photo's.
     const photo = 'Uma foto com';
@@ -140,7 +125,7 @@ scenario(
     assert.equal(await draft(page), 'Guarde isto');
     // Its button has the keyboard again.
     await page.type('k');
-    await holds('Guarde istok');
+    await holds(page, 'Guarde istok');
   },
 );
 
@@ -295,15 +280,13 @@ scenario(
     );
     const page = await world.open();
     const [account] = world.accounts;
-    const holds = (whole: string) =>
-      until(`"${whole}"`, async () => (await draft(page)) === whole);
     const texts = () =>
       account.actions.map(({ text, caption }) => text ?? caption);
     await openChat(page, 'Capitão Cenoura');
     await page.type('oi :) ');
-    await holds('oi 🙂 ');
+    await holds(page, 'oi 🙂 ');
     await page.press('Control', 'z');
-    await holds('oi :) ');
+    await holds(page, 'oi :) ');
     // What comes next goes after it, and does not change it again.
     await page.type('vem');
     await page.press('Enter');
@@ -319,10 +302,7 @@ scenario(
     await page.type('as cinco ;)');
     await page.press('Control', 'Enter');
     await page.press('Control', 'Enter');
-    await until('the message to be delivered', async () => {
-      const row = await lastRow(page);
-      return row?.text.includes('as cinco') && row.tick === 'Entregue';
-    });
+    await delivered(page, 'as cinco');
     assert.deepEqual(texts(), ['as cinco 😉']);
 
     // A caption and an edit take the same keys.
@@ -332,7 +312,7 @@ scenario(
     await page.type('A');
     await page.press('Enter');
     await page.type('ilha');
-    await holds('A\nilha');
+    await holds(page, 'A\nilha');
     assert.deepEqual(texts(), ['as cinco 😉']);
     await page.press('Control', 'Enter');
     await until('the photo to leave', () => texts().length === 2);

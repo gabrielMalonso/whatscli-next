@@ -11,10 +11,7 @@ const long =
   'Oi! Aqui é a Baronesa Beterraba. Passei na loja ontem à tarde para ver as estrelas de papel, mas vocês já tinham fechado. Queria saber se dá para separar três caixas para mim, duas azuis e uma amarela. Se a amarela tiver acabado, pode ser verde mesmo. Consigo buscar na sexta, depois das seis. Se for mais fácil entregar, me avisa quanto fica, por favor. Obrigada!';
 
 const topOf = (page: Page, element: Element): Promise<number> =>
-  page.run(
-    (element) => (element as HTMLElement).getBoundingClientRect().top,
-    element as unknown,
-  );
+  page.run((element) => element.getBoundingClientRect().top, element);
 
 /** What was clicked did not move under the pointer. */
 async function keeps(
@@ -37,11 +34,11 @@ const scrollTo = async (page: Page, element: Element, top: number) => {
         '[role=region][aria-label="Mensagens"]',
       )!;
       area.scrollTop +=
-        (element as HTMLElement).getBoundingClientRect().top -
+        element.getBoundingClientRect().top -
         area.getBoundingClientRect().top -
         top;
     },
-    element as unknown,
+    element,
     top,
   );
   await page.drawn();
@@ -100,10 +97,7 @@ scenario(
     await page.gone('dialog', 'Configurações');
     assert.equal(readFileSync(world.groqKey, 'utf8'), 'gsk_fictional');
     await until('the button to have the keyboard', () =>
-      page.run(
-        (button) => document.activeElement === button,
-        button as unknown,
-      ),
+      page.run((button) => document.activeElement === button, button),
     );
     assert.ok(Math.abs((await topOf(page, button)) - place) <= 1.5);
     // Keeping a key sends nothing by itself.
@@ -146,9 +140,7 @@ scenario(
       await groq.answer(2, { text: long, parts: [] });
       await page.find('button', 'Ver tudo');
     });
-    const words = await page.run(
-      () => document.querySelector('.words-in') as unknown as Element,
-    );
+    const words = await page.run(() => document.querySelector('.words-in')!);
     await keeps(page, words, () => page.click('button', 'Ver tudo'));
     const less = await page.find('button', 'Ver menos');
     // The words took it below the text box.
@@ -208,11 +200,7 @@ scenario(
       });
 
     // A click on the wave plays from there.
-    await page.clickOn(
-      await page.run(
-        () => document.querySelector('.track') as unknown as Element,
-      ),
-    );
+    await page.clickOn(await page.run(() => document.querySelector('.track')!));
     await page.click('button', 'Velocidade 1×');
     await page.find('button', 'Velocidade 1.5×');
     const from = await until('the middle', () =>
@@ -544,7 +532,7 @@ scenario(
     const place = await page.run(
       (first, second) =>
         new Promise<number>((done) => {
-          (first as HTMLElement).click();
+          first.click();
           const look = () => {
             const { held, animate } = window as unknown as Held;
             if (!held.length) return void requestAnimationFrame(look);
@@ -553,14 +541,14 @@ scenario(
               move.currentTime = 80;
               move.play();
             }
-            const top = (second as HTMLElement).getBoundingClientRect().top;
-            (second as HTMLElement).click();
+            const top = second.getBoundingClientRect().top;
+            second.click();
             done(top);
           };
           look();
         }),
-      first as unknown,
-      second as unknown,
+      first!,
+      second!,
     );
     await page.drawn();
     assert.ok(Math.abs((await topOf(page, second!)) - place) <= 1.5);

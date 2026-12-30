@@ -6,7 +6,7 @@ import {
   findChat,
   fits,
   inConversation,
-  lastRow,
+  delivered,
   messageWith,
   search,
 } from './support/conversation.ts';
@@ -23,10 +23,7 @@ const all = 'Todas as contas';
 async function openHers(page: Page, account: string): Promise<void> {
   // Answered, she is below everyone who waits, in both accounts.
   const row = new RegExp(`^${vera} .*${account}\\b`);
-  const { shown } = await until('the rows', async () => ({
-    shown: (await page.all('option', row)).length > 0,
-  }));
-  if (!shown) await search(page, vera);
+  if (!(await page.all('option', row)).length) await search(page, vera);
   await page.click('option', row);
   await until(`the text box of ${account}`, () =>
     page.run(
@@ -173,10 +170,7 @@ scenario(
     await openHers(page, first.name);
     await choose(page, 'Escolher: Documento', ['livro.txt']);
     await page.click('button', 'Enviar');
-    await until('the file of the other account to be delivered', async () => {
-      const row = await lastRow(page);
-      return row?.text.includes('livro') && row.tick === 'Entregue';
-    });
+    await delivered(page, 'livro');
     // Meanwhile the first one still hangs, and the one behind it still waits.
     assert.deepEqual(names(second), hung);
 

@@ -3,7 +3,7 @@ import {
   draft,
   findChat,
   inConversation,
-  lastRow,
+  delivered,
   wordsOf,
   openChat,
   seesLast,
@@ -20,12 +20,6 @@ const violeta = '~Violeta do Trampolim';
 const number = '12025550125@s.whatsapp.net';
 
 const closed = (page: Page) => page.gone('dialog', /./);
-/** The last message is this one, and arrived. */
-const delivered = (page: Page, words: string) =>
-  until(`${words} to be delivered`, async () => {
-    const row = await lastRow(page);
-    return row?.text.includes(words) && row.tick === 'Entregue';
-  });
 const focused = (page: Page): Promise<string | null> =>
   page.run(() => document.activeElement?.textContent ?? null);
 
@@ -72,7 +66,7 @@ scenario(
     // With the keyboard: back to the name, and what is typed goes to the text box.
     await page.run(
       (name) => {
-        (name as unknown as HTMLElement).focus();
+        name.focus();
       },
       await page.find('button', violeta),
     );
@@ -134,7 +128,7 @@ scenario(
     // It is the open one in the list too.
     const isOpen = async () =>
       page.run(
-        (row) => (row as unknown as HTMLElement).ariaSelected === 'true',
+        (row) => row.ariaSelected === 'true',
         await findChat(page, new RegExp(`^${violeta}`)),
       );
     await until('its row, open', isOpen);
@@ -216,10 +210,7 @@ scenario(
     await page.click('button', 'Gravar áudio');
     await page.see('0:01');
     await page.click('button', 'Enviar');
-    await until('the voice message', async () => {
-      const row = await lastRow(page);
-      return row?.tick === 'Entregue';
-    });
+    await delivered(page);
     assert.deepEqual(
       account.actions.map(({ command, jid, kind }) => [command, jid, kind]),
       [
@@ -255,7 +246,7 @@ scenario(
     await account.order('older');
     await until('the connection', async () =>
       page.sees('sem conexão com o WhatsApp').then((is) => !is),
-    ).catch(() => {});
+    );
     await page.press('Escape');
     await page.click('button', violeta);
     await page.click('button', 'Conversar');

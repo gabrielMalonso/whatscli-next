@@ -26,9 +26,8 @@ const catchPlayer = (page: Page) =>
 const state = (page: Page, of: Element) =>
   page.run(
     (of) =>
-      (of as unknown as HTMLElement)
-        .closest('.sticker, .keeps')!
-        .querySelector<HTMLElement>('.speaker')!.dataset.state,
+      of.closest('.sticker, .keeps')!.querySelector<HTMLElement>('.speaker')!
+        .dataset.state,
     of,
   );
 
@@ -61,9 +60,7 @@ scenario(
     await page.hover(watch!);
     await page.drawn();
     const box = await page.run((watch) => {
-      const { left, top, width } = (
-        watch as unknown as HTMLElement
-      ).getBoundingClientRect();
+      const { left, top, width } = watch.getBoundingClientRect();
       const [x, y] = [Math.round(left), Math.round(top)];
       return { x: x + screenX, y: y + screenY, width: Math.round(width) };
     }, watch!);
@@ -188,14 +185,14 @@ scenario(
     await are('still', 'sounds');
     // Its picture stops where nobody sees it, and would come back out of time.
     await page.run((watch) => {
-      const area = (watch as unknown as HTMLElement).closest('.area')!;
+      const area = watch.closest('.area')!;
       area.scrollBy(0, -area.clientHeight);
     }, watch!);
     await are('still', 'still');
 
     await account.order('stickers sound-gone');
     await page.run((watch) => {
-      (watch as unknown as HTMLElement).scrollIntoView({ block: 'center' });
+      watch.scrollIntoView({ block: 'center' });
     }, watch!);
     // They came with their pictures, so it is still here.
     await page.clickOn(watch!);
@@ -253,11 +250,10 @@ scenario(
     // It is there with its speaker, and is heard only when somebody asks. Once listed it has its
     // own files, of which the app has the picture already.
     const listed = await until('it, listed', () =>
-      page.run(
-        () =>
-          document.querySelector(
-            '.entry:last-child:not([data-key^=whatscli-desktop]) .sticker > button:not(.just-sent)',
-          ) as unknown as Element | null,
+      page.run(() =>
+        document.querySelector(
+          '.entry:last-child:not([data-key^=whatscli-desktop]) .sticker > button:not(.just-sent)',
+        ),
       ),
     );
     assert.equal(await state(page, listed), 'still');

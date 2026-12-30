@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { history } from './support/conversation.ts';
-import type { Element, Page } from './support/page.ts';
+import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -36,10 +36,10 @@ scenario(
     await page.see(world.stopped);
 
     const wheel = async (pixels: number) => {
-      const area = await page.run(
-        () => document.querySelector('.agents .area') as unknown,
+      const area = await page.run(() =>
+        document.querySelector('.agents .area')!,
       );
-      await page.wheel(area as Element, pixels);
+      await page.wheel(area, pixels);
     };
     await wheel(2500);
     await until('the words on screen', () =>

@@ -14,8 +14,7 @@ async function hasButtons(
   await page.hover(await findChat(page, name));
   await until('the buttons beside the clock', async () =>
     page.run(
-      (row, clock) => {
-        const element = row as unknown as HTMLElement;
+      (element, clock) => {
         const mark = element.querySelector(`[aria-label="${clock}"]`);
         const buttons = [...element.querySelectorAll('.acts button')];
         if (!mark?.checkVisibility() || buttons.length !== 4) return false;

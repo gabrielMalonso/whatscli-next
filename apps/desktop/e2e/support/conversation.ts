@@ -111,7 +111,7 @@ export function position(page: Page, key?: string): Promise<Reading | null> {
 
 /** The key of the message in this row. */
 export const keyOf = (page: Page, row: Element): Promise<string> =>
-  page.run((row) => (row as HTMLElement).dataset.key!, row as unknown);
+  page.run((row) => row.dataset.key!, row);
 
 /** Where the message of this row is. */
 export const placeOf = async (page: Page, row: Element): Promise<Reading> =>
@@ -162,6 +162,13 @@ export const lastRow = (page: Page) =>
       : null;
   });
 
+/** The last message has these words, if any, and arrived. */
+export const delivered = (page: Page, words = '') =>
+  until(`${words || 'the last message'} to be delivered`, async () => {
+    const row = await lastRow(page);
+    return row?.text.includes(words) && row.tick === 'Entregue';
+  });
+
 /** Whether the last message in the document has this text and is whole on screen. */
 export async function seesLast(page: Page, text: string): Promise<void> {
   await until(`"${text}" at the end of the screen`, () =>
@@ -209,26 +216,23 @@ export async function seesMessage(page: Page, text: string): Promise<void> {
 
 /** The row of the message with this text. */
 export const messageWith = (page: Page, text: string): Promise<Element> =>
-  until(
-    `the message "${text}"`,
-    () =>
-      page.run(
-        (text) =>
-          [
-            ...document.querySelectorAll<HTMLElement>(
-              '[role=region][aria-label="Mensagens"] [data-key]',
-            ),
-          ].find((row) => row.innerText.includes(text)) ?? null,
-        text,
-      ) as unknown as Promise<Element | null>,
+  until(`the message "${text}"`, () =>
+    page.run(
+      (text) =>
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            '[role=region][aria-label="Mensagens"] [data-key]',
+          ),
+        ].find((row) => row.innerText.includes(text)) ?? null,
+      text,
+    ),
   );
 
 /** Its bubble, where a click is on nothing that acts. */
 export const wordsOf = async (page: Page, text: string): Promise<Element> =>
   page.run(
-    (row) =>
-      (row as HTMLElement).querySelector('.bubble') as unknown as Element,
-    (await messageWith(page, text)) as unknown,
+    (row) => row.querySelector('.bubble')!,
+    await messageWith(page, text),
   );
 
 /** Goes to a message of a chat by its words, through the search. */
@@ -249,11 +253,11 @@ export const newestOwn = (page: Page): Promise<Element> =>
   until('a message of the account', () =>
     page.run(
       () =>
-        ([...document.querySelectorAll('.bubble')].findLast((bubble) =>
+        [...document.querySelectorAll('.bubble')].findLast((bubble) =>
           bubble.querySelector(
             '[aria-label="Enviada"], [aria-label="Entregue"], [aria-label="Lida"]',
           ),
-        ) ?? null) as unknown as Element | null,
+        ) ?? null,
     ),
   );
 
@@ -270,10 +274,7 @@ export async function onOneLine(
   const lines = await page.run(
     (inside, words) => {
       const found: number[] = [];
-      const texts = document.createTreeWalker(
-        inside as Node,
-        NodeFilter.SHOW_TEXT,
-      );
+      const texts = document.createTreeWalker(inside, NodeFilter.SHOW_TEXT);
       while (texts.nextNode()) {
         const text = texts.currentNode as Text;
         if (!new RegExp(`^${words}$`).test(text.data)) continue;
@@ -284,7 +285,7 @@ export async function onOneLine(
       }
       return found;
     },
-    inside as unknown,
+    inside,
     words,
   );
   assert.ok(lines.length > 0, `nothing says ${words}`);

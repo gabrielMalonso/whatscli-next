@@ -18,12 +18,10 @@ async function seesPhoto(page: Page, inside: Element): Promise<void> {
   await until('the photo', () =>
     page.run(
       (inside) =>
-        [
-          ...(inside as HTMLElement).querySelectorAll<HTMLImageElement>(
-            'img[alt="Foto"]',
-          ),
-        ].some(({ naturalWidth }) => naturalWidth > 0),
-      inside as unknown,
+        [...inside.querySelectorAll<HTMLImageElement>('img[alt="Foto"]')].some(
+          ({ naturalWidth }) => naturalWidth > 0,
+        ),
+      inside,
     ),
   );
 }
@@ -182,17 +180,16 @@ scenario(
     await page.find('group', 'Mensagem de voz, ouvida');
     const labels = () =>
       page.run(
-        (long, short) =>
-          [long, short].map((button) => (button as HTMLElement).ariaLabel),
-        long as unknown,
-        short as unknown,
+        (long, short) => [long, short].map((button) => button.ariaLabel),
+        long!,
+        short!,
       );
     await page.clickOn(long!);
     const [slider] = await page.all('slider', 'Posição no áudio');
     await until('the first seconds', () =>
       page.run(
         (slider) => (slider as HTMLInputElement).valueAsNumber > 0.5,
-        slider as unknown,
+        slider,
       ),
     );
 
@@ -231,17 +228,11 @@ scenario(
     await page.find('button', 'Tocar');
     const short = (await page.all('button', 'Tocar'))[1]!;
     // The short one lasts 3 seconds: at the length of the long one it would have ended.
-    const [track] = await page.run(
-      () => [...document.querySelectorAll('.track')] as unknown as Element[],
-    );
+    const [track] = await page.run(() => [
+      ...document.querySelectorAll('.track'),
+    ]);
     await page.dragOut(track!);
-    assert.equal(
-      await page.run(
-        (button) => (button as HTMLElement).ariaLabel,
-        short as unknown,
-      ),
-      'Pausar',
-    );
+    assert.equal(await page.run((button) => button.ariaLabel, short), 'Pausar');
   },
 );
 
@@ -267,18 +258,14 @@ scenario(
     await page.clickOn(start);
     // Looked for each time: the app takes it away when the player refuses it.
     const video = () =>
-      until('the video', () =>
-        page.run(
-          () => document.querySelector('video') as unknown as Element | null,
-        ),
-      );
+      until('the video', () => page.run(() => document.querySelector('video')));
     const now = async () =>
       page.run(
         (video) => {
           const { paused, currentTime } = video as HTMLVideoElement;
           return { paused, currentTime };
         },
-        (await video()) as unknown,
+        await video(),
       );
     const paused = (wanted: boolean) =>
       until(wanted ? 'the pause' : 'it playing', async () => {
@@ -333,11 +320,7 @@ scenario(
 
 /** The message that something is in. */
 const rowOf = (page: Page, inside: Element): Promise<Element> =>
-  page.run(
-    (inside) =>
-      (inside as HTMLElement).closest('[data-key]') as unknown as Element,
-    inside as unknown,
-  );
+  page.run((inside) => inside.closest('[data-key]')!, inside);
 
 scenario(
   'a video that does not say its size takes that of its file, whole, and what is read below stays',
@@ -355,26 +338,21 @@ scenario(
         '[role=region][aria-label="Mensagens"]',
       )!;
       area.scrollTop +=
-        (row as HTMLElement).getBoundingClientRect().top -
-        area.getBoundingClientRect().top +
-        40;
-    }, row as unknown);
+        row.getBoundingClientRect().top - area.getBoundingClientRect().top + 40;
+    }, row);
     await page.drawn();
-    const below = await page.run(
-      (row) => (row as HTMLElement).nextElementSibling as unknown as Element,
-      row as unknown,
-    );
+    const below = await page.run((row) => row.nextElementSibling!, row);
     const place = await placeOf(page, below);
     const shape = () =>
       page.run((row) => {
-        const box = (row as HTMLElement).querySelector('.video')!;
+        const box = row.querySelector('.video')!;
         const video = box.querySelector('video');
         return {
           box: box.clientWidth / box.clientHeight,
           file: video?.videoWidth ? video.videoWidth / video.videoHeight : null,
           fit: video && getComputedStyle(video).objectFit,
         };
-      }, row as unknown);
+      }, row);
     assert.equal(Math.round((await shape()).box * 100), 100);
     await page.clickOn(start);
     const shown = await until('its size', async () => {
@@ -420,9 +398,8 @@ scenario(
     await page.click('button', 'Tentar de novo', row);
     await until('it playing', () =>
       page.run(
-        (row) =>
-          ((row as HTMLElement).querySelector('video')?.currentTime ?? 0) > 0.1,
-        row as unknown,
+        (row) => (row.querySelector('video')?.currentTime ?? 0) > 0.1,
+        row,
       ),
     );
 

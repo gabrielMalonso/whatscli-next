@@ -54,11 +54,7 @@ scenario(
     await shows(page, 'Quem leva a corda?');
 
     // With the mouse on it, it stays and goes on.
-    await page.hover(
-      await page.run(
-        () => document.querySelector('.peeked') as unknown as never,
-      ),
-    );
+    await page.hover(await page.run(() => document.querySelector('.peeked')!));
     await first.receive('Clube', 'Eu levo');
     await shows(page, 'Eu levo');
     for (const account of world.accounts) {
@@ -69,7 +65,7 @@ scenario(
         assert.equal(asked.has(command), false, command);
     }
     const fresh = await page.run(
-      (row) => (row as unknown as HTMLElement).classList.contains('fresh'),
+      (row) => row.classList.contains('fresh'),
       await findChat(page, club),
     );
     assert.equal(fresh, true);

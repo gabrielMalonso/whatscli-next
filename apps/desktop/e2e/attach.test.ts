@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import {
   draft,
-  lastRow,
+  delivered,
   openChat,
   position,
   scrollUp,
@@ -63,10 +63,7 @@ scenario(
     await page.type('ilha');
     assert.equal(await typed(), 'A ilha');
     await page.press('Enter');
-    await until('the document to be delivered', async () => {
-      const row = await lastRow(page);
-      return row?.text.includes('mapa') && row.tick === 'Entregue';
-    });
+    await delivered(page, 'mapa');
     assert.equal(await draft(page), '');
     const [photo, paper, ...more] = sent();
     assert.deepEqual(more, []);
@@ -174,9 +171,7 @@ scenario(
     await page.press('Enter');
     await page.press('Enter');
     await until('both to leave', () => account.actions.length === 2);
-    await until('the audio to be delivered', async () => {
-      return (await lastRow(page))?.tick === 'Entregue';
-    });
+    await delivered(page);
     assert.deepEqual(
       account.actions
         .map(({ command, text, caption, quote }) => [

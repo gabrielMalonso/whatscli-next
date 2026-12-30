@@ -16,7 +16,6 @@ import {
   staysAt,
   wordsOf,
 } from './support/conversation.ts';
-import type { Element } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -103,10 +102,7 @@ scenario(
       }),
     );
     const bubble = await page.run(
-      (key) =>
-        document.querySelector(
-          `[data-key="${key}"] .bubble`,
-        ) as unknown as Element,
+      (key) => document.querySelector(`[data-key="${key}"] .bubble`)!,
       key,
     );
     await page.rightClick(bubble);
@@ -141,10 +137,7 @@ scenario(
     await seesLast(page, 'achei');
 
     // The same with the keyboard, which then is with the text box.
-    await page.run(
-      (quote) => (quote as HTMLElement).focus(),
-      (await quote()) as unknown,
-    );
+    await page.run((quote) => quote.focus(), await quote());
     await page.press('Enter');
     await arrives();
     await page.type('oi');
@@ -232,10 +225,7 @@ scenario(
     await seesLast(page, 'Veja https://');
     const address = 'https://exemplo.invalid/a_b?c=1&d=$(x)';
     const link = await page.find('link', address);
-    assert.equal(
-      await page.run((link) => (link as HTMLElement).title, link as unknown),
-      address,
-    );
+    assert.equal(await page.run((link) => link.title, link), address);
     assert.equal((await page.all('link', /ftp/)).length, 0);
     assert.deepEqual(world.opened, []);
     await page.clickOn(link);
@@ -254,10 +244,7 @@ scenario(
       ['fulano@example.com', 'mailto:fulano@example.com'],
     ] as const) {
       const bare = await page.find('link', shown);
-      assert.equal(
-        await page.run((link) => (link as HTMLElement).title, bare as unknown),
-        opens,
-      );
+      assert.equal(await page.run((link) => link.title, bare), opens);
       await page.clickOn(bare);
       await until(opens, () => world.opened.at(-1) === opens);
     }
@@ -269,20 +256,17 @@ scenario(
     await openChat(page, showcase);
     const row = await goTo(page, showcase, 'caminho_com');
     const preview = await page.find('link', /^Feira de balões inventada/, row);
-    const drawn = await page.run(
-      (card) => (card as HTMLElement).innerText,
-      preview as unknown,
-    );
+    const drawn = await page.run((card) => card.innerText, preview);
     assert.match(drawn, /exemplo\.invalid\s*$/);
     // A long one is not cut: its end says whose site it is.
     const hidden = await page.run((card) => {
-      const site = (card as HTMLElement).querySelector('.size')!;
+      const site = card.querySelector('.size')!;
       const { textContent } = site;
       site.textContent = `${'banco.example.'.repeat(17)}outro.example`;
       const hidden = site.scrollHeight - site.clientHeight;
       site.textContent = textContent;
       return hidden;
-    }, preview as unknown);
+    }, preview);
     assert.equal(hidden, 0);
     await goTo(page, showcase, 'Resposta ao convite');
     const map = await page.find('link', /^Praça dos Balões/);
