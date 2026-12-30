@@ -9,10 +9,12 @@ const limits = { '.js': 730_000, '.css': 155_000 };
  * The letters load before anything is drawn, and the emoji just after. See `src/fonts/README.md`.
  */
 const kinds = { ...limits, '.woff2': 45_000, '.ttf': 15_250_000 };
-/** What counts apart, because most openings of the app never load it. Vite adds a hash of eight. */
+/** What counts apart, because the app starts without it. Vite adds a hash of eight. */
 const apart = {
   // The content policy lets the page fetch no `.wasm`, so it is text. Only to record with it on.
   'noise filter': { name: /^assets[\\/]denoise-[\w-]{8}\.js$/, limit: 280_000 },
+  // What opens over the app: photos, videos and files. It comes just after the first chat.
+  viewer: { name: /^assets[\\/]Viewer-[\w-]{8}\.js$/, limit: 16_000 },
   // Names and words, from the first time that the person looks for an emoji.
   emoji: { name: /^assets[\\/]emoji-[\w-]{8}\.js$/, limit: 105_000 },
 };

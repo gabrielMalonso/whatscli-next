@@ -124,7 +124,7 @@ export function Arriving({
 }: {
   arrived: number;
   message: Message;
-  onCancel: () => void;
+  onCancel: (event: MouseEvent<HTMLElement>) => void;
 }) {
   const { connected } = useScene();
   // Said by the sender, so it can be wrong.

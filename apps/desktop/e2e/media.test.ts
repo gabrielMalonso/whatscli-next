@@ -134,6 +134,14 @@ scenario(
     await page.press('Control', '0');
     assert.deepEqual((await still()).box, fits);
 
+    // The same with the buttons, which say how large it is.
+    const bar = await page.find('group', 'Zoom');
+    await page.click('button', 'Aumentar', bar);
+    assert.ok((await still()).box.width > fits.width * 1.2);
+    await page.click('button', '125%', bar);
+    assert.deepEqual((await still()).box, fits);
+    await page.find('button', '100%', bar);
+
     await page.clickAt(x, y, 2);
     assert.ok((await still()).box.width > fits.width * 2);
     // From under the bar, as far as it goes.
@@ -163,6 +171,49 @@ scenario(
 
     await page.press('Escape');
     assert.deepEqual((await still()).box, fits);
+    await page.press('Escape');
+    await page.gone('dialog', 'Foto');
+  },
+);
+
+scenario(
+  'a photo sent as a document opens with the others, and what is around it goes while the mouse rests',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1200, 900);
+    const row = await goTo(page, chat, 'O farol de chocolate');
+    await page.click('button', /^Abrir Planta do farol\.jpg/, row);
+    const viewer = await page.find('dialog', 'Foto');
+    await page.see('Planta do farol.jpg', viewer);
+    await seesPhoto(page, viewer);
+    // It is the newest one.
+    const others = await page.find('group', 'Fotos e vídeos', viewer);
+    const current = () =>
+      page.run(
+        (others) =>
+          [...others.children]
+            .reverse()
+            .findIndex((one) => one.getAttribute('aria-current') === 'true'),
+        others,
+      );
+    assert.equal(await current(), 0);
+    // Before it there is a video, from which the arrows go on.
+    await page.press('ArrowLeft');
+    await page.find('dialog', 'Vídeo');
+    assert.equal(await current(), 1);
+    await page.click('button', /^Foto, /, others);
+    await page.find('dialog', 'Foto');
+    await page.see('Uma foto com', viewer);
+    await seesPhoto(page, viewer);
+
+    const isSeen = () =>
+      page.run(
+        () => getComputedStyle(document.querySelector('.viewer .bar')!).opacity,
+      );
+    await page.point({ x: 600, y: 300 });
+    await until('it to go', async () => (await isSeen()) === '0');
+    await page.point({ x: 610, y: 300 });
+    await until('it to come back', async () => (await isSeen()) === '1');
     await page.press('Escape');
     await page.gone('dialog', 'Foto');
   },

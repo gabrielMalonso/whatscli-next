@@ -27,7 +27,7 @@ const underButtons = (page: Page, zoom = 1): Promise<string[]> =>
     return (
       [
         ...document.querySelectorAll<HTMLElement>(
-          'button, input, textarea, h1, h2, p, .toast, time, img, [role=option], .viewer .file, dialog:modal:not(.viewer), .details',
+          'button, input, textarea, h1, h2, p, .toast, time, img, [role=option], .viewer .naming, dialog:modal:not(.viewer), .details',
         ),
       ]
         .filter((element) =>
@@ -82,8 +82,8 @@ const inStrip = {
   chat: '.conversation > header :is(.avatar, .who, .find .icon)',
   back: '.back .icon',
   panel: '.panel > header :is(h2, .icon)',
-  photo: '.viewer > header :is(.from, .icon)',
-  file: '.viewer > header :is(.file, .icon)',
+  photo: '.viewer > header :is(.naming, .icon)',
+  file: '.viewer > header :is(.naming, .icon)',
 };
 type InStrip = keyof typeof inStrip;
 

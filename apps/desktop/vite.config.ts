@@ -19,7 +19,7 @@ export default defineConfig({
     target: 'safari16',
     // The first where a color can come from a `light-dark()`: that of macOS 15, which tauri.conf.json
     // asks for. For one without `light-dark()` it would be rewritten so that a part of the page can
-    // no longer have a theme of its own, as an open photo does.
+    // no longer have a theme of its own, as a sample in the settings does.
     cssTarget: 'safari18',
     // Nothing is loaded from a data: address, which the content policy refuses.
     assetsInlineLimit: 0,
