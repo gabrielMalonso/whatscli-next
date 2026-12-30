@@ -1,7 +1,7 @@
 import { proto } from 'baileys';
 import type { WAMessage } from 'baileys';
 import type { FavoriteSticker } from './app-state.js';
-import { filesOf } from './favorite-file.js';
+import { favoriteName, filesOf } from './favorite-file.js';
 import { takenFrom } from './forward.js';
 import type { FileContent } from './send-media.js';
 import { declaredHash } from './media-facts.js';
@@ -205,12 +205,16 @@ export function recentStickers(
   let truncated = false;
   for (const row of rows) {
     const found = stickerIn(store, row);
-    if (!found || items.has(found.sha256)) continue;
+    if (!found) continue;
+    // A favorite can have another name than the hash of its file, and is told by it everywhere.
+    const sha256 = favoriteName(store, found.sha256) ?? found.sha256;
+    if (items.has(sha256)) continue;
     truncated = items.size === limit;
     if (truncated) break;
-    const { sha256, message } = found;
-    const media = mediaContent(message);
-    const file = kept.get(sha256);
+    const media = mediaContent(found.message);
+    const file = filesOf(store, sha256)
+      .map((one) => kept.get(one))
+      .find(Boolean);
     items.set(sha256, {
       sha256,
       animated: 'isAnimated' in media && media.isAnimated === true,

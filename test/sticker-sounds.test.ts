@@ -778,6 +778,59 @@ test('a sticker with a sound is added to the favorites as WhatsApp writes it, an
   );
 });
 
+test('a favorite added again by a message keeps what only its record says of the sound', async (t) => {
+  const server = collection();
+  const audio = {
+    ...soundOf(song, 'audio-song', 5),
+    waveform: Buffer.from([1, 2]),
+  };
+  await server.add(favorite(still(), 'still', { audio }));
+  const mine = { ...soundOf(song, 'audio-new'), mimetype: null };
+  const other = opus('other');
+  const runtime = running(t, {
+    server,
+    files: {
+      ...{ still: still(), 'audio-song': song, 'audio-new': song },
+      'audio-other': other,
+    },
+    messages: [
+      stickerMessage('other', still(), 1, {
+        audioMessage: soundOf(other, 'audio-other'),
+      }),
+      stickerMessage('mine', still(), 2, { audioMessage: mine }),
+    ],
+  });
+  await runtime.until(({ items }) => Boolean(items?.[0]?.sound));
+  const change = async (key: string, value: boolean, what: object) => {
+    await runtime.execute({
+      ...{ command: 'favorite-sticker', key, value },
+      ...what,
+    } as Parameters<typeof runtime.execute>[0]);
+    return runtime.patches.at(-1)!.syncAction.stickerAction!.audio!;
+  };
+  const hash = { sticker: hashOf(still()) };
+  const message = (id: string) => ({ jid, target: { id, fromMe: true } });
+  for (const what of [hash, message('mine')]) {
+    const [key] = Object.keys(what);
+    await change(`out ${key}`, false, what);
+    assert.partialDeepStrictEqual(await change(`in ${key}`, true, what), {
+      directPath: '/audio-new',
+      seconds: 5,
+      waveform: Buffer.from([1, 2]),
+      mimetype: audio.mimetype,
+    });
+    const { items } = await runtime.until(
+      ({ items, coming }) => items?.length === 1 && !coming,
+    );
+    assert.partialDeepStrictEqual(items![0]!.sound, { seconds: 5 });
+  }
+  // Another sound takes nothing from it.
+  const another = await change('other', true, message('other'));
+  assert.equal(another.directPath, '/audio-other');
+  assert.equal(another.seconds || null, null);
+  assert.equal(another.waveform?.length || null, null);
+});
+
 test('a favorite whose sound nobody told of yet does not lose it when it is taken out and added again', async (t) => {
   const server = collection();
   await server.add(favorite(still(), 'still'));
