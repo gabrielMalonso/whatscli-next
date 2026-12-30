@@ -283,7 +283,7 @@ scenario(
     await page.press('Enter');
     await until('the send', () => account.actions.length === 1);
     await world.pressClose();
-    await page.see('Feche de novo para sair assim mesmo.');
+    await page.see('Ação a caminho. Feche de novo');
     await clear('the notice of closing');
     answer();
 

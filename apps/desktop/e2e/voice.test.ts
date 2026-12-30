@@ -128,7 +128,7 @@ scenario(
 
     // The first request to close is held, so it is not lost unseen.
     await world.pressClose();
-    await page.see('Há um áudio que não foi enviado.');
+    await page.see('Áudio por enviar. Feche de novo');
 
     await page.click('button', 'Enviar');
     await delivered(page);
@@ -293,7 +293,7 @@ scenario(
     await openChat(page, 'Clube do Balão');
     await findChat(page, /^Capitão Cenoura.*Não enviada:.*Áudio/);
     await world.pressClose();
-    await page.see('Há um áudio que não foi enviado.');
+    await page.see('Áudio por enviar. Feche de novo');
     await openChat(page, 'Capitão Cenoura');
     await account.order('normal');
     await page.click('button', 'Tentar de novo');

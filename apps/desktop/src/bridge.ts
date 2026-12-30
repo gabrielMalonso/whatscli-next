@@ -531,8 +531,9 @@ export const tellChanged = (account: string): void =>
 /** Starts with every account's state. Rejects with why there are no accounts. */
 export function subscribe(
   onEvent: (event: BridgeEvent) => void,
-  /** The window was asked to close while an action is on its way, and stayed open. */
-  onClosing: () => void,
+  /** The app was asked to end, and stays until it is asked again. `loses`: something on its way
+   * would be lost. */
+  onClosing: (loses: boolean) => void,
   /** The notification of a chat was clicked. */
   onOpen: (account: string, jid: string) => void,
   /** An account is no longer in the app. */
@@ -540,12 +541,12 @@ export function subscribe(
 ): Promise<void> {
   const channel = new Channel<
     | BridgeEvent
-    | { type: 'closing' }
+    | { type: 'closing'; loses: boolean }
     | { type: 'open'; account: string; jid: string }
     | { type: 'removed'; account: string }
   >();
   channel.onmessage = (event) => {
-    if (event.type === 'closing') return onClosing();
+    if (event.type === 'closing') return onClosing(event.loses);
     if (event.type === 'open') return onOpen(event.account, event.jid);
     if (event.type === 'removed') return onRemoved(event.account);
     onEvent(event);

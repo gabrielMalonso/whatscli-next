@@ -128,7 +128,17 @@ A text can be written and sent without a connection, and leaves by itself when i
 
 The comparison with WhatsApp Web comes from reading its public code on 2026-12-30: it keeps what was not accepted, and hands it over again, in order and without a limit, when the connection comes back. It was not observed live. It differs in two things: WhatsApp Web hands over again also what may have arrived, with the same ID, which the runtime never does; and it keeps the messages when the page is closed, but shows them as failed.
 
-**Closing the app while sending.** The first request to close is held, with a notice; the second closes. The runtime finishes a request it received also without the app, and the message is in the history the next time. If the request never reached it, nothing was sent and the text is lost. The app never sends anything when it opens. On macOS, Cmd+Q ends an app without asking its window: it is not held, and only gets two seconds for the request to reach the runtime.
+**Closing the app while sending.** The first request to close is held, with a notice; the second closes. The runtime finishes a request it received also without the app, and the message is in the history the next time. If the request never reached it, nothing was sent and the text is lost. The app never sends anything when it opens. On macOS the red button and Cmd+W only hide the app, and [Cmd+Q ends it](#ending-the-app-on-macos).
+
+### Ending the app on macOS
+
+Cmd+Q ends the app only when it is pressed twice in a row, as in Chrome (owner request, 2026-12-30; the owner has not reviewed this text yet). The rule is in `src-tauri/src/closing.rs`, and the words in `src/closing.ts`. On Linux nothing changes: the window closes, and is held only when something would be lost.
+
+- **The first Cmd+Q** says "Aperte ⌘Q de novo para sair" for 2 seconds, where the [toasts](toasts.md) are, and the second one in that time ends the app. After that it begins again. Holding the key is one press.
+- **When something would be lost**, a second Cmd+Q within 10 seconds ends the app. The notice is always one line, also over the narrowest list (owner, 2026-12-30): "Áudio por enviar. ⌘Q de novo", or "Ação a caminho. ⌘Q de novo". For a text that waits it says only the first words, as the owner chose. On Linux it says "Feche de novo". If nothing would be lost any more, as when the text left meanwhile, the 2 seconds count again.
+- **"Quit" in the menu** is meant, so it ends the app at once, unless something would be lost. Cmd+Q with a menu open counts as that click.
+- **A hidden or minimized window** comes back with the notice.
+- **"Quit" of the Dock, the end of the session and the shutdown of the Mac** are never held. The app then only gets two seconds for a request to reach the runtime, and a text that waits is lost. The app could tell them apart only inside the answer that also lets a Mac shut down, and a mistake there would keep it on.
 
 ### A sound when it is sent
 

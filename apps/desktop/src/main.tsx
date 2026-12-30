@@ -37,6 +37,8 @@ import { sentStickers, stickerFiles } from './stickers/files.ts';
 import { Shippings } from './sending/shipping.ts';
 import { followKeyboard } from './keyboard.ts';
 import { inOrder } from './receiving.ts';
+import { againMs, whyOpen } from './closing.ts';
+import { mac } from './conversation/typing.ts';
 import { pictures } from './list/Avatar.tsx';
 import { beTitleBar } from './titlebar.ts';
 import { Toasts, longMs } from './toasts/toasts.ts';
@@ -126,15 +128,16 @@ const markings = new Markings(
 );
 const forwardings = new Forwardings(act, call, doings, holdClosing('forward'));
 const mutes = new Mutes(setMuted);
-/** The window stayed open because something is on its way. */
-const sayWaiting = (): void => {
-  const text =
-    recordings.holds() || shippings.holds()
-      ? 'Há um áudio que não foi enviado. Feche de novo para sair sem ele.'
-      : writings.waits()
-        ? 'Há uma mensagem que ainda não foi enviada. Feche de novo para sair sem ela.'
-        : 'Ainda há uma ação a caminho. Feche de novo para sair assim mesmo.';
-  toasts.say({ account: null, kind: 'warning', text }, longMs);
+/** The app was asked to end, and stayed open. */
+const sayOpen = (loses: boolean): void => {
+  const text = whyOpen({
+    mac,
+    loses,
+    audio: recordings.holds() || shippings.holds(),
+    text: writings.waits(),
+  });
+  const passes = loses ? longMs : againMs;
+  toasts.say({ account: null, kind: 'warning', text }, passes);
 };
 const order = new Order(accounts, arrangeAccounts, toasts);
 /** Puts in use what the person chose in the settings. */
@@ -177,7 +180,7 @@ subscribe(
       glances,
     ],
   }),
-  sayWaiting,
+  sayOpen,
   choices.open,
   (account) => {
     accounts.remove(account);

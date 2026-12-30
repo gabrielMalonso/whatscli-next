@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod accounts;
+mod closing;
 #[cfg(target_os = "macos")]
 mod full_screen;
 mod look;
@@ -13,7 +14,7 @@ mod spelling;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -35,8 +36,6 @@ use whatscli_bridge::{News, NewsSink};
 const LAST_ACTIONS: Duration = Duration::from_secs(2);
 /// How long that end may take to remove the copies of documents that the system's viewer left.
 const LAST_COPIES: Duration = Duration::from_secs(1);
-/// How long a second request to close counts as the answer to the notice.
-const WARNED: Duration = Duration::from_secs(10);
 
 /// What the interface hears. `accounts` comes first, with all of them.
 #[derive(Clone, Serialize)]
@@ -50,9 +49,11 @@ enum Message {
         /// The chats that the owner snoozed here.
         snoozed: Vec<Snooze>,
     },
-    /// The window was asked to close while an action is on its way.
+    /// The app was asked to end, and stays until it is asked again.
     Closing {
         r#type: &'static str,
+        /// Whether something on its way would be lost.
+        loses: bool,
     },
     /// The notification of a chat was clicked.
     #[cfg(target_os = "macos")]
@@ -81,8 +82,7 @@ struct Shell {
     waiting: AtomicBool,
     /// Some of it would also be lost with its account. A text would not: it goes back to its box.
     busy: AtomicBool,
-    /// When the person heard that closing now means not seeing how an action ends.
-    warned: Mutex<Option<Instant>>,
+    warned: closing::Warned,
     /// A chat whose notification was clicked before there was a page to open it.
     #[cfg(target_os = "macos")]
     clicked: Mutex<Option<Message>>,
@@ -467,9 +467,8 @@ fn set_open_chat(shell: State<'_, Shell>, open: Option<(String, String)>) {
     }
 }
 
-/// Brings the window forward, also from the Dock, and asks the page to open the chat.
 #[cfg(target_os = "macos")]
-fn open_clicked(app: &AppHandle, account: &str, jid: &str) {
+fn show(app: &AppHandle) {
     // The red button hides the whole app, and then its window cannot take the focus.
     let _ = app.show();
     if let Some(window) = app.get_webview_window("main") {
@@ -477,6 +476,12 @@ fn open_clicked(app: &AppHandle, account: &str, jid: &str) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+}
+
+/// Brings the window forward, also from the Dock, and asks the page to open the chat.
+#[cfg(target_os = "macos")]
+fn open_clicked(app: &AppHandle, account: &str, jid: &str) {
+    show(app);
     let Some(shell) = app.try_state::<Shell>() else {
         return;
     };
@@ -607,7 +612,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         listener,
         waiting: AtomicBool::new(false),
         busy: AtomicBool::new(false),
-        warned: Mutex::default(),
+        warned: closing::Warned::default(),
         #[cfg(target_os = "macos")]
         clicked: Mutex::default(),
         #[cfg(target_os = "macos")]
@@ -675,26 +680,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     spelling::turn_on(&window);
     #[cfg(target_os = "macos")]
     badge.apply(app.handle());
+    #[cfg(target_os = "macos")]
+    closing::quit::ask_first(app.handle())?;
     Ok(())
-}
-
-/// Holds the first request to close while an action is on its way, so its end is seen. The
-/// runtime finishes what it was asked to do also without the app.
-fn may_close(shell: &Shell) -> bool {
-    let acting =
-        shell.waiting.load(Ordering::Relaxed) || shell.bridge.as_ref().is_ok_and(Bridge::is_acting);
-    let mut warned = shell.warned.lock().unwrap_or_else(PoisonError::into_inner);
-    if !acting || warned.is_some_and(|at| at.elapsed() < WARNED) {
-        return true;
-    }
-    *warned = Some(Instant::now());
-    let listener = shell.listener.lock();
-    // Without a page to say it, closing must still work.
-    listener.as_ref().is_none_or(|channel| {
-        channel
-            .send(Message::Closing { r#type: "closing" })
-            .is_err()
-    })
 }
 
 fn main() {
@@ -742,7 +730,7 @@ fn main() {
             }
             if let WindowEvent::CloseRequested { api, .. } = event
                 && let Some(shell) = window.try_state::<Shell>()
-                && !may_close(&shell)
+                && !closing::may_end(&shell, closing::Asked::Click)
             {
                 api.prevent_close();
             }
