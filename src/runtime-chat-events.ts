@@ -14,6 +14,7 @@ import type { MediaService } from './media-service.js';
 import { isStickerAnswer } from './sticker-links.js';
 import { ownJids } from './own-jids.js';
 import { ownRead } from './own-read.js';
+import { withoutStatuses } from './status-posts.js';
 import type { PendingChatState, Store } from './store.js';
 
 type Source = {
@@ -124,7 +125,12 @@ export function recordChatEvents(
     delete metadata.archived;
     store.observeChat(metadata, 'buffered');
   };
-  current.ev.emit = (event, value) => {
+  // The SDK already answered WhatsApp, or does it whatever happens here.
+  const statusPosts = (keys: WAMessageKey[]): void =>
+    persistAll(() => keys.forEach((key) => store.observeMessageKey(key)));
+  current.ev.emit = (event, announced) => {
+    const value = withoutStatuses(event, announced, statusPosts);
+    if (value === undefined) return true;
     if (event === 'messages.update')
       return emit(
         'messages.update',
