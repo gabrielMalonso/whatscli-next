@@ -524,7 +524,8 @@ export function App({
   const [alone, setAlone] = useState(false);
   /** The page of the agents, or a chat that was opened from it. */
   const amongAgents = choice.agents !== null;
-  const covered = settings || choice.agents === 'page';
+  const agentsPage = choice.agents === 'page' && !settings;
+  const covered = settings || agentsPage;
   const { place, onSettings, onClose, onKey, onAgents, onAgentsClose } =
     useOver(choices, covered);
   useEffect(() => {
@@ -626,13 +627,22 @@ export function App({
   const showsChats =
     all ||
     (isOn(current) && (current.status === 'connected' || !!model.opened));
+  const nowPlaying = (
+    <NowPlaying
+      partOf={playingIn}
+      here={several ? null : current.account}
+      at="page"
+      onGo={(account, { jid, id }) => choices.openAt(account, jid, id!)}
+    />
+  );
   return (
     <div
       className={[
         'layout',
         tabbed && 'tabbed',
         alone && 'reading',
-        settings ? 'in-settings' : (alone || covered) && 'alone',
+        (alone || agentsPage) && 'alone',
+        agentsPage && 'under-page',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -732,7 +742,7 @@ export function App({
           </>
         )}
       </div>
-      {choice.agents === 'page' && !settings && (
+      {agentsPage && (
         <AgentsPage
           agents={agents}
           parts={views.map((account) => ({
@@ -752,16 +762,10 @@ export function App({
           section={choice.section}
           onAdd={onAdd}
           onClose={onClose}
+          playing={nowPlaying}
         />
       )}
-      {(covered || !showsChats) && (
-        <NowPlaying
-          partOf={playingIn}
-          here={several ? null : current.account}
-          at="page"
-          onGo={(account, { jid, id }) => choices.openAt(account, jid, id!)}
-        />
-      )}
+      {!settings && (agentsPage || !showsChats) && nowPlaying}
       <Toaster toasts={toasts} parts={parts} />
     </div>
   );

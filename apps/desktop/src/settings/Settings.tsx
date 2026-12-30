@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -15,6 +14,7 @@ import type { Lists } from '../list/lists.ts';
 import type { Way } from '../list/way.ts';
 import { leave } from '../motion.ts';
 import type { Mutes } from '../muting/mutes.ts';
+import { isBar } from '../titlebar.ts';
 import { usePreferences } from './context.ts';
 import type { Use } from './controls.tsx';
 import { Accounts } from '../managing/Accounts.tsx';
@@ -49,16 +49,16 @@ const sections: readonly {
   { name: 'Atalhos', icon: 'keys', Content: Shortcuts },
 ];
 
-/**
- * In the place of the list and the conversation, which wait behind it as they were. It is an open
- * `dialog`, without being modal, so that their keys stand down as with any other.
- */
+/** A window over the list and the conversation, which wait behind it as they were. */
 export function Settings({
   section: start,
+  playing,
   ...props
 }: Props & {
   /** The section to start at, when something needs an answer from it. */
   section: string | null;
+  /** The audio that plays on, at the foot: nothing behind the window can be reached. */
+  playing: ReactNode;
 }) {
   const { onClose } = props;
   const { preferences, values } = usePreferences();
@@ -80,100 +80,107 @@ export function Settings({
   const chosen = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    chosen.current!.focus();
     const element = dialog.current!;
+    element.showModal();
+    chosen.current!.focus();
     return () => leave(element, element.className, () => true);
   }, []);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      // A question over them takes it.
-      if (document.querySelector('dialog:modal')) return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
   const { name, Content } = section;
   return (
     <dialog
       ref={dialog}
-      open
-      className={reading ? 'settings reading' : 'settings'}
+      className="large"
       aria-label="Configurações"
+      // Esc. The window goes when React takes it away.
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        onClose();
+      }}
+      // Around it, where only what is behind the window is.
+      onMouseDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (isBar(event.nativeEvent)) return;
+        event.preventDefault();
+        // What is being written is kept as the person leaves it.
+        (document.activeElement as HTMLElement | null)?.blur();
+        onClose();
+      }}
     >
-      <div className="sections">
-        <header>
-          <button
-            type="button"
-            className="only-icon"
-            aria-label="Voltar às conversas"
-            onClick={onClose}
-          >
-            <Icon name="back" />
-          </button>
-          <h1>Configurações</h1>
-        </header>
-        <nav aria-label="Seções">
-          {sections.map((one) => (
+      <div className={reading ? 'settings reading' : 'settings'}>
+        <div className="sections">
+          <header>
+            <h1>Configurações</h1>
+          </header>
+          <nav aria-label="Seções">
+            {sections.map((one) => (
+              <button
+                key={one.name}
+                ref={one === section ? chosen : undefined}
+                type="button"
+                aria-current={one === section}
+                onClick={() => {
+                  flushSync(() => {
+                    if (one !== section)
+                      setWay(
+                        sections.indexOf(one) > sections.indexOf(section)
+                          ? 'down'
+                          : 'up',
+                      );
+                    setSection(one);
+                    setReading(true);
+                    setAsked(false);
+                  });
+                  body.current!.scrollTop = 0;
+                  body.current!.focus({ preventScroll: true });
+                }}
+              >
+                <Icon name={one.icon} />
+                {one.name}
+              </button>
+            ))}
+          </nav>
+        </div>
+        <section className="options" data-way={way} aria-label={name}>
+          <header>
             <button
-              key={one.name}
-              ref={one === section ? chosen : undefined}
               type="button"
-              aria-current={one === section}
+              className="to-sections only-icon"
+              aria-label="Voltar"
               onClick={() => {
-                flushSync(() => {
-                  if (one !== section)
-                    setWay(
-                      sections.indexOf(one) > sections.indexOf(section)
-                        ? 'down'
-                        : 'up',
-                    );
-                  setSection(one);
-                  setReading(true);
-                  setAsked(false);
-                });
-                body.current!.scrollTop = 0;
-                body.current!.focus({ preventScroll: true });
+                flushSync(() => setReading(false));
+                chosen.current!.focus();
               }}
             >
-              <Icon name={one.icon} />
-              {one.name}
+              <Icon name="back" />
             </button>
-          ))}
-        </nav>
+            <h2 key={name}>{name}</h2>
+          </header>
+          {failed && (
+            <p className="problem" role="alert">
+              Não foi possível guardar.
+            </p>
+          )}
+          <div key={name} ref={body} className="body" tabIndex={-1}>
+            <Content
+              {...props}
+              asked={asked}
+              onAsked={onAsked}
+              values={values}
+              set={preferences.set}
+            />
+          </div>
+        </section>
+        {playing}
       </div>
-      <section className="options" data-way={way} aria-label={name}>
-        <header>
-          <button
-            type="button"
-            className="to-sections only-icon"
-            aria-label="Voltar"
-            onClick={() => {
-              flushSync(() => setReading(false));
-              chosen.current!.focus();
-            }}
-          >
-            <Icon name="back" />
-          </button>
-          <h2 key={name}>{name}</h2>
-        </header>
-        {failed && (
-          <p className="problem" role="alert">
-            Não foi possível guardar.
-          </p>
-        )}
-        <div key={name} ref={body} className="body" tabIndex={-1}>
-          <Content
-            {...props}
-            asked={asked}
-            onAsked={onAsked}
-            values={values}
-            set={preferences.set}
-          />
-        </div>
-      </section>
+      <button
+        type="button"
+        className="shut only-icon"
+        aria-label="Fechar"
+        onClick={onClose}
+      >
+        <Icon name="close" />
+      </button>
     </dialog>
   );
 }

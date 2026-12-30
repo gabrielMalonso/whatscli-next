@@ -125,7 +125,7 @@
   --knob: #ffffff;
   --knob-shadow: 0 0 0 1px rgb(0 0 0 / 16%), 0 1px 3px rgb(0 0 0 / 45%);
   /* The day in the settings, where the hours of silence are. A white one would not be seen. */
-  --band: light-dark(var(--incoming), var(--surface));
+  --band: light-dark(var(--incoming), var(--background));
   --hover: light-dark(rgb(24 24 27 / 5%), rgb(255 255 255 / 6%));
   /* A row of a list under the mouse, and the open one; what is being answered, in the text box.
      They hide what is below them. */
@@ -330,8 +330,9 @@
   --list-width: clamp(368px, calc(36vw + 48px), 492px);
   --reading-width: 560px;
   --welcome-width: 320px;
-  /* The settings: their sections, and what is in one. */
-  --sections-width: 280px;
+  /* The settings: the window, their sections, and what is in one. */
+  --large-width: 868px;
+  --sections-width: 212px;
   --page-width: 604px;
   --panel-width: 360px;
   --conversation-width: 880px;
@@ -470,7 +471,7 @@
   --far-row: 6px;
   --far-chat: 10px;
   --far-side: 14px;
-  --far-page: 12px;
+  --grow-large: 0.98;
   --far-answer: 14px;
   --far-away: 26px;
 
@@ -652,7 +653,7 @@
   --far-row: 3px;
   --far-chat: 5px;
   --far-side: 7px;
-  --far-page: 6px;
+  --grow-large: 0.99;
   --far-answer: 7px;
   --far-away: 13px;
 }
@@ -699,7 +700,7 @@
   --far-row: 9px;
   --far-chat: 15px;
   --far-side: 21px;
-  --far-page: 18px;
+  --grow-large: 0.96;
   --far-answer: 21px;
   --far-away: 39px;
   --ease: var(--ease-pop);
@@ -741,6 +742,7 @@
     --time-toast: 80ms;
     --time-toast-back: 80ms;
     --grow-message: 1;
+    --grow-large: 1;
     --pop: 1;
     --passing: 0s;
   }

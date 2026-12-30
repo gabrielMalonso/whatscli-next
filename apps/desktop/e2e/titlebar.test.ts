@@ -82,7 +82,6 @@ const inStrip = {
   chat: '.conversation > header :is(.avatar, .who, .find .icon)',
   back: '.back .icon',
   panel: '.panel > header :is(h2, .icon)',
-  settings: '.settings header :is(h1, h2, .icon)',
   photo: '.viewer > header :is(.from, .icon)',
   file: '.viewer > header :is(.file, .icon)',
 };
@@ -124,7 +123,7 @@ const apart = (page: Page, strip: number): Promise<string[]> =>
       // The page has a part of a px less than the window with some zooms.
       if (Math.abs(value - wanted) > 1) found.push(`${what}: ${value}`);
     };
-    for (const name of ['.reading-pane', '.panel', '.options', '.details']) {
+    for (const name of ['.reading-pane', '.panel', '.details']) {
       const pane = document.querySelector(name);
       if (!pane?.checkVisibility({ visibilityProperty: true })) continue;
       const { top, right, bottom } = pane.getBoundingClientRect();
@@ -151,19 +150,14 @@ const apart = (page: Page, strip: number): Promise<string[]> =>
         document.querySelector('.layout')!,
         '::before',
       );
-      const beside = [
-        ...document.querySelectorAll('.reading-pane, .options, .details'),
-      ]
+      const beside = [...document.querySelectorAll('.reading-pane, .details')]
         .filter((one) => one.checkVisibility({ visibilityProperty: true }))
         .at(-1)
         ?.getBoundingClientRect();
       // With the list in all of the window there is none.
       const alone =
         innerWidth <= 760 && document.querySelector('.layout:not(.reading)');
-      const from =
-        alone && !document.querySelector('.settings')
-          ? innerWidth
-          : (beside?.left ?? 0);
+      const from = alone ? innerWidth : (beside?.left ?? 0);
       off('the line, from the top', parseFloat(line.top), strip);
       off('the line, from the left', parseFloat(line.left), from);
       off('the line, from the right', parseFloat(line.right), 0);
@@ -173,10 +167,10 @@ const apart = (page: Page, strip: number): Promise<string[]> =>
         found.push(`the line is ${thick} px thick`);
     }
     // As much room on each side of the rows.
-    const row = document.querySelector('.settings nav, .list .block');
+    const row = document.querySelector('.list .block');
     if (row?.checkVisibility({ visibilityProperty: true })) {
       const { left: from, right: to } = row.getBoundingClientRect();
-      const pane = [...document.querySelectorAll('.reading-pane, .options')]
+      const pane = [...document.querySelectorAll('.reading-pane')]
         .filter((one) => one.checkVisibility({ visibilityProperty: true }))
         .at(-1);
       off('before the rows', from, 8);
@@ -254,6 +248,9 @@ scenario(
     await page.click('button', 'Configurações');
     await page.find('dialog', 'Configurações');
     await clear('the settings');
+    // The strip still takes the window there, and a press on it does not close them.
+    assert.deepEqual(await heldFast(page), []);
+    await page.find('dialog', 'Configurações');
     await page.press('Escape');
     await page.gone('dialog', 'Configurações');
 
@@ -416,7 +413,7 @@ scenario(
 );
 
 scenario(
-  'the chat goes to the edges of the window, and its head, its panel and the settings are in the strip',
+  'the chat goes to the edges of the window, and its head and its panel are in the strip',
   async (world) => {
     const page = await world.open();
     await page.resize(1280, 800);
@@ -425,10 +422,6 @@ scenario(
     await page.click('button', 'Capitão Cenoura');
     await page.find('region', 'Dados do contato');
     await check(page, 'its panel', ['list', 'panel'], ['panel']);
-    await page.click('button', 'Fechar painel');
-    await page.click('button', 'Configurações');
-    await page.find('dialog', 'Configurações');
-    await check(page, 'the settings', ['settings']);
   },
 );
 

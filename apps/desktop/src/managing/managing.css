@@ -56,20 +56,24 @@
     padding: var(--inside-row) var(--space);
     border: 0;
     border-radius: var(--radius-pane);
-    background: none;
+    background: var(--background);
     color: var(--text-soft);
     font: inherit;
   }
 
+  /* What is behind the picture, and so around the sign, which is cut out of it. */
+  > button {
+    --background: var(--surface);
+  }
+
   > button:hover {
-    background: var(--pointed);
+    --background: color-mix(in srgb, var(--text) 5%, var(--surface));
   }
 
   > button[aria-pressed='true'] {
-    background: var(--opened);
+    --background: color-mix(in srgb, var(--text) 9%, var(--surface));
+
     color: var(--text);
-    /* Around the sign too, which is cut out of the picture. */
-    --background: var(--opened);
   }
 
   .tile,

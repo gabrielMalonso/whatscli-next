@@ -1,43 +1,30 @@
 .settings {
+  /* What marks a choice, on the color of the window. */
+  --between: var(--surface);
+
   display: grid;
   grid-template-columns: var(--sections-width) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  /* What comes from the side starts a little outside. */
-  overflow: clip;
-  animation: motion-show calc(var(--time-page) * 0.4) ease-out;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
 
-  /* The two parts come from the sides they are at. */
-  > * {
-    animation:
-      motion-side var(--time-page) var(--ease),
-      motion-show var(--time-page) ease-out;
+  > .now-playing {
+    --background: var(--surface);
+
+    grid-area: 2 / 1 / auto / -1;
   }
 
-  > .sections {
-    --side: calc(-1 * var(--far-page));
+  header {
+    display: flex;
+    flex: none;
+    gap: var(--space);
+    align-items: center;
+    height: var(--bar);
+    padding: 0 var(--pane-edge);
   }
 
-  > .options {
-    --side: var(--far-page);
-  }
-
-  /* A picture of them as they close: see motion.ts. */
-  &.leaving {
-    position: fixed;
-    pointer-events: none;
-    animation: motion-gone var(--time-page-back) ease-in forwards;
-
-    > * {
-      /* Sooner than what is under them, so that two texts are not read as one. */
-      animation:
-        settings-go var(--time-page-back) var(--ease-back) forwards,
-        motion-gone calc(var(--time-page-back) * 0.6) ease-out forwards;
-    }
-
-    .body,
-    h2 {
-      animation: none;
-    }
+  .to-sections {
+    padding: var(--space);
+    border: 0;
   }
 
   .sections,
@@ -60,12 +47,11 @@
     font-size: var(--font-size-small);
   }
 
-  /* To the edges of the window, as the conversation. */
   .options {
     overflow: clip;
     border-left: var(--separator) solid var(--line);
 
-    /* Its name begins where the column below does, and all of it can still drag the window. */
+    /* Its name begins where the column below does. */
     > header,
     > .problem {
       padding: 0 max(var(--space-page), calc((100% - var(--page-width)) / 2));
@@ -85,8 +71,8 @@
 
   nav {
     flex: none;
-    max-height: calc(100% - var(--strip) - 2 * var(--space));
-    margin: var(--space) var(--between-columns) 0 var(--column-edge);
+    max-height: calc(100% - var(--bar) - var(--space));
+    margin: 0 var(--space);
   }
 
   nav button {
@@ -95,7 +81,7 @@
     align-items: center;
     width: 100%;
     min-height: var(--writing);
-    padding: 0 var(--space-large);
+    padding: 0 var(--inside-row);
     border: 0;
     border-radius: var(--radius-row);
     background: none;
@@ -105,11 +91,11 @@
   }
 
   nav button:hover {
-    background: var(--pointed);
+    background: var(--hover);
   }
 
   nav button[aria-current='true'] {
-    background: var(--opened);
+    background: var(--selected);
     color: var(--text);
   }
 
@@ -119,7 +105,7 @@
   }
 
   .body {
-    padding: calc(1.5 * var(--space-large)) var(--space-page) var(--space-page);
+    padding: var(--space) var(--space-page) var(--space-page);
   }
 
   /* It has the keyboard as it opens, and shows that by scrolling. */
@@ -205,13 +191,6 @@
   .grip:focus {
     outline: var(--ring) solid var(--focus);
     outline-offset: var(--ring);
-  }
-
-  /* A choice that is only seen: the ring around it has the color of the page inside. */
-  .colors,
-  .grounds,
-  .cards {
-    --between: var(--background);
   }
 
   .colors {
@@ -438,7 +417,7 @@
   }
 
   .either label:has(:checked) {
-    background: var(--background);
+    background: var(--surface);
     box-shadow: 0 0 0 var(--separator) var(--line);
     color: var(--text);
   }
@@ -583,9 +562,9 @@
   transform: translateX(calc(var(--control) - var(--ring) - var(--icon) * 1.5));
 }
 
-/* Another section, from the side it is at in the list. On its own, it comes with the whole page. */
+/* Another section, from the side it is at in the list. */
 @media (min-width: 761px) {
-  .settings:not(.leaving) > .options[data-way] {
+  .settings > .options[data-way] {
     h2,
     > .body {
       animation:
@@ -608,12 +587,6 @@
       transform: translateX(var(--chip));
     }
   }
-
-  @keyframes settings-go {
-    to {
-      transform: translateX(var(--side));
-    }
-  }
 }
 
 @media (max-width: 760px) {
@@ -627,6 +600,11 @@
 
     .options {
       border-left: 0;
+    }
+
+    /* The drawing of the arrow, not the room around it, begins where the content does. */
+    .options > header {
+      padding-left: var(--space);
     }
 
     .to-sections {
@@ -653,10 +631,6 @@
 
     .options > .problem {
       padding-inline: var(--space-large);
-    }
-
-    .options > header {
-      padding-right: var(--space-large);
     }
 
     .colors {

@@ -1,6 +1,6 @@
 # Settings
 
-The gear at the foot of the list opens them at **Contas**, and so does Cmd+, (Ctrl+, on Linux). They take all of the window, and the list and the conversation wait behind as they were: the draft, the place of the scrolling, the open panel. An audio that plays stops, as when leaving a chat. Esc and the arrow go back. In a narrow window, the sections and the content take turns on screen.
+The gear at the foot of the list opens them at **Contas**, and so does Cmd+, (Ctrl+, on Linux). They are a window over the list and the conversation, which wait behind [out of focus](plan.md) and as they were: the draft, the place of the scrolling, the open panel. No message is marked read meanwhile, although some of the chat can be seen. An audio plays on, with [its line](media.md#an-audio-out-of-its-conversation) at the foot of the window. Its X, Esc and a click around it close it. In a narrow window it takes all of the room, and the sections and the content take turns on screen.
 
 But for **Contas**, they are for all the accounts together, only in this app, on this computer. Nothing of them goes to WhatsApp or to a runtime.
 
