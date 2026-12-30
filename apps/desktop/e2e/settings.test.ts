@@ -33,7 +33,7 @@ const keeping = (world: World) => (name: string, value: unknown) =>
   });
 
 scenario(
-  'the settings cover a conversation and give it back as it was',
+  'the settings open over a conversation and give it back as it was',
   async (world) => {
     const page = await world.open();
     await page.resize(960, 640);
@@ -60,9 +60,19 @@ scenario(
     );
     await page.click('button', 'Configurações');
     await page.find('dialog', 'Configurações');
-    await page.click('button', 'Voltar às conversas');
+    await page.click('button', 'Fechar');
     await page.gone('dialog', 'Configurações');
     assert.equal(await focused(page), 'DIV');
+    assert.equal(await draft(page), 'um rascunho');
+    await staysAt(page, place);
+
+    // Or by a click around it, which does nothing to the chat that is there.
+    await page.click('button', 'Configurações');
+    await page.find('dialog', 'Configurações');
+    await page.clickAt(400, 300);
+    await page.find('dialog', 'Configurações');
+    await page.clickAt(5, 200);
+    await page.gone('dialog', 'Configurações');
     assert.equal(await draft(page), 'um rascunho');
     await staysAt(page, place);
   },

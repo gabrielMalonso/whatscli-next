@@ -234,7 +234,19 @@ scenario(
     await page.click('button', 'Pausar', line);
     await page.click('button', 'Tocar', line);
     await page.click('button', 'Pausar', line);
-    await page.click('button', /^Ir para a mensagem/, line);
+    // Nothing behind the window of the settings can be reached, so the line is in it.
+    await page.press('Control', ',');
+    const settings = await page.find('dialog', 'Configurações');
+    const inside = await page.find('group', 'Tocando', settings);
+    await page.click('button', 'Tocar', inside);
+    await page.click('button', 'Pausar', inside);
+    await page.press('Escape');
+    await page.gone('dialog', 'Configurações');
+    await page.click(
+      'button',
+      /^Ir para a mensagem/,
+      await page.find('group', 'Tocando'),
+    );
     await page.gone('group', 'Tocando');
     await openChat(page, 'Clube do Balão');
     await page.click('button', 'Fechar', await page.find('group', 'Tocando'));

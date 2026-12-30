@@ -11,12 +11,12 @@
   width: var(--column);
   padding: 0 calc(var(--column-edge) + var(--space) / 2);
 
-  &[inert] {
+  .alone > & {
     visibility: hidden;
   }
 
   /* As the list, until what covers them is drawn. */
-  .layout:not(.reading) > &[inert] {
+  .under-page:not(.reading) > & {
     animation: place-stays calc(var(--time-page) * 0.4);
   }
 }

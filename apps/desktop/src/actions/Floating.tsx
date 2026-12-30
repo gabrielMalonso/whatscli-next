@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { leave } from '../motion.ts';
@@ -131,6 +131,11 @@ export function Floating({
   children: ReactNode;
 }) {
   const color = useTint();
+  // What is outside of an open window takes no click, and is under it.
+  const [over] = useState(
+    () =>
+      [...document.querySelectorAll('dialog:modal')].at(-1) ?? document.body,
+  );
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = box.current!;
@@ -166,8 +171,8 @@ export function Floating({
   }, [opener]);
   useLayoutEffect(() => {
     const element = box.current!;
-    return () => leave(element, `menu-box ${className}`);
-  }, [className]);
+    return () => leave(element, `menu-box ${className}`, undefined, over);
+  }, [className, over]);
   useEffect(() => {
     const outside = (event: Event) => {
       const target = event.target as Element;
@@ -256,6 +261,6 @@ export function Floating({
         {children}
       </div>
     </Tint>,
-    document.body,
+    over,
   );
 }
