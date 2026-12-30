@@ -3,12 +3,14 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock, RwLockWriteGuard};
 use std::time::SystemTime;
 
 /// File systems allow 255 bytes.
 const MAX_NAME: usize = 200;
+/// Files with the same name in a folder, before it gives up.
+const MAX_SAME: u32 = 1000;
 
 /// How the name of a file begins until it is whole.
 const BESIDE: &str = ".whatsnext-";
@@ -66,12 +68,58 @@ pub fn file_name(declared: &str) -> String {
 /// Writes the whole file, readable only by this user, or leaves what was there. It is written
 /// beside its place, so nobody ever finds half of it.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    write(path, bytes, mark)
+    write(folder_of(path)?, bytes, mark, |beside| {
+        fs::rename(beside, path)
+    })
+}
+
+/// The same in a folder, beside what it has: where the name is taken, it gets a number.
+pub fn write_new(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    write(folder, bytes, mark, |beside| {
+        let path = take_name(folder, name)?;
+        // Over the empty file that holds the name, which is ours.
+        if let Err(error) = fs::rename(beside, &path) {
+            let _ = fs::remove_file(&path);
+            return Err(error);
+        }
+        Ok(path)
+    })
+}
+
+/// Makes an empty file with that name, or with the first number that is free. Only making it
+/// tells: another program can take the name after a look, and macOS can ask for leave to look.
+fn take_name(folder: &Path, name: &str) -> io::Result<PathBuf> {
+    let (stem, end) = match name.rfind('.') {
+        Some(dot) if dot > 0 && !name[dot..].contains(' ') => name.split_at(dot),
+        _ => (name, ""),
+    };
+    let mut path = folder.join(name);
+    for number in 2..=MAX_SAME {
+        let taken = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path);
+        match taken {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                path = folder.join(format!("{stem} ({number}){end}"));
+            }
+            taken => return taken.map(|_| path),
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
+fn folder_of(path: &Path) -> io::Result<&Path> {
+    path.parent().ok_or(io::ErrorKind::InvalidInput.into())
 }
 
 /// The same for a file of the app itself, which nobody downloaded.
 pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    write(path, bytes, |_, _| Ok(()))?;
+    let unmarked = |_: &File, _| Ok(());
+    write(folder_of(path)?, bytes, unmarked, |beside| {
+        fs::rename(beside, path)
+    })?;
     // Without this, a power cut can bring back what was there. Only in a folder of the app: to
     // open one that the person chose, macOS can ask for their leave.
     if let Some(folder) = path.parent() {
@@ -89,9 +137,13 @@ pub fn sweep(directory: &Path) {
     }
 }
 
-fn write(path: &Path, bytes: &[u8], mark: fn(&File, u64) -> io::Result<()>) -> io::Result<()> {
+fn write<Placed>(
+    directory: &Path,
+    bytes: &[u8],
+    mark: fn(&File, u64) -> io::Result<()>,
+    place: impl FnOnce(&Path) -> io::Result<Placed>,
+) -> io::Result<Placed> {
     let _writing = WRITING.read().unwrap_or_else(PoisonError::into_inner);
-    let directory = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let moment = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default();
@@ -106,7 +158,7 @@ fn write(path: &Path, bytes: &[u8], mark: fn(&File, u64) -> io::Result<()>) -> i
         .write_all(bytes)
         .and_then(|()| mark(&file, moment.as_secs()))
         .and_then(|()| file.sync_all())
-        .and_then(|()| fs::rename(&beside, path));
+        .and_then(|()| place(&beside));
     if written.is_err() {
         // What failed is what the person hears.
         let _ = fs::remove_file(&beside);
@@ -191,6 +243,37 @@ mod tests {
         assert!(write_whole(&taken, b"new").is_err());
         assert!(write_whole(&root.join("missing/nota.pdf"), b"new").is_err());
         assert_eq!(fs::read_dir(root).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_taken_name_gets_a_number_and_nothing_is_replaced() {
+        let directory = TemporaryDirectory::new().unwrap();
+        let root = directory.path();
+        fs::write(root.join("nota.pdf"), "of the person").unwrap();
+        // A folder and a link to nowhere take a name too.
+        fs::create_dir(root.join("nota (2).pdf")).unwrap();
+        std::os::unix::fs::symlink(root.join("nowhere"), root.join("nota (3).pdf")).unwrap();
+        for (name, given) in [
+            ("nota.pdf", "nota (4).pdf"),
+            ("nota.pdf", "nota (5).pdf"),
+            ("documento", "documento"),
+            ("documento", "documento (2)"),
+            ("n. 5 da lista", "n. 5 da lista"),
+            ("n. 5 da lista", "n. 5 da lista (2)"),
+        ] {
+            let path = write_new(root, name, given.as_bytes()).unwrap();
+            assert_eq!(path, root.join(given));
+            assert_eq!(fs::read_to_string(&path).unwrap(), given);
+            let mode = fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        let first = fs::read_to_string(root.join("nota.pdf")).unwrap();
+        assert_eq!(first, "of the person");
+        assert!(!root.join("nowhere").exists());
+        // Nothing hidden stays.
+        assert_eq!(fs::read_dir(root).unwrap().count(), 9);
+        let missing = write_new(&root.join("missing"), "nota.pdf", b"new");
+        assert_eq!(missing.unwrap_err().kind(), io::ErrorKind::NotFound);
     }
 
     #[test]

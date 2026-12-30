@@ -320,6 +320,8 @@ pub struct Preferences {
     /// A `:)` that is typed becomes an emoji.
     pub smileys: bool,
     pub photo_quality: PhotoQuality,
+    /// Every file that is saved asks for its place, and not only when the person wants it.
+    pub ask_where: bool,
     /// In texts, and in reactions.
     pub emoji_used: Emoji,
     pub emoji_reacted: Emoji,
@@ -365,6 +367,7 @@ impl Default for Preferences {
             spelling: true,
             smileys: true,
             photo_quality: PhotoQuality::Standard,
+            ask_where: false,
             emoji_used: Emoji::default(),
             emoji_reacted: Emoji::default(),
             emoji_own: Own::default(),
@@ -494,6 +497,7 @@ mod tests {
             spelling: false,
             smileys: false,
             photo_quality: PhotoQuality::High,
+            ask_where: true,
             sound_sent: true,
             emoji_used: Emoji(vec!["🎉".to_owned(), "👍🏽".to_owned()]),
             emoji_reacted: Emoji(vec!["🔥".to_owned()]),

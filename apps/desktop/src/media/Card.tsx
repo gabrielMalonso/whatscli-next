@@ -9,6 +9,9 @@ import type { PaperKind } from './look.ts';
 import { Thumbnail } from './scene.tsx';
 import './paper.css';
 
+/** What a click says of how it was done. */
+export type Press = { altKey: boolean; detail: number };
+
 /** What is drawn on a page, over the band with its type. */
 const drawings: Record<PaperKind, string> = {
   pdf: 'M7 10h16M7 17h26M7 24h21',
@@ -55,7 +58,7 @@ export function Card({
   about?: string | undefined;
   act?: {
     verb: string;
-    run: () => void;
+    run: (event: Press) => void;
     /** Whether what is at the end does the same. */
     again?: boolean;
     disabled?: boolean;
@@ -121,7 +124,7 @@ export function End({
     name: string;
     title: string;
     icon: IconName | null;
-    act: () => void;
+    act: (event: Press) => void;
     disabled?: boolean;
   };
 }) {
@@ -164,7 +167,7 @@ export function End({
         </span>
       )}
       {done && (
-        <span className="done" role="status" aria-label="Salvo">
+        <span className="done" role="status" aria-label="Baixado">
           <Icon name="sent" />
         </span>
       )}

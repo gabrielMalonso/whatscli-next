@@ -56,6 +56,6 @@ scenario(
 - `holdAnswersTo('send')`: the app hears only when the test calls the function that this returns, or only the first bytes of a file until then;
 - `down()` and `up()`: the runtime goes away and comes back.
 
-`world.pressClose()` is the close button of the window. `world.answerSave('Enter')` accepts the place that the system's save dialog offers, a folder of the test, and `world.saved` has what is in it. `page.inFrame(2, …)` looks inside the viewer of a PDF. `world.film(box, …)` looks at the pixels of a part of the window again and again, with the time of each look, for what only the screen knows, such as which frame of a sticker is drawn.
+`world.pressClose()` is the close button of the window. `world.saved` has what is in the folder of the downloads, which is of the test. `world.answerSave('Enter')` accepts the same folder in the system's save dialog, which opens only when the settings ask for the place. `page.inFrame(2, …)` looks inside the viewer of a PDF. `world.film(box, …)` looks at the pixels of a part of the window again and again, with the time of each look, for what only the screen knows, such as which frame of a sticker is drawn.
 
 `account.commands` has everything the app asked for, in order, such as the downloads of a photo. A `download` that asks the phone for the file counts as an action. A new command that only reads goes in the list of `support/account.ts`.

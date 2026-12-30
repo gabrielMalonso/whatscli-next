@@ -3,6 +3,7 @@ import { cancelMedia, openDocument, saveMedia } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
 import { Card, End } from './Card.tsx';
+import type { Press } from './Card.tsx';
 import { fileNameOf, inPlace, isPdf } from './look.ts';
 import { Saves, saveNameOf } from './saves.ts';
 import {
@@ -21,19 +22,23 @@ function useSave(message: Message) {
   const save = useSyncExternalStore(saves.subscribe, () =>
     saves.get(account, message),
   );
-  const start = (reupload = false) =>
-    void saves.start(account, message, saveNameOf(message), reupload);
+  const start = (how?: { reupload?: boolean; ask?: boolean }) =>
+    void saves.start(account, message, saveNameOf(message), how);
   return {
     save,
     start,
+    /** On a Mac, Option is for the other way to do the same. Two clicks, as on a file, are one. */
+    onClick: ({ altKey, detail }: Press) => {
+      if (detail < 2) start({ ask: altKey });
+    },
     cancel: () => saves.cancel(account, message),
     able: connected && !(save?.state === 'failed' && !canRetry(save)),
   };
 }
 
-/** The arrow that saves, and in its place how that goes. Under it, why it could not. */
+/** The arrow that downloads, and in its place how that goes. Under it, why it could not. */
 export function SaveFile({ message }: { message: Message }) {
-  const { save, start, cancel, able } = useSave(message);
+  const { save, start, onClick, cancel, able } = useSave(message);
   const media = message.media!;
   const kind = inPlace(message);
   const what =
@@ -48,7 +53,7 @@ export function SaveFile({ message }: { message: Message }) {
         going={
           save?.state === 'saving'
             ? {
-                label: 'Salvando',
+                label: 'Baixando',
                 // The size is said by the sender: it can be wrong, or missing.
                 part:
                   save.arrived && media.bytes
@@ -69,23 +74,25 @@ export function SaveFile({ message }: { message: Message }) {
                 act: cancel,
               }
             : {
-                name: `Salvar ${what}`,
-                title: 'Salvar',
+                name: `Baixar ${what}`,
+                title: 'Baixar',
                 icon:
                   save?.state === 'writing' || save?.state === 'saved'
                     ? null
                     : 'save',
                 disabled: !able,
-                act: () => start(),
+                act: onClick,
               }
         }
       />
-      {save?.state === 'failed' && <Failure failed={save} onRetry={start} />}
+      {save?.state === 'failed' && (
+        <Failure failed={save} onRetry={(reupload) => start({ reupload })} />
+      )}
     </>
   );
 }
 
-/** What it is. A click opens a PDF and saves the rest: nothing comes before it. */
+/** What it is. A click opens a PDF and downloads the rest: nothing comes before it. */
 export function Document({
   message,
   about,
@@ -95,7 +102,7 @@ export function Document({
   about?: string;
 }) {
   const { open } = useScene();
-  const { start, able } = useSave(message);
+  const { onClick, able } = useSave(message);
   const media = message.media!;
   const opens = isPdf(media);
   return (
@@ -106,7 +113,7 @@ export function Document({
         opens
           ? { verb: 'Abrir', run: () => open(message) }
           : // The arrow does the same, so the keyboard stops only there.
-            { verb: 'Salvar', run: () => start(), again: true, disabled: !able }
+            { verb: 'Baixar', run: onClick, again: true, disabled: !able }
       }
     >
       <SaveFile message={message} />

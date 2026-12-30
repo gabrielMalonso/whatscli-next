@@ -11,7 +11,7 @@
 - **Not heard**: a received voice message that was not listened to has the color of the account on its play button and its wave, and its name for a screen reader says it. The runtime tells it in the message's `heard`. Without that field, as from an older runtime, nobody knows, so it looks as any other. One that plays here is heard at once, in the memory of the app only: neither the runtime nor the sender is told. `src/media/heard.ts` is the only place that decides it.
 - **A voice message in words**: "Transcrever", in the line of the audio, sends it to Groq, and the words stay under it. See [below](#voice-messages-in-words).
 - **Videos** wait for a click, come whole, and play in their place with the system's controls, which include the full screen. A video stops when it is more than a screen away, and goes on from there with another click. After a click on a video or its controls, the space bar plays and pauses it, and the left and right arrows go 5 seconds back and forward; what is typed then goes nowhere. Reached with Tab, each control has its own keys. Over the window it is the same: while a video has the keyboard, the arrows do not leave it. After a click on the play button of an audio, the space bar plays and pauses it. A GIF is silent and repeats; a click pauses it. One video or audio plays at a time, GIFs aside.
-- **Documents** are [a card](#the-card-of-a-file). A click opens a PDF over the window, and saves anything else. The arrow at its end always saves: it asks for a place with the system's dialog. Neither happens by itself, and the app never opens a saved file.
+- **Documents** are [a card](#the-card-of-a-file). A click opens a PDF over the window, and [downloads](#a-saved-file) anything else. The arrow at its end always downloads. Neither happens by itself, and the app never opens a saved file.
 - **View-once messages** say "Visualização única · abra no celular" (owner, 2026-12-30), after the icon of what they are, and their file is never asked for. One whose content did not come, which the runtime marks with `viewOnce`, says the same without an icon; any other without content still says "Aguardando esta mensagem". Their caption belongs on the phone, so the app does not show it; only an answer to one that is not loaded here still brings it in its quote, because the runtime does not say there that it was to be seen once. The list of chats, the look at a chat and the notifications say the same.
 
 Photos, stickers with their sounds, and voice messages come by themselves when they are on screen or less than a screen away. An audio file, which can be large, waits for a click. What leaves the screen before it came is cancelled, except a video, which the person asked for: that one goes on until a few hundred messages away. Videos and documents show how much of them is here, can be cancelled, and come one at a time, so photos never wait for them.
@@ -20,9 +20,9 @@ Photos, stickers with their sounds, and voice messages come by themselves when t
 
 Chosen by the owner in a sample on 2026-12-29; the owner has not reviewed this text yet. A video opened from the list has the same bar.
 
-- **At the top**: the picture and the name of who sent it, as the conversation says them, and when. Then three icons: "Ver na conversa", which goes to the message, "Salvar" and "Fechar". The words of the message are below the photo.
+- **At the top**: the picture and the name of who sent it, as the conversation says them, and when. Then three icons: "Ver na conversa", which goes to the message, "Baixar" and "Fechar". The words of the message are below the photo.
 - **Until the file is here**, its few pixels stand blurred where the photo will be, in the size that the sender declared, and the photo then shows over them. Without a declared size, they take the room there is. A photo that the conversation already has is there at once.
-- **"Salvar"** is the same as [for a document](#a-saved-file). A photo and a video have no name, so the app suggests one with when they were sent, such as `Foto 2026-12-29 16.34.12.jpg`. The file is brought again, whole, straight to its place. When that fails, the reason shows under the icon. Closing the photo does not stop it, and then the reason is there only when the photo is opened again.
+- **"Baixar"** is the same as [for a document](#a-saved-file). A photo and a video have no name, so the app gives them one with when they were sent, such as `Foto 2026-12-29 16.34.12.jpg`. The file is brought again, whole, straight to its place. When that fails, the reason shows under the icon. Closing the photo does not stop it, and then the reason is there only when the photo is opened again.
 - **What can be seen only once** never opens here and is never saved: `inPlace` and `Saves` refuse it, and so does the runtime.
 
 ## An enlarged photo
@@ -55,18 +55,19 @@ Asked for by the owner on 2026-12-29; the owner has not reviewed this text yet. 
 | O celular não respondeu a tempo. …ainda pode chegar. | Tentar de novo         |
 | Não está mais disponível.                            |                        |
 | Este formato não abre aqui.                          |                        |
-| O vídeo não abriu.                                   | Tentar de novo, Salvar |
+| O vídeo não abriu.                                   | Tentar de novo, Baixar |
 | Não abriu aqui. Veja no celular.                     |                        |
 | Não foi possível gravar nesse lugar.                 | Tentar de novo         |
+| Sem acesso à pasta.                                  | Mudar pasta            |
 | Atualize o runtime desta conta para ver aqui.        | Tentar de novo         |
 
 Only that click asks the phone, which can take up to a minute. When the runtime is already streaming all it can, the bridge asks again by itself. The last one is a runtime from before [media over the socket](../../../docs/internals/overview.md#media-over-the-socket); the rest of the app works with it.
 
-“Este formato não abre aqui” is for a type that the app does not know. When the type is known and the player refuses the file, a video is tried twice more by itself, with the bytes that are already here: WebKitGTK refuses some good videos of a few MB, and often takes them the next time. “Tentar de novo” does the same again. On a Linux without a decoder of H.264 (`gstreamer1.0-libav` on Debian and Ubuntu) no video of WhatsApp plays, and each one ends there: “Salvar” still works.
+“Este formato não abre aqui” is for a type that the app does not know. When the type is known and the player refuses the file, a video is tried twice more by itself, with the bytes that are already here: WebKitGTK refuses some good videos of a few MB, and often takes them the next time. “Tentar de novo” does the same again. On a Linux without a decoder of H.264 (`gstreamer1.0-libav` on Debian and Ubuntu) no video of WhatsApp plays, and each one ends there: “Baixar” still works.
 
 ## Where the bytes go
 
-The runtime streams the file, the bridge holds it until its last line says that it is whole, and the page keeps it as a `blob:` address. It is never written to disk by the app, on either machine, unless the person asks for it: with "Salvar", or with Apple's own button for a PDF ([below](#a-pdf)).
+The runtime streams the file, the bridge holds it until its last line says that it is whole, and the page keeps it as a `blob:` address. It is never written to disk by the app, on either machine, unless the person asks for it: with "Baixar", or with Apple's own button for a PDF ([below](#a-pdf)).
 
 The type comes from the file's own first bytes, in `crates/bridge/src/media.rs`: JPEG, PNG, WebP and GIF as images; Ogg, MP4, MP3 and AAC as audio; MP4 and WebM as video; PDF. What the sender said about the type is not used, so nothing else, such as SVG or HTML, reaches the page.
 
@@ -74,7 +75,7 @@ Each account brings two files at once, apart from its reads. It keeps up to 32 M
 
 ### A PDF
 
-It opens in the viewer of the system's WebKit, in a frame. For that the window's policy has `frame-src blob:`, and `frame-ancestors` names the window's own address, because the document inherits the policy: with `'none'` or `'self'` macOS leaves it blank and says nothing. The viewer of WebKitGTK also needs two inline styles to fill its frame. The policy lets in those two exact texts, by their hashes, and no other; if a new WebKitGTK changes them, the PDF shows in a small box on Linux and "Salvar" still works. On Windows, which the app does not support yet, that address is `http://tauri.localhost`.
+It opens in the viewer of the system's WebKit, in a frame. For that the window's policy has `frame-src blob:`, and `frame-ancestors` names the window's own address, because the document inherits the policy: with `'none'` or `'self'` macOS leaves it blank and says nothing. The viewer of WebKitGTK also needs two inline styles to fill its frame. The policy lets in those two exact texts, by their hashes, and no other; if a new WebKitGTK changes them, the PDF shows in a small box on Linux and "Baixar" still works. On Windows, which the app does not support yet, that address is `http://tauri.localhost`.
 
 The page announces each document (`open_document`), and the Rust side lets a navigation go to that exact `blob:` address once. Every other one is refused, so a link in a PDF opens no site. (`tauri:` addresses are the app's own files, without the bridge inside a frame.) Downloads started by WebKit's menus, and by the buttons of its viewer on Linux, are refused too.
 
@@ -84,9 +85,13 @@ After a click or a scroll inside a PDF the keyboard is the viewer's, so Esc no l
 
 ### A saved file
 
-1. The system's dialog opens, with the declared name less any folder and invisible characters, or [one for a photo or a video](#an-open-photo). The page never learns the path.
+Asked for by the owner on 2026-12-30, who approved it in a sample and has not reviewed this text yet. Before, every file asked for its place.
+
+1. It goes to the folder of the downloads, without a question: that of the system, or the one chosen in [the settings](settings.md#where-the-downloads-go). Its name is the declared one less any folder and invisible characters, or [one for a photo or a video](#an-open-photo). A name that is taken gets a number, as `nota (2).pdf`: nothing there is ever replaced. With Option (Alt on Linux) on the click, or when the settings say so, the system's dialog asks for the place. The page never learns the path.
 2. The file comes into memory, with its progress. Leaving the chat does not stop it.
-3. Once proven whole, it is written beside its place, readable only by this user, and then takes its place. A failure leaves what was there, and closing the app waits for the end of this step. On macOS it has the mark of a download, so the system checks it before it runs.
+3. Once proven whole, it is written beside its place, readable only by this user, and then takes its place. In the folder of the downloads, an empty file holds the name for that moment. A failure leaves what was there, and closing the app waits for the end of this step. On macOS it has the mark of a download, so the system checks it before it runs.
+
+When the folder is gone, as with a disk that was taken out, nothing is brought. When macOS does not let the app in, that is known only as it is written. In both, nothing is written elsewhere: the message says so, and "Mudar pasta" goes on with another.
 
 The dialog is [`rfd`](https://github.com/PolyMeilex/rfd), used only by `src-tauri`.
 

@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { MouseEvent, RefObject } from 'react';
-import { bringMedia, cancelMedia } from '../bridge.ts';
+import { bringMedia, cancelMedia, chooseDownloads } from '../bridge.ts';
 import { size } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
@@ -168,12 +168,24 @@ export function Failure({
   const { code, reason } = failed;
   const own = /^(MEDIA|SAVE|VIEW)_/.test(code);
   const expired = code === 'MEDIA_EXPIRED';
+  const noFolder = code === 'SAVE_FOLDER';
+  const choose = async () => {
+    // One that could not be kept leaves this as it is.
+    if (await chooseDownloads().catch(() => null)) onRetry(false);
+  };
   return (
     <span className="trouble" role="status">
       {own ? reason : 'Não foi possível baixar.'}
       {canRetry(failed) && (
-        <button type="button" onClick={() => onRetry(expired)}>
-          {expired ? 'Pedir ao celular' : 'Tentar de novo'}
+        <button
+          type="button"
+          onClick={() => (noFolder ? void choose() : onRetry(expired))}
+        >
+          {noFolder
+            ? 'Mudar pasta'
+            : expired
+              ? 'Pedir ao celular'
+              : 'Tentar de novo'}
         </button>
       )}
     </span>

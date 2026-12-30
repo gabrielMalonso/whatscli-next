@@ -8,7 +8,7 @@ But for **Contas**, they are for all the accounts together, only in this app, on
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Contas**       | All the accounts side by side, with their picture and state, and [adding one](accounts.md#adding-one). Below, the chosen one: its name, its number, [its color](#a-color-for-each-account), [on or off](accounts.md#on-and-off), whether it goes on with the app closed, and removing it                                                             |
 | **Aparência**    | The [theme](#theme), [the color](#a-color-for-each-account), among fourteen, the [background](#background), comfortable or compact rows in the list, the drawing behind the messages, the [pace](motion.md) of what moves, and the [size](#zoom) of everything                                                                                       |
-| **Conversas**    | [What Enter does, the spelling, the smileys that become emoji](#writing-and-sending), [the person's own reactions](conversation.md#emoji), and how good a photo goes                                                                                                                                                                                 |
+| **Conversas**    | [What Enter does, the spelling, the smileys that become emoji](#writing-and-sending), [the person's own reactions](conversation.md#emoji), how good a photo goes, and [where the downloads go](#where-the-downloads-go)                                                                                                                              |
 | **Áudio**        | The microphone that [records](conversation.md#voice-messages) and [how loud](conversation.md#voice-messages), its level while it is on screen in a visible window, how fast voice messages begin to play, and the [key of Groq](media.md#voice-messages-in-words) for the transcription: keep, change or delete it. The key is not in the file below |
 | **Notificações** | [What notifies](notifications.md#in-the-settings), with a sample, when it is silent, and the muted chats                                                                                                                                                                                                                                             |
 | **Atalhos**      | The keys that the app has, with those that [Enter](#writing-and-sending) has for this person                                                                                                                                                                                                                                                         |
@@ -82,6 +82,12 @@ Asked for by the owner on 2026-12-29, who has not reviewed this text yet. Cmd an
 It is the zoom of the web view itself, the same on both systems. So letters and photos stay sharp, a large zoom in a small window shows one pane at a time, and what the page measures stays in its own pixels. The Rust side sets it: before the page is drawn, and as it keeps the choice. The page needs no permission for it. The list and the conversation stay where they were.
 
 The buttons of the window on macOS are of the system, and never grow. The Rust side tells the zoom to the style sheets there, in `--zoom`, so that [the strip](plan.md#the-strip-along-the-top) they are in keeps its size too.
+
+## Where the downloads go
+
+Asked for by the owner on 2026-12-30, who approved it in a sample and has not reviewed this text yet. "Pasta" is where [a file that is downloaded](media.md#a-saved-file) goes: the folder of the system, until "Mudar" chooses another. "Perguntar onde salvar", which starts off, asks for the place of each one.
+
+The folder is in `downloads.json`, beside the file below and as private. The page hears only its name, never where it is, and cannot say another: only the system's dialog does.
 
 ## Where they are kept
 
