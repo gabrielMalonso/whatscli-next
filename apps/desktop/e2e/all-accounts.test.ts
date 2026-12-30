@@ -148,6 +148,8 @@ scenario(
     const hung = [['send-media', 'conserto.txt']];
     await chooseAccount(page, all);
     await openHers(page, second.name);
+    // Read without a doubt: an uncertain mark is taken back, and the rows move under a click.
+    await until('the mark', () => second.seen.length === 1);
     // The runtime does not know its end either, and the app hears only that the file may come.
     await second.order('uncertain');
     second.holdAnswersTo('send-media', 1);
@@ -155,6 +157,7 @@ scenario(
     await page.find('button', 'Tirar recibo.txt');
     // The same person in the other account has no file waiting.
     await openHers(page, first.name);
+    await until('the mark', () => first.seen.length === 1);
     assert.equal(
       await page.sees('conserto', await page.find('region', vera)),
       false,

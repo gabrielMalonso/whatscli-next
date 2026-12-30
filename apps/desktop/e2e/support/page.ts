@@ -133,8 +133,17 @@ export class Page {
     });
   }
 
-  /** Every element drawn with this role and name, and not inert, in the order of the page. */
-  async all(
+  /**
+   * Every element drawn with this role and name, and not inert, in the order of the page. Looks
+   * again when one leaves meanwhile: the page draws, and each of them is asked for its name.
+   */
+  all(role: Role, name: string | RegExp, inside?: Element): Promise<Element[]> {
+    return until(`every ${role} ${name}`, () =>
+      this.allNow(role, name, inside),
+    );
+  }
+
+  private async allNow(
     role: Role,
     name: string | RegExp,
     inside?: Element,
