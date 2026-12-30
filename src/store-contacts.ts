@@ -15,10 +15,20 @@ import type {
 } from './store-types.js';
 
 /** What it needs from the store. */
-type Source = Pick<StoreRecords, 'statement' | 'get' | 'set'>;
+type Source = Pick<StoreRecords, 'statement' | 'get' | 'set' | 'inTransaction'>;
+
+/** Answers of `knownPeer` kept at most, about 1 MB; then the map starts again. */
+const KEPT_PEERS = 10_000;
 
 /** Who is who: number and LID mappings with their provenance, names, and the two halves of a person. */
 export class Contacts {
+  /**
+   * Answers of `knownPeer`, null for no proven half. Only what is committed gets
+   * here: inside a transaction the table answers, so no rollback, SQLite's own
+   * on a full disk included, can leave a pair that the table does not have.
+   */
+  private readonly peers = new Map<string, string | null>();
+
   constructor(private readonly store: Source) {}
 
   /** Keep every distinct association, including contradictions; never last-write-wins identity. */
@@ -35,6 +45,11 @@ export class Contacts {
       !isLid(lid)
     )
       return;
+    // The only writer of this table. A pair that either half already proves has no
+    // other row at either end, so one more sighting of it changes no answer. Any
+    // other pair can change those of several JIDs.
+    if (this.peers.get(pn) !== lid && this.peers.get(lid) !== pn)
+      this.peers.clear();
     this.store
       .statement(
         `INSERT INTO identity_mappings VALUES (?,?,?,?) ON CONFLICT(pn,lid,source)
@@ -334,9 +349,16 @@ export class Contacts {
   /** The other half of a PN/LID pair while its mapping is known, else null. */
   knownPeer(jid: string): string | null {
     if (!isPn(jid) && !isLid(jid)) return null;
+    const committed = !this.store.inTransaction();
+    const kept = committed ? this.peers.get(jid) : undefined;
+    if (kept !== undefined) return kept;
     const { status, pn, lid } = this.resolveMapping(jid);
-    if (status !== 'known') return null;
-    return isPn(jid) ? lid : pn;
+    const peer = status !== 'known' ? null : isPn(jid) ? lid : pn;
+    if (committed) {
+      if (this.peers.size >= KEPT_PEERS) this.peers.clear();
+      this.peers.set(jid, peer);
+    }
+    return peer;
   }
 
   hasMessages(jid: string): boolean {

@@ -132,6 +132,7 @@ export class Store {
   /** What every part of the store receives. */
   private readonly records: StoreRecords = {
     transaction: (work) => this.transaction(work),
+    inTransaction: () => this.db.isTransaction,
     statement: (sql) => this.statement(sql),
     get: (category, id) => this.get(category, id),
     ids: (category) => this.ids(category),
@@ -205,7 +206,6 @@ export class Store {
     hasIncoming: (jid, id) => this.history.hasIncoming(jid, id),
     unstored: (jid, chat) => this.evidence.unstoredInState(jid, chat),
   });
-
   readonly chatPins = new ChatPins({
     ...this.records,
     halves: (jid) => this.contacts.halves(jid),
