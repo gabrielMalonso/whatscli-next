@@ -73,7 +73,8 @@ jobs:
 
       # Pull requests start from what main compiled, also when they change Cargo.lock. Only main
       # saves, and from nothing, so that the cache does not keep what the app no longer uses.
-      # Raise the 1 in both keys when the build itself changes, such as the profile above.
+      # Raise the 1 in both keys when the build itself changes, such as the profile above, or when a
+      # system package leaves the list below: every package kept here is installed, as it was then.
       - name: Restore Rust dependencies and system packages
         id: cache
         background: true
@@ -102,12 +103,6 @@ jobs:
           key: emoji-font-${{ hashFiles('apps/desktop/scripts/emoji-font.ts') }}
           enableCrossOsArchive: true
 
-      - name: Update the list of system packages
-        if: runner.os == 'Linux'
-        run: |
-          sudo rm -f /var/lib/man-db/auto-update # Its index of manuals takes ten seconds.
-          sudo apt-get update
-
       - name: Wait for the tools and the cache
         wait: [node, pnpm, cache, rust, emoji]
 
@@ -116,13 +111,22 @@ jobs:
         background: true
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      # The package mirror is sometimes very slow: only what changed since the cache comes from it.
+      # The package mirror is sometimes very slow, and its lists alone are 15 MB: ask it only when the
+      # cache does not do. The names go with the files, so that a package it lacks is not left out.
       - name: Install the system's web view and TLS libraries, the web view's WebDriver, its audio and a virtual screen
         if: runner.os == 'Linux'
+        timeout-minutes: 5 # The server can also stop answering, and `apt` waits.
         run: |
+          sudo rm -f /var/lib/man-db/auto-update # Its index of manuals takes ten seconds.
           mkdir -p ~/debs/partial
-          sudo apt-get install --yes --no-install-recommends -o Dir::Cache::archives="$HOME/debs" \
-            libwebkit2gtk-4.1-dev libssl-dev webkit2gtk-driver xvfb gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+          packages() {
+            sudo apt-get install --yes --no-install-recommends -o Dir::Cache::archives="$HOME/debs" "$@" \
+              libwebkit2gtk-4.1-dev libssl-dev webkit2gtk-driver xvfb gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+          }
+          packages --no-download ~/debs/*.deb || {
+            sudo apt-get update
+            packages
+          }
           sudo rm -rf ~/debs/partial ~/debs/lock
 
       - name: Wait for the app's dependencies
