@@ -7,7 +7,7 @@ const read = (...cards: unknown[]) => contactsOf({ contacts: { cards } });
 test('a shared contact keeps its name and every number, as written', () => {
   const phones = [
     '+5527900000101',
-    '+55 27 90000-0101',
+    '+55 (27) 90000 0101',
     '+1 202 555 0199',
     '3000-0107',
   ];

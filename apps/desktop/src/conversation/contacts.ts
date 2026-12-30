@@ -23,9 +23,13 @@ export const contactsOf = (row: Record<string, unknown>): SharedContact[] =>
       return written ? formatPhone(written) : [];
     });
     // One number can be there twice, written in two ways.
-    return name || phones.length
-      ? [{ name, phones: [...new Set(phones)] }]
-      : [];
+    const once = phones.filter(
+      (phone, index) =>
+        phones.findIndex(
+          (other) => (pnOf(other) ?? other) === (pnOf(phone) ?? phone),
+        ) === index,
+    );
+    return name || once.length ? [{ name, phones: once }] : [];
   });
 
 /**
