@@ -128,6 +128,9 @@ export function menuOf(
     onForward: () => void;
     /** With `ask`, the person chooses the place. */
     onDownload: (how?: { ask: boolean }) => void;
+    /** How many files came together with this one, and it. */
+    together: number;
+    onDownloadAll: (how?: { ask: boolean }) => void;
     onPin: () => void;
     onEdit: () => void;
     /** Begins to choose messages, with this one. */
@@ -183,6 +186,15 @@ export function menuOf(
       held: {
         label: 'Salvar como…',
         run: () => on.onDownload({ ask: true }),
+      },
+    },
+    on.together > 1 && {
+      label: `Baixar as ${on.together}`,
+      icon: 'save',
+      run: on.onDownloadAll,
+      held: {
+        label: `Salvar as ${on.together} em…`,
+        run: () => on.onDownloadAll({ ask: true }),
       },
     },
     !!forwardable(message) && {

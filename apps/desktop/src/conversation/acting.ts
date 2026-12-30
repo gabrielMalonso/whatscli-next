@@ -14,6 +14,7 @@ import type { MenuPlace } from '../actions/Floating.tsx';
 import type { MenuItem } from '../actions/Menu.tsx';
 import type { Source } from '../forward/forwarding.ts';
 import { downloads } from '../media/downloading.ts';
+import { togetherWith } from '../media/together.ts';
 import { saidWithNames } from '../list/text.ts';
 import { chooseIn } from '../select/choosing.ts';
 import type { Chosen } from '../select/choosing.ts';
@@ -215,6 +216,7 @@ export function useActing({
   };
   const itemsFor = (message: Message): MenuItem[] => {
     const picked = selected.current;
+    const together = togetherWith(message, messages);
     return menuOf(message, acting, {
       copied:
         (picked?.key === message.key && picked.text) ||
@@ -226,6 +228,9 @@ export function useActing({
       onForward: () => beginChoice(message),
       onSelect: () => beginChoice(message),
       onDownload: (how) => void downloads.start(chat.account, message, how),
+      together: together.length,
+      onDownloadAll: (how) =>
+        void downloads.startAll(chat.account, together, how),
       onPin: () => setPinning(message),
       onEdit: () => setEdited(message),
       onDelete: () => setUnwanted([message]),

@@ -31,6 +31,8 @@ const idle = {
   onReply: nothing,
   onForward: nothing,
   onDownload: nothing,
+  together: 1,
+  onDownloadAll: nothing,
   onPin: nothing,
   onEdit: nothing,
   onSelect: nothing,
@@ -102,6 +104,20 @@ test('what has a file that opens here can be downloaded, also to a place that is
   item.run();
   item.held!.run();
   assert.deepEqual(asked, [undefined, { ask: true }]);
+});
+
+test('files that came together have an item for all of them', () => {
+  const { acting } = setup();
+  const [message] = readMessages(
+    [{ id: 'a', contentType: 'imageMessage', media: {}, timestamp: 1 }],
+    jid,
+  );
+  const labels = (together: number) =>
+    menuOf(message!, acting, { ...idle, together }).flatMap((item) =>
+      'label' in item && item.label!.startsWith('Baixar') ? [item.label] : [],
+    );
+  assert.deepEqual(labels(1), ['Baixar']);
+  assert.deepEqual(labels(5), ['Baixar', 'Baixar as 5']);
 });
 
 test('an emoji of the person reacts as the first six do, and the one that is there comes off', async () => {

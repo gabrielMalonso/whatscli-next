@@ -507,6 +507,16 @@ scenario(
       '_caixasvsc.csv',
       'caixas-de-muitos-anos.csv',
     ]);
+
+    // Those that came together need no choosing.
+    await page.rightClick(
+      await page.find(
+        'button',
+        /^Baixar .*csv, 1 kB$/,
+        await messageWith(page, 'caixasvsc'),
+      ),
+    );
+    await page.find('menuitem', 'Baixar as 5');
     assert.deepEqual(account.actions, []);
   },
 );
