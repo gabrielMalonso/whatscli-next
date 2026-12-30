@@ -308,15 +308,9 @@ impl Newsroom {
         let Some(desk) = desks.all.iter_mut().find(|desk| desk.account == account) else {
             return;
         };
-        let gone = update
-            .row
-            .as_ref()
-            .is_none_or(|row| row.unread() == Some(false) || row.archived() == Some(true));
-        if watched || gone {
-            self.withdraw(desk, jids);
-            return;
-        }
-        if update.cleared {
+        let gone =
+            row.is_none_or(|row| row.unread() == Some(false) || row.archived() == Some(true));
+        if watched || gone || update.cleared {
             self.withdraw(desk, jids);
             return;
         }
