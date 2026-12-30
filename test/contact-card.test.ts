@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { generateWAMessage, proto } from 'baileys';
-import type { BaileysEventEmitter, WAMessage, WASocket } from 'baileys';
+import type {
+  BaileysEventEmitter,
+  USyncQuery,
+  WAMessage,
+  WASocket,
+} from 'baileys';
 import { contactCard } from '../src/contact-card.js';
 import { perform } from '../src/operations.js';
 import { messageOutput } from '../src/output.js';
@@ -52,8 +57,10 @@ function fixture(directory = temporary(), allowedJid?: string) {
         end: async () => {
           events.emit('connection.update', { connection: 'close' });
         },
-        onWhatsApp: async () => {
-          assert.fail('Sending a shared card must not resolve any phone');
+        executeUSyncQuery: async (query: USyncQuery) => {
+          if (query.protocols[0]?.name === 'contact')
+            assert.fail('Sending a shared card must not resolve any phone');
+          return undefined;
         },
         sendMessage: async (...args: Parameters<WASocket['sendMessage']>) => {
           calls.push(args);

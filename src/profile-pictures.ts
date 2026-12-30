@@ -106,7 +106,7 @@ export class ProfilePictures {
   private readonly retries = new Map<string, number>();
   private trouble = { failures: 0, rests: 0 };
   private rest: { paused: Paused; until: number; length: number } | undefined;
-  /** Who a client saw in a group, as a member or author: they may have no chat nor contact here. */
+  /** Members and authors that a client saw, and confirmed numbers: they may have no chat nor contact here. */
   private readonly met = new Set<string>();
 
   constructor(
@@ -130,7 +130,7 @@ export class ProfilePictures {
     return clean;
   }
 
-  /** Members and authors, as a client was just told of them. */
+  /** Who a client was just told of: members, authors, and a number that WhatsApp confirmed. */
   meet(jids: readonly (string | null | undefined)[]): void {
     for (const jid of jids) if (jid) this.met.add(jid);
   }
@@ -267,7 +267,7 @@ export class ProfilePictures {
     return own.length > 1 && own.includes(jid) ? own : this.store.halves(jid);
   }
 
-  /** Never a way to look strangers up: only the account itself and who it has seen. */
+  /** Never a way to look strangers up: only the account itself, who it has seen, and who `meet` had. */
   private observed(halves: string[]): boolean {
     const own = ownJids(this.source.me());
     return halves.some(

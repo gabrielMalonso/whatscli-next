@@ -76,7 +76,8 @@ export type IdentitySource =
   | 'baileys.executeUSyncQuery/lid';
 export type RecipientCheck = {
   status: 'confirmed' | 'unknown';
-  source: 'baileys.onWhatsApp';
+  /** The first one is from before 2026-12-30. */
+  source: 'baileys.onWhatsApp' | 'baileys.executeUSyncQuery/contact';
   observedAt: number;
 };
 
