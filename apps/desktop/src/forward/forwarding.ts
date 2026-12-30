@@ -2,7 +2,7 @@ import type { Act, ActionCommand, BridgeEvent, Call } from '../bridge.ts';
 import { isChange } from '../bridge.ts';
 import type { Doing, Doings } from '../actions/doing.ts';
 import { newKey } from '../actions/key.ts';
-import { explain, refusalOf } from '../actions/refusals.ts';
+import { explain, refusalOf, unsentOf } from '../actions/refusals.ts';
 import type { Message } from '../conversation/message.ts';
 import { isLid, isPn, writable } from '../conversation/address.ts';
 import type { Selector } from '../conversation/address.ts';
@@ -66,8 +66,12 @@ type End =
 /** What a runtime recorded for a key. Without a record nothing is known. */
 function endOf(answer: unknown): End {
   const record = fields(answer);
-  if (record?.notSent)
-    return { state: 'no', why: 'o arquivo não subiu para o WhatsApp.' };
+  const refusal = unsentOf(record);
+  if (refusal)
+    return {
+      state: 'no',
+      why: explain(refusal, 'o runtime recusou o pedido.'),
+    };
   return record?.attempt === 'sdk-returned' ||
     record?.acceptance === 'server-ack'
     ? { state: 'done' }

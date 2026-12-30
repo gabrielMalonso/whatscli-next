@@ -621,7 +621,7 @@ impl Account {
         let answer = timeout(self.options.action_timeout, act(ready))
             .await
             .unwrap_or(Err(Failed::unknown(Fault::Timeout)));
-        self.told(&link, answer)
+        self.told(&link, answer.and_then(settled))
     }
 
     /// Asks once for what sends a file that the runtime has, after the ones asked before it.

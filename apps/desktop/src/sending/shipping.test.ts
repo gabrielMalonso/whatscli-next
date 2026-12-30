@@ -371,9 +371,10 @@ test('without proof it is asked about under its key, and never sent again', asyn
   shipping.retry(key);
   await settled();
   assert.equal(asked.length, 1);
-  records.set(key, { notSent: 'upload-failed' });
+  records.set(key, { notSent: 'connection-lost' });
   await shipping.check();
   assert.equal(shipping.find(key)!.state, 'refused');
+  assert.equal(shipping.find(key)!.refusal, 'a conexão com o WhatsApp caiu.');
 });
 
 test('a file that loses its answer while another is asked about is asked about too', async () => {

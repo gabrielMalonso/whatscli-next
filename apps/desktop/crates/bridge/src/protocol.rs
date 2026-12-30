@@ -212,6 +212,8 @@ pub enum Fault {
     SendType,
     /// WhatsApp did not get the file, so the message did not leave.
     NotUploaded,
+    /// The connection to WhatsApp was lost before the message was written to it.
+    NotWritten,
     /// The person gave it up in time.
     Cancelled,
     /// The app could not write what the person chose.
@@ -266,6 +268,7 @@ impl Fault {
             Self::SendSize => "SEND_SIZE",
             Self::SendType => "SEND_TYPE",
             Self::NotUploaded => "SEND_NOT_UPLOADED",
+            Self::NotWritten => "SEND_NOT_WRITTEN",
             Self::Cancelled => "CANCELLED",
             Self::NotKept => "NOT_KEPT",
             Self::Busy => "BUSY",
@@ -313,6 +316,7 @@ impl Fault {
             Self::SendSize => "O arquivo está vazio ou passa de 64 MB.",
             Self::SendType => "O arquivo não é do tipo que parece. Envie como documento.",
             Self::NotUploaded => "O arquivo não subiu para o WhatsApp.",
+            Self::NotWritten => "A conexão com o WhatsApp caiu.",
             Self::Cancelled => "Envio cancelado.",
             Self::NotKept => "Não foi possível gravar isso neste computador.",
             Self::Busy => "Ainda há algo sendo enviado.",

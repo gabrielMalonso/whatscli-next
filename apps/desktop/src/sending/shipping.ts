@@ -1,5 +1,5 @@
 import { newKey } from '../actions/key.ts';
-import { explain, refusalOf } from '../actions/refusals.ts';
+import { explain, refusalOf, unsentOf } from '../actions/refusals.ts';
 import type { Act, BridgeEvent, Call, SendMedia } from '../bridge.ts';
 import { isChange } from '../bridge.ts';
 import type { Selector } from '../conversation/address.ts';
@@ -447,8 +447,9 @@ export class Shipping extends Listeners {
   }
 
   private learn(key: string, record: Record<string, unknown> | null): void {
-    if (record?.notSent === 'upload-failed')
-      return this.refuse(key, 'o arquivo não subiu para o WhatsApp.');
+    const refusal = unsentOf(record);
+    if (refusal)
+      return this.refuse(key, explain(refusal, 'o runtime recusou o arquivo.'));
     const state = outcomeOf(record);
     this.sound?.learned(this.account, key, state);
     const before = this.find(key);
