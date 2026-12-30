@@ -27,6 +27,11 @@ export class Journal {
     return byOwner(attempt.key) ? 'device' : 'agent';
   }
 
+  /** The message of a send, also of one whose answer was lost. */
+  messageOf(key: string): string | null {
+    return this.byKey.get(key)?.messageId ?? null;
+  }
+
   byAgents(): Attempt[] {
     return this.attempts.filter((attempt) => !byOwner(attempt.key));
   }

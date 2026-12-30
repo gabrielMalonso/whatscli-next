@@ -326,6 +326,23 @@ test('an unconfirmed send stays marked and is never repeated', async () => {
   }
 });
 
+test('an unconfirmed send leaves once the runtime lists its message', async () => {
+  const { model, commands, screen, press } = await open(async (command) => {
+    const response = await demoCall(command);
+    // The tunnel fell after the runtime had received it.
+    if (command.command === 'send') throw new CommandError('PROTOCOL', 'x');
+    return response;
+  });
+  press('\rchegou mesmo assim\r');
+  await settle();
+  await model.refresh(true);
+  assert.equal(commands.filter(({ command }) => command === 'send').length, 1);
+  assert.deepEqual(model.outbox, []);
+  const text = screen().canvas.plain().join('\n');
+  assert.equal(text.match(/chegou mesmo assim/g)?.length, 2);
+  assert.doesNotMatch(text, /Não confirmada/);
+});
+
 test('a refused or offline send keeps the text to try again', async () => {
   const refused = await open(async (command) =>
     command.command === 'send'
