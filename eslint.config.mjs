@@ -1,5 +1,5 @@
 import js from '@eslint/js';
-import { defineConfig, globalIgnores } from 'eslint/config';
+import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import {
   casts,
@@ -10,17 +10,6 @@ import {
 } from './eslint.shared.mjs';
 
 export default defineConfig(
-  globalIgnores([
-    '**/dist/**',
-    '**/.private/**',
-    '**/.tmp/**',
-    '**/auth_info*/**',
-    '**/credentials/**',
-    '**/sessions/**',
-    '**/state/**',
-    '**/media/**',
-    '**/backups/**',
-  ]),
   {
     files: ['eslint.*.mjs'],
     extends: [js.configs.recommended],

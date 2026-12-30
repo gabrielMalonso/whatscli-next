@@ -10,7 +10,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 /**
  * Proves that this branch's tests notice the problem it fixes: they run on the code of the
@@ -120,5 +119,4 @@ function main(base = 'origin/main'): void {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href)
-  main(process.argv[2]);
+if (import.meta.main) main(process.argv[2]);
