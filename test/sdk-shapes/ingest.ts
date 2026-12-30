@@ -1,18 +1,15 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { initAuthCreds, makeEventBuffer } from 'baileys';
-import type { BaileysEventMap, WASocket } from 'baileys';
-import { pino } from 'pino';
+import { initAuthCreds } from 'baileys';
+import type { BaileysEventMap, GroupMetadata, WASocket } from 'baileys';
 import type { AppStateNotice } from '../../src/app-state.js';
 import type { Command } from '../../src/protocol.js';
-import { createRuntime } from '../../src/runtime.js';
 import { Store } from '../../src/store.js';
 import type { Fixture } from './fixtures.js';
 import { appStateSeam } from '../fixtures/app-state.js';
+import { connected } from '../fixtures/connected.js';
 import { jids } from './harness.js';
-
-const logger = pino({ level: 'silent' });
 
 /**
  * The CLI runtime on a fresh data directory, with a socket whose event
@@ -37,40 +34,27 @@ export function cliRuntime(
   });
   options.seed?.(seed);
   seed.close();
-  const ev = makeEventBuffer(logger);
-  const appState = appStateSeam();
   /** Emits fixture steps, in order, as the SDK emitted them. */
   const replay = (steps: Fixture['steps']) => {
     for (const { event, data } of steps)
       if (event === 'onAppState') appState.notify(data as AppStateNotice);
       else ev.emit(event, data as BaileysEventMap[typeof event]);
   };
-  const runtime = createRuntime(
-    { dataDir: directory, connect: true },
-    (config) => {
-      appState.connect(config);
-      return {
-        ev,
-        ws: { isClosed: true },
-        ...appState.one,
-        appPatch: async (...args: Parameters<WASocket['appPatch']>) =>
-          options.appPatch?.(appState, ...args),
-        executeUSyncQuery: async () => ({
-          list: [{ id: jids.anaPn, lid: jids.anaLid }],
-          sideList: [],
-        }),
-        groupMetadata: async (id: string) => ({ id, participants: [] }),
-        sendMessage:
-          options.sendMessage ??
-          (async () => {
-            throw new Error('No send in this fixture');
-          }),
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      } as unknown as WASocket;
-    },
-  );
-  runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
+  const { runtime, ev, appState, close } = connected(directory, (appState) => ({
+    appPatch: async (...args: Parameters<WASocket['appPatch']>) =>
+      options.appPatch?.(appState, ...args),
+    executeUSyncQuery: async () => ({
+      list: [{ id: jids.anaPn, lid: jids.anaLid }],
+      sideList: [],
+    }),
+    groupMetadata: async (id) =>
+      ({ id, participants: [] }) as Partial<GroupMetadata> as GroupMetadata,
+    sendMessage:
+      options.sendMessage ??
+      (async () => {
+        throw new Error('No send in this fixture');
+      }),
+  }));
   return {
     runtime,
     replay,
@@ -85,8 +69,7 @@ export function cliRuntime(
     chat: async (jid: string) =>
       (await runtime.execute({ command: 'chat', jid })) as ChatView | null,
     async close() {
-      await runtime.close();
-      ev.destroy();
+      await close();
       rmSync(directory, { recursive: true, force: true });
     },
   };

@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { generateWAMessage, initAuthCreds, makeEventBuffer } from 'baileys';
-import type { WAMessage, WASocket } from 'baileys';
+import { generateWAMessage, initAuthCreds } from 'baileys';
+import type { WAMessage } from 'baileys';
 import * as fc from 'fast-check';
-import { pino } from 'pino';
 import type { Command } from '../src/protocol.js';
-import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
-import { appStateSeam, patchReply } from './fixtures/app-state.js';
+import { patchReply } from './fixtures/app-state.js';
+import { connected } from './fixtures/connected.js';
 import { tempDir } from './helpers.js';
 
 /**
@@ -23,7 +22,6 @@ const options = {
 };
 const chat = '12025550101@s.whatsapp.net';
 const me = '12025550199:1@s.whatsapp.net';
-const logger = pino({ level: 'silent' });
 
 const outcome = fc.constantFrom('answered', 'unmatched', 'failed');
 type Outcome = 'answered' | 'unmatched' | 'failed';
@@ -87,50 +85,28 @@ async function play(
   let version = 0;
   let calls = 0;
   const sent: string[] = [];
-  const open = () => {
-    const ev = makeEventBuffer(logger);
-    const appState = appStateSeam();
-    const runtime = createRuntime(
-      { dataDir: directory, connect: true },
-      (config) => {
-        appState.connect(config);
-        return {
-          ev,
-          ws: { isClosed: true },
-          ...appState.one,
-          appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
-            calls++;
-            if (next === 'failed') throw new Error('Fictional failure');
-            version++;
-            const answer = next === 'answered' ? version : version + 10;
-            appState.reply(patch, version, patchReply(answer));
-          },
-          sendMessage: async (
-            ...[jid, content, config]: Parameters<WASocket['sendMessage']>
-          ) => {
-            calls++;
-            sent.push(config!.messageId!);
-            if (next === 'failed') throw new Error('Fictional failure');
-            return generateWAMessage(jid, content as { text: string }, {
-              userJid: me,
-              ...config,
-              upload: () => Promise.reject(new Error('No real uploads')),
-            });
-          },
-          end: () => ev.emit('connection.update', { connection: 'close' }),
-        } as unknown as WASocket;
+  const open = () =>
+    connected(directory, (appState) => ({
+      appPatch: async (patch) => {
+        calls++;
+        if (next === 'failed') throw new Error('Fictional failure');
+        version++;
+        const answer = next === 'answered' ? version : version + 10;
+        appState.reply(patch, version, patchReply(answer));
       },
-    );
-    runtime.start();
-    ev.emit('connection.update', { connection: 'open' });
-    return { ev, runtime };
-  };
+      sendMessage: async (jid, content, config) => {
+        calls++;
+        sent.push(config!.messageId!);
+        if (next === 'failed') throw new Error('Fictional failure');
+        return generateWAMessage(jid, content as { text: string }, {
+          userJid: me,
+          ...config,
+          upload: () => Promise.reject(new Error('No real uploads')),
+        });
+      },
+    }));
 
   let live = open();
-  const close = async () => {
-    await live.runtime.close();
-    live.ev.destroy();
-  };
   const view = async () => {
     const messages = await live.runtime.execute({
       command: 'messages',
@@ -186,7 +162,7 @@ async function play(
         live.ev.emit('chats.update', [{ id: chat, unreadCount: 0 }]);
       } else if (action.do === 'restart') {
         const before = await view();
-        await close();
+        await live.close();
         live = open();
         assert.deepEqual(await view(), before, 'a restart changed the chat');
       } else {
@@ -219,7 +195,7 @@ async function play(
     }
     assert.equal(new Set(sent).size, sent.length, 'a message ID was reused');
   } finally {
-    await close();
+    await live.close();
   }
 }
 

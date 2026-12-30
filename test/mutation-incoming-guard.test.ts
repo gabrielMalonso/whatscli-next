@@ -3,21 +3,19 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { makeEventBuffer, proto } from 'baileys';
-import type { WAMessage, WASocket } from 'baileys';
-import { pino } from 'pino';
+import { proto } from 'baileys';
+import type { WAMessage } from 'baileys';
 import { CommandError, errorResponse } from '../src/errors.js';
 import { object, parseCommand } from '../src/protocol.js';
 import type { Command } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
-import { appStateSeam } from './fixtures/app-state.js';
+import { connected } from './fixtures/connected.js';
 import { fakeDaemon, runCli } from './helpers.js';
 
 process.umask(0o077);
 const jid = '12025550101@s.whatsapp.net';
-const logger = pino({ level: 'silent' });
 
 const incoming = (id: string, at: number, text = 'Fictional reply') =>
   ({
@@ -83,40 +81,20 @@ function fixture(seed: WAMessage[], duringModify?: () => void) {
   store.observeChat({ id: jid, unreadCount: 1, archived: false });
   for (const message of seed) store.observeMessage(message);
   store.close();
-  const ev = makeEventBuffer(logger);
   const patches: unknown[] = [];
-  const appState = appStateSeam();
-  const runtime = createRuntime(
-    { dataDir: directory, connect: true },
-    (config) => {
-      appState.connect(config);
-      return {
-        ev,
-        ws: { isClosed: true },
-        ...appState.one,
-        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
-          // A message can arrive while the patch is on its way.
-          duringModify?.();
-          patches.push(patch);
-          appState.reply(patch, patches.length);
-        },
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      } as unknown as WASocket;
+  const live = connected(directory, (appState) => ({
+    appPatch: async (patch) => {
+      // A message can arrive while the patch is on its way.
+      duringModify?.();
+      patches.push(patch);
+      appState.reply(patch, patches.length);
     },
-  );
-  runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
+  }));
   return {
-    directory,
-    runtime,
-    ev,
+    ...live,
     patches,
     receive: (message: WAMessage) =>
-      ev.emit('messages.upsert', { messages: [message], type: 'notify' }),
-    close: async () => {
-      await runtime.close();
-      ev.destroy();
-    },
+      live.ev.emit('messages.upsert', { messages: [message], type: 'notify' }),
   };
 }
 

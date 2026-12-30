@@ -3,14 +3,15 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { initAuthCreds, makeEventBuffer, proto } from 'baileys';
-import type { WAMessage, WAMessageKey, WASocket } from 'baileys';
+import { initAuthCreds, proto } from 'baileys';
+import type { WAMessage, WAMessageKey } from 'baileys';
 import { pino } from 'pino';
 import processMessage from 'baileys/lib/Utils/process-message.js';
 import { createRuntime } from '../src/runtime.js';
 import { object } from '../src/protocol.js';
 import { Store } from '../src/store.js';
-import { appStateSeam, mutation } from './fixtures/app-state.js';
+import { mutation } from './fixtures/app-state.js';
+import { connected } from './fixtures/connected.js';
 
 // Own-device read receipts follow WhatsApp Web: reading the newest incoming
 // message reads the conversation; a manual unread marker leaves only through
@@ -57,27 +58,13 @@ function fixture(seed: Seed | null = seedChat()) {
 
 /** A runtime on an existing data directory, as after a restart. */
 function connect(directory: string) {
-  const ev = makeEventBuffer(logger);
   let version = 0;
-  const appState = appStateSeam();
-  const runtime = createRuntime(
-    { dataDir: directory, connect: true },
-    (config) => {
-      appState.connect(config);
-      return {
-        ev,
-        ws: { isClosed: true },
-        // The server accepts every patch; WhatsApp never echoes it back.
-        ...appState.one,
-        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
-          appState.reply(patch, ++version);
-        },
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      } as unknown as WASocket;
+  const { runtime, ev, appState, close } = connected(directory, (appState) => ({
+    // The server accepts every patch; WhatsApp never echoes it back.
+    appPatch: async (patch) => {
+      appState.reply(patch, ++version);
     },
-  );
-  runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
+  }));
   const message = (
     id = 'fictional-incoming',
     timestamp = base + 10,
@@ -178,10 +165,7 @@ function connect(directory: string) {
         limit: 100,
         offset: 0,
       }) as Promise<unknown[]>,
-    close: async () => {
-      await runtime.close();
-      ev.destroy();
-    },
+    close,
   };
 }
 

@@ -3,18 +3,16 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { makeEventBuffer } from 'baileys';
-import type { WAPatchCreate, WASocket } from 'baileys';
-import { pino } from 'pino';
+import type { WAPatchCreate } from 'baileys';
 import { createRuntime } from '../src/runtime.js';
 import { object } from '../src/protocol.js';
 import { formatResponse } from '../src/response.js';
 import { Store } from '../src/store.js';
-import { appStateSeam, patchReply } from './fixtures/app-state.js';
+import { patchReply } from './fixtures/app-state.js';
+import { connected } from './fixtures/connected.js';
 
 process.umask(0o077);
 const jid = '12025550101@s.whatsapp.net';
-const logger = pino({ level: 'silent' });
 type Reply =
   | 'matched'
   | 'bare'
@@ -46,56 +44,39 @@ function fixture(reply: Reply = 'matched', includeSend = false) {
       errorObserved: false,
     });
   seed.close();
-  const ev = makeEventBuffer(logger);
   const patches: WAPatchCreate[] = [];
-  const appState = appStateSeam();
   let gate: Promise<void> | undefined;
-  const runtime = createRuntime(
-    { dataDir: directory, connect: true },
-    (config) => {
-      appState.connect(config);
-      return {
-        ev,
-        ws: { isClosed: true },
-        ...appState.one,
-        appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
-          const version = patches.push(patch);
-          assert.deepEqual(patch.index[1], jid);
-          if (reply === 'error') throw new Error('SDK_PRIVATE_FIXTURE');
-          await gate;
-          // The core announces the raw reply, then saves its version.
-          if (reply !== 'missing')
-            appState.reply(
-              patch,
-              version,
+  const live = connected(directory, (appState) => ({
+    appPatch: async (patch) => {
+      const version = patches.push(patch);
+      assert.deepEqual(patch.index[1], jid);
+      if (reply === 'error') throw new Error('SDK_PRIVATE_FIXTURE');
+      await gate;
+      // The core announces the raw reply, then saves its version.
+      if (reply !== 'missing')
+        appState.reply(
+          patch,
+          version,
+          {
+            empty: null as never,
+            bare: patchReply(),
+            mismatch: patchReply(version + 10),
+            // The SDK rejects only a collection marked type="error".
+            refused: patchReply(version, {}, [
               {
-                empty: null as never,
-                bare: patchReply(),
-                mismatch: patchReply(version + 10),
-                // The SDK rejects only a collection marked type="error".
-                refused: patchReply(version, {}, [
-                  {
-                    tag: 'error',
-                    attrs: { code: '409', text: 'SDK_PRIVATE_FIXTURE' },
-                  },
-                ]),
-                matched: patchReply(version, { extra: 'SDK_PRIVATE_FIXTURE' }),
-                'commit-error': patchReply(version),
-              }[reply],
-            );
-          if (reply === 'commit-error') throw new Error('SDK_PRIVATE_FIXTURE');
-        },
-        end: () => ev.emit('connection.update', { connection: 'close' }),
-      } as unknown as WASocket;
+                tag: 'error',
+                attrs: { code: '409', text: 'SDK_PRIVATE_FIXTURE' },
+              },
+            ]),
+            matched: patchReply(version, { extra: 'SDK_PRIVATE_FIXTURE' }),
+            'commit-error': patchReply(version),
+          }[reply],
+        );
+      if (reply === 'commit-error') throw new Error('SDK_PRIVATE_FIXTURE');
     },
-  );
-  runtime.start();
-  ev.emit('connection.update', { connection: 'open' });
+  }));
   return {
-    directory,
-    runtime,
-    ev,
-    appState,
+    ...live,
     patches,
     calls: () => patches.length,
     /** Holds every reply until the returned function is called. */
@@ -103,10 +84,6 @@ function fixture(reply: Reply = 'matched', includeSend = false) {
       let release!: () => void;
       gate = new Promise((resolve) => (release = resolve));
       return release;
-    },
-    close: async () => {
-      await runtime.close();
-      ev.destroy();
     },
   };
 }
