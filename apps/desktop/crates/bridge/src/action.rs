@@ -25,7 +25,7 @@ pub enum ActionCommand {
     Send {
         key: String,
         jid: String,
-        text: String,
+        text: Words,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quote: Option<Selector>,
     },
@@ -154,6 +154,42 @@ pub enum Whom {
     Me,
 }
 
+/// A text, or one that mentions people of its group. They go in its place, and not beside it: an
+/// older runtime refuses that, where it would send the text alone.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Words {
+    Plain(String),
+    Mentioning(Mentioning),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mentioning {
+    /// With `@` and the digits of each one.
+    text: String,
+    mentions: Vec<String>,
+}
+
+impl Words {
+    pub(crate) fn valid(&self, jid: &str) -> bool {
+        match self {
+            Self::Plain(text) => valid_text(text),
+            Self::Mentioning(Mentioning { text, mentions }) => {
+                let person = |one: &String| valid_chat(one) && !one.ends_with("@g.us");
+                valid_text(text)
+                    && jid.ends_with("@g.us")
+                    && !mentions.is_empty()
+                    && mentions.iter().all(person)
+            }
+        }
+    }
+
+    pub(crate) fn mentions(&self) -> bool {
+        matches!(self, Self::Mentioning(_))
+    }
+}
+
 /// One exact message of the chat.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -192,7 +228,7 @@ impl ActionCommand {
             } => (
                 key,
                 jid,
-                valid_text(text) && quote.as_ref().is_none_or(Selector::valid),
+                text.valid(jid) && quote.as_ref().is_none_or(Selector::valid),
             ),
             Self::React {
                 key,
@@ -433,7 +469,7 @@ impl Failed {
 }
 
 /// `details.reason` of the CLI's refusals. Anything else is not passed on.
-const REASONS: [&str; 48] = [
+const REASONS: [&str; 49] = [
     "connection-not-open",
     "recipient-not-allowed",
     "recipient-not-observed",
@@ -445,6 +481,7 @@ const REASONS: [&str; 48] = [
     "target-not-reactable",
     "cross-domain-route",
     "community-announcement-group",
+    "mentioned-not-in-group",
     "group-not-verified",
     "too-many-uploads",
     "upload-incomplete",

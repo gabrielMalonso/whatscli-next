@@ -3,6 +3,8 @@ import { explain, refusalOf, unsentOf } from '../actions/refusals.ts';
 import type { Act, BridgeEvent, Call, SendMedia } from '../bridge.ts';
 import { isChange } from '../bridge.ts';
 import type { Selector } from '../conversation/address.ts';
+import { asAsked, asSent, silent, trimmed } from '../conversation/mentions.ts';
+import type { Words } from '../conversation/mentions.ts';
 import type { Message } from '../conversation/message.ts';
 import { unquotable } from '../conversation/quoted.ts';
 import {
@@ -269,7 +271,7 @@ export class Shipping extends Listeners {
     joined: boolean,
     online: boolean,
     quote: Answered,
-    text: string,
+    words: Words,
   ): boolean {
     const tray = this.trays.get(jid);
     if (!tray?.items.length || tray.preparing) return false;
@@ -281,7 +283,7 @@ export class Shipping extends Listeners {
         quote,
         'Os arquivos continuam aqui.',
       ) ??
-      (tooLong(text)
+      (tooLong(asSent(words).text)
         ? 'O texto é longo demais para uma mensagem. Divida o texto.'
         : null);
     if (problem) this.set(jid, { problem, joined });
@@ -297,18 +299,18 @@ export class Shipping extends Listeners {
     joined: boolean,
     online: boolean,
     quote: Answered,
-    text = '',
+    words = silent,
   ): boolean {
-    if (!this.ready(jid, joined, online, quote, text)) return false;
+    if (!this.ready(jid, joined, online, quote, words)) return false;
     const { items } = this.trays.get(jid)!;
     this.trays.delete(jid);
-    this.queue(jid, joined, items, quote, text);
+    this.queue(jid, joined, items, quote, words);
     return true;
   }
 
   /** Sends a voice message, which was already heard to be of this chat. */
   speak(jid: string, joined: boolean, voice: Voice, quote: Answered): void {
-    this.queue(jid, joined, [spoken(voice)], quote, '');
+    this.queue(jid, joined, [spoken(voice)], quote, silent);
   }
 
   /** Sends a sticker, and returns the key it has in its chat. The text and the files stay. */
@@ -319,7 +321,7 @@ export class Shipping extends Listeners {
     quote: Answered,
   ): string {
     const file = stuck(sticker, (blob) => this.camera.toUrl(blob));
-    this.queue(jid, joined, [file], quote, '');
+    this.queue(jid, joined, [file], quote, silent);
     return this.shipments.at(-1)!.key;
   }
 
@@ -328,7 +330,7 @@ export class Shipping extends Listeners {
     joined: boolean,
     items: Tray['items'],
     quote: Answered,
-    text: string,
+    words: Words,
   ): void {
     const captioned = items.findIndex(takesText);
     const at = Math.floor(this.now() / 1000);
@@ -343,7 +345,7 @@ export class Shipping extends Listeners {
           from: jid,
           writtenFor: jid,
           joined,
-          text: index === captioned ? text.trim() : '',
+          ...(index === captioned ? trimmed(words) : silent),
           quote: answered?.message ?? null,
           selector: answered?.selector ?? null,
           at,
@@ -402,7 +404,8 @@ export class Shipping extends Listeners {
     }
   }
 
-  private ask({ key, jid, file, text, selector }: Shipment): Promise<unknown> {
+  private ask(item: Shipment): Promise<unknown> {
+    const { key, jid, file, selector } = item;
     const to = { key, jid, ...(selector ? { quote: selector } : {}) };
     if (file.kind === 'sticker') {
       // Nothing of it leaves from here, so it can no longer be cancelled.
@@ -418,7 +421,7 @@ export class Shipping extends Listeners {
     return this.ship(
       this.account,
       key,
-      { ...to, ...describe(file, text) },
+      { ...to, ...describe(file, asAsked(item)) },
       file.blob,
       (progress) => {
         // It comes apart from the answer, so also after it.

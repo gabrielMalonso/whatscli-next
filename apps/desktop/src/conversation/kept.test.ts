@@ -9,6 +9,7 @@ import { Writing } from './writing.ts';
 const pn = '12025550101@s.whatsapp.net';
 const lid = '900000001@lid';
 const other = '12025550102@s.whatsapp.net';
+const group = '120363000000001000@g.us';
 const account = '12025550100';
 const start = 2_000_000;
 
@@ -89,6 +90,7 @@ test('what is in each box is there again when the app opens, with what it answer
   const after = await pc.open();
   assert.deepEqual(after.draft(pn), {
     text: 'Às 18h',
+    mentions: [],
     quote,
     joined: false,
     refused: false,
@@ -204,9 +206,104 @@ test('a file changed by hand gives only what can be of the account', async () =>
   assert.equal(writing.left([other]), null);
   assert.deepEqual(writing.draft(pn), {
     text: 'Oi',
+    mentions: [],
     quote: null,
     joined: false,
     refused: false,
   });
   assert.deepEqual(writing.outbox(), []);
+});
+
+/** Two of one name, so that only the place tells them apart. */
+const ana = { at: 3, said: '@Ana', jid: lid };
+const otherAna = { at: 10, said: '@Ana', jid: other };
+const both = { text: 'Oi @Ana e @Ana', mentions: [ana, otherAna] };
+const put = (writing: Writing, { text, mentions } = both) => {
+  writing.write(group, text);
+  for (const mention of mentions) writing.mention(group, mention);
+};
+
+test('who was mentioned is mentioned after the app opens again, also in texts that are joined', async () => {
+  const pc = computer();
+  const before = await pc.open({ online: false });
+  put(before);
+  before.send(group, () => null);
+  put(before, { text: '  @Ana?', mentions: [{ ...otherAna, at: 2 }] });
+  before.send(group, () => null);
+  put(before);
+  await rest();
+  const after = await pc.open();
+  const { text, mentions } = after.draft(group)!;
+  assert.equal(text, 'Oi @Ana e @Ana\n@Ana?\nOi @Ana e @Ana');
+  assert.deepEqual(mentions, [
+    ana,
+    otherAna,
+    { ...otherAna, at: 15 },
+    { ...ana, at: 24 },
+    { ...otherAna, at: 31 },
+  ]);
+});
+
+test('one that is not confirmed still says who it mentions, and comes back with them', async () => {
+  const pc = computer();
+  const before = await pc.open();
+  pc.be('silent');
+  put(before);
+  before.send(group, () => null);
+  await rest();
+  const { key } = before.outbox()[0]!;
+  pc.be('gone');
+  const after = await pc.open();
+  const [item] = after.outbox();
+  assert.equal(item!.state, 'uncertain');
+  assert.deepEqual(item!.mentions, both.mentions);
+  pc.records.set(key, { attempt: 'uncertain', notSent: 'connection-lost' });
+  pc.be('answers');
+  await after.check();
+  assert.deepEqual(after.draft(group)!.mentions, both.mentions);
+});
+
+test('a mention that is not whole in the file is plain text, and the text stays', async () => {
+  const pc = computer();
+  const read = async (mentions: unknown, jid = group) => {
+    const { text } = both;
+    const sent = { key: 'k', jid, from: jid, text, mentions };
+    pc.change(
+      JSON.stringify({ drafts: [{ jid, text, mentions }], sending: [sent] }),
+    );
+    pc.be('gone');
+    const writing = await pc.open();
+    const [draft, item] = [writing.draft(jid)!, writing.outbox()[0]!];
+    assert.deepEqual([draft.text, item.text], [text, text]);
+    assert.deepEqual(item.mentions, draft.mentions);
+    return draft.mentions;
+  };
+  // As the version before mentions wrote it.
+  assert.deepEqual(await read(undefined), []);
+  for (const wrong of ['x', 3, {}, null, [null, 'x', [], {}]])
+    assert.deepEqual(await read(wrong), []);
+  for (const change of [
+    { at: 3.5 },
+    { at: -11 },
+    { at: '3' },
+    { at: 4 },
+    { at: 300 },
+    { said: '' },
+    { said: '@' },
+    { said: 'Ana', at: 4 },
+    { said: '@An' },
+    { said: '@Bia' },
+    { jid: group },
+    { jid: 'status@broadcast' },
+    { jid: '@lid' },
+    { jid: '12025550102:3@s.whatsapp.net' },
+    { jid: null },
+    // Over the other one.
+    { said: '@Ana e @Ana' },
+  ])
+    // The one beside it still counts.
+    assert.deepEqual(await read([otherAna, { ...ana, ...change }]), [otherAna]);
+  // Not in a chat of two.
+  assert.deepEqual(await read(both.mentions, pn), []);
+  assert.deepEqual(await read(both.mentions), both.mentions);
 });

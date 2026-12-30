@@ -1,0 +1,44 @@
+/* The people of the group, over the text box: seven, and half of the next, which says that there are more. */
+.menu-box.mentionable {
+  position: absolute;
+  bottom: calc(100% + var(--space));
+  left: calc(-1 * var(--separator));
+  width: min(var(--mentionable), 100% + 2 * var(--separator));
+  max-height: min(
+    7.5 * var(--menu-item) + var(--space) + 2 * var(--separator),
+    50vh
+  );
+  transform-origin: var(--space-large) 100%;
+
+  &.leaving {
+    position: fixed;
+    bottom: auto;
+  }
+
+  button {
+    gap: var(--space);
+    padding: 0 var(--space);
+    border: 0;
+    border-radius: var(--radius-inside);
+    background: none;
+  }
+
+  button[aria-selected='true'] {
+    background: var(--selected);
+  }
+
+  .avatar {
+    flex: none;
+    width: var(--avatar-tiny);
+    height: var(--avatar-tiny);
+  }
+
+  bdi {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  small {
+    flex: none;
+  }
+}

@@ -234,9 +234,10 @@ source.search = source.messages;
 // src/group-view.ts: the members only when asked for, and each field only when it is so.
 const contact = source.chats[0].contact;
 const groups = [
-  { onlyThisAccount: true, description: '' },
+  { onlyThisAccount: true, communityAnnouncements: true, description: '' },
   {
     onlyThisAccount: null,
+    communityAnnouncements: null,
     description: null,
     members: [
       { jid: '', pn: '', admin: '', self: true, contact },

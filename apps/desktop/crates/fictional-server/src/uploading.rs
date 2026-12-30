@@ -32,7 +32,6 @@ fn content(request: &Value) -> Option<Value> {
     }
     Some(json!({
         "contentType": format!("{kind}Message"),
-        "text": request["caption"],
         "media": {
             "mimetype": request["mime"].as_str()?, "fileName": request["fileName"], "bytes": bytes,
             "width": request["width"], "height": request["height"], "seconds": request["seconds"],
@@ -63,6 +62,18 @@ pub async fn receive(stream: &mut UnixStream, request: &Value, world: &Shared) -
         )
         .await;
     };
+    let words = lock().words(request, "caption");
+    match words {
+        Ok((caption, mentions)) => {
+            content["text"] = caption;
+            if mentions.is_array() {
+                content["mentions"] = mentions;
+            }
+        }
+        Err((code, reason)) => {
+            return say(stream, refusal_line(request, code, &reason)).await;
+        }
+    }
     let Some(quote) = lock().quote_of(request) else {
         return say(
             stream,

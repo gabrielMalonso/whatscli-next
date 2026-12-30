@@ -192,7 +192,7 @@ impl World {
                 (chat.name.as_deref() == Some("Clube do Balão")).then_some(DESCRIPTION);
             let mut group = json!({
                 "jid": jid, "subject": chat.name, "description": description,
-                "participantCount": 12, "onlyThisAccount": false,
+                "participantCount": 12, "onlyThisAccount": false, "communityAnnouncements": false,
             });
             if members {
                 group["members"] = self.members();
@@ -220,7 +220,7 @@ impl World {
     }
 
     /// One of each kind that the runtime can describe, and in no order.
-    fn members(&self) -> Value {
+    pub(crate) fn members(&self) -> Value {
         let known = |jid: &str| {
             let chat = self.chats.iter().find(|chat| chat.jid == jid);
             chat.map_or(Value::Null, |chat| chat.contact.clone())

@@ -206,6 +206,8 @@ pub enum Fault {
     ForwardOutdated,
     /// The runtime is from before stickers could be sent.
     StickersOutdated,
+    /// The runtime is from before a message could mention someone.
+    MentionsOutdated,
     /// Empty, or more than the runtime takes.
     SendSize,
     /// Not what it was sent as.
@@ -265,6 +267,7 @@ impl Fault {
             Self::VoiceOutdated => "SEND_VOICE_OUTDATED",
             Self::ForwardOutdated => "FORWARD_OUTDATED",
             Self::StickersOutdated => "STICKERS_OUTDATED",
+            Self::MentionsOutdated => "SEND_MENTIONS_OUTDATED",
             Self::SendSize => "SEND_SIZE",
             Self::SendType => "SEND_TYPE",
             Self::NotUploaded => "SEND_NOT_UPLOADED",
@@ -313,6 +316,7 @@ impl Fault {
             Self::VoiceOutdated => "Atualize o runtime desta conta para enviar mensagens de voz.",
             Self::ForwardOutdated => "Atualize o runtime desta conta para encaminhar.",
             Self::StickersOutdated => "Atualize o runtime desta conta para enviar figurinhas.",
+            Self::MentionsOutdated => "Atualize o runtime desta conta para mencionar alguém.",
             Self::SendSize => "O arquivo está vazio ou passa de 64 MB.",
             Self::SendType => "O arquivo não é do tipo que parece. Envie como documento.",
             Self::NotUploaded => "O arquivo não subiu para o WhatsApp.",

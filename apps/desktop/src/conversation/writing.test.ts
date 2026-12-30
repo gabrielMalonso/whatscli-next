@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import type { Act, ActionCommand, Call } from '../bridge.ts';
 import { readMessages } from './message.ts';
 import type { Message } from './message.ts';
-import { quotable, withOutgoing, Writing, Writings } from './writing.ts';
+import { withOutgoing } from './outgoing.ts';
+import { quotable, Writing, Writings } from './writing.ts';
 
 const pn = '12025550101@s.whatsapp.net';
 const lid = '900000001@lid';
@@ -750,4 +751,55 @@ test('what is on its way is the newest, and what nobody knows stays at its time'
   // Its place is before what is loaded, so it waits for it.
   assert.deepEqual(texts([at(2100)], true), ['nova', '2100']);
   assert.deepEqual(texts([at(2100)]), ['nova', '2100', 'incerta']);
+});
+
+test('a mention goes with its text wherever the text goes, and leaves as an address', async () => {
+  const { writing, asked, answers, rest, moment, send } = setup();
+  const said = '@Ana Souza';
+  const names = (jid = group) =>
+    writing.draft(jid)?.mentions.map(({ at, jid }) => [at, jid]);
+  writing.write(group, ` ${said} `, said.length + 2);
+  writing.mention(group, { at: 1, said, jid: lid });
+  writing.write(group, ` ${said} vem?`, said.length + 6);
+  // An answer keeps them too.
+  const quote = message({ jid: group, participant: other });
+  writing.quote(group, quote);
+  writing.quote(group, null);
+  assert.deepEqual(names(), [[1, lid]]);
+
+  send(group);
+  await rest();
+  const words = { text: '@900000001 vem?', mentions: [lid] };
+  assert.deepEqual(asked[0]!.text, words);
+  const [drawn] = withOutgoing([], writing.outbox(), account, false, noKey);
+  assert.deepEqual([drawn!.text, drawn!.mentions], [words.text, [lid]]);
+  // It waits for the connection, and is asked again whole.
+  answers[0]!.fail({ code: 'NOT_CONNECTED', sent: 'no' });
+  await rest();
+  await moment();
+  assert.deepEqual(asked[1]!.text, words);
+
+  // Refused, it is back in the box, before what is there by now.
+  writing.write(group, `E ${said}`, said.length + 2);
+  writing.mention(group, { at: 2, said, jid: other });
+  answers[1]!.fail({
+    code: 'PRECONDITION_FAILED',
+    reason: 'mentioned-not-in-group',
+    sent: 'no',
+  });
+  await rest();
+  assert.match(writing.notice(group)!, /não está mais no grupo/);
+  assert.equal(writing.draft(group)!.text, `${said} vem?\nE ${said}`);
+  assert.deepEqual(names(), [
+    [0, lid],
+    [said.length + 8, other],
+  ]);
+  // The first name is taken out, and the second person is still the second.
+  writing.write(group, ` vem?\nE ${said}`, 0);
+  send(group);
+  await rest();
+  assert.deepEqual(asked[2]!.text, {
+    text: 'vem?\nE @12025550102',
+    mentions: [other],
+  });
 });

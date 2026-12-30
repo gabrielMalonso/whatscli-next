@@ -6,7 +6,7 @@ import type { History } from './history.ts';
 import { itemsOf } from './message.ts';
 import type { Message, Sender } from './message.ts';
 import type { People } from './people.ts';
-import { withOutgoing } from './writing.ts';
+import { withOutgoing } from './outgoing.ts';
 import type { Writing } from './writing.ts';
 
 /**

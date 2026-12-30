@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
+import type { AccountView } from '../accounts.ts';
 import { EmojiButton } from '../emoji/EmojiButton.tsx';
 import { useSuggestions } from '../emoji/Suggestions.tsx';
 import { formatPhone } from '../list/text.ts';
@@ -17,6 +18,8 @@ import type { Favoring } from '../stickers/favoring.ts';
 import type { OnSticker } from '../stickers/StickerButton.tsx';
 import type { Shipping, Tray } from '../sending/shipping.ts';
 import { Answering } from './Answering.tsx';
+import { Marks, useMentioning } from './Mentioning.tsx';
+import { silent } from './mentions.ts';
 import type { Message } from './message.ts';
 import type { Author } from './Row.tsx';
 import { writable } from './address.ts';
@@ -27,7 +30,7 @@ import './composer.css';
 
 /** The text box of one chat, or its voice message. Only its key, the button or a sticker sends, once a press. */
 export function Composer({
-  account: id,
+  account: owner,
   whose,
   writing,
   jid,
@@ -46,7 +49,7 @@ export function Composer({
   holder,
 }: {
   /** The one of the chat. */
-  account: string;
+  account: AccountView;
   /** The account that answers, when it has to be said. It is that of the chat, always. */
   whose: Named | null;
   writing: Writing;
@@ -92,7 +95,8 @@ export function Composer({
   }, [speaking, box]);
   // Nobody is recorded out of sight: another chat, another account, or messages being chosen.
   useEffect(() => () => void recording.pause(), [recording]);
-  const text = draft?.text ?? '';
+  const words = draft ?? silent;
+  const { text } = words;
   const waits = !!tray && (tray.items.length > 0 || tray.preparing > 0);
   const quote = draft?.quote ? latest(draft.quote) : null;
   const cancel = () => {
@@ -100,15 +104,25 @@ export function Composer({
     box.current?.focus();
   };
   const suggestions = useSuggestions(box, text);
+  const mentioning = useMentioning(box, words, owner, jid, writing);
+  const look = () => {
+    suggestions.look();
+    mentioning.look();
+  };
+  const closeLists = () => {
+    suggestions.close();
+    mentioning.close();
+  };
   const keys = useTextBox(box, onSend);
   const onKeyDown = (event: KeyboardEvent) => {
     if (composing(event.nativeEvent)) return;
-    // First: an Enter that chooses an emoji never sends.
-    if (suggestions.takes(event)) {
+    // First: an Enter that chooses an emoji or a person never sends.
+    if (suggestions.takes(event) || mentioning.takes(event)) {
       event.preventDefault();
       event.stopPropagation();
       return;
     }
+    mentioning.grasp(event);
     if (event.key === 'Escape' && quote) cancel();
     else if (!keys.takes(event)) return;
     event.preventDefault();
@@ -199,9 +213,10 @@ export function Composer({
               disabled={!onFiles}
               onFiles={(files, as) => onFiles?.(files, as)}
             />
-            <EmojiButton box={box} onOpen={suggestions.close} />
+            <EmojiButton box={box} onOpen={closeLists} />
             {/* The copy gives the box its height: measuring it would move the messages. */}
             <div className="field" data-text={`${text}\n`}>
+              {words.mentions.length > 0 && <Marks words={words} />}
               <textarea
                 ref={box}
                 rows={1}
@@ -213,21 +228,27 @@ export function Composer({
                 }
                 value={text}
                 onChange={(event) => {
-                  writing.write(jid, event.target.value);
+                  const { value, selectionEnd } = event.target;
+                  const { inputType } = event.nativeEvent as InputEvent;
+                  // After an undo the caret does not say where the change was.
+                  const undone = inputType?.startsWith('history');
+                  writing.write(jid, value, undone ? null : selectionEnd);
                   keys.changed(event);
-                  suggestions.look();
+                  look();
                 }}
-                onSelect={suggestions.look}
-                onBlur={suggestions.close}
+                onSelect={look}
+                onBlur={closeLists}
                 onKeyDown={onKeyDown}
                 {...keys.props}
                 {...suggestions.props}
+                {...mentioning.props}
               />
             </div>
             {suggestions.strip}
+            {mentioning.list}
             {account}
             <StickerButton
-              account={id}
+              account={owner.account}
               box={box}
               onSticker={onSticker}
               favoring={favoring}

@@ -1,0 +1,254 @@
+import { record as fields } from '../json.ts';
+import { list, number, text as string } from '../list/rows.ts';
+import { oneLine, plainSearch } from '../list/text.ts';
+import type { Group } from '../panel/group.ts';
+
+/** Someone chosen to be mentioned, at one place of a text. */
+export type Mention = {
+  readonly at: number;
+  /** As the text has it, with its `@`. */
+  readonly said: string;
+  /** The address by which the group names them. */
+  readonly jid: string;
+};
+/** What the person writes: with names, which only `mentions` ties to someone. */
+export type Words = {
+  readonly text: string;
+  readonly mentions: readonly Mention[];
+};
+export const silent: Words = { text: '', mentions: [] };
+
+const end = ({ at, said }: Mention): number => at + said.length;
+const moved = (by: number) => (mention: Mention) => ({
+  ...mention,
+  at: mention.at + by,
+});
+/** Whether the name is still whole there. "@Anas" does not mention "Ana". */
+const stands =
+  (text: string) =>
+  (mention: Mention): boolean =>
+    text.startsWith(mention.said, mention.at) &&
+    !/^[\p{L}\p{N}]/u.test(text.slice(end(mention)));
+
+const together = (one: string, other: string): number => {
+  let same = 0;
+  while (same < one.length && one[same] === other[same]) same++;
+  return same;
+};
+const togetherAtEnd = (one: string, other: string): number => {
+  let same = 0;
+  while (same < one.length && one.at(-1 - same) === other.at(-1 - same)) same++;
+  return same;
+};
+
+/**
+ * Who is still mentioned once the text changed: each one that the change did not touch, where it is
+ * now. `caret` is where the change ended, and tells which of two equal names was taken out. Without
+ * it, those that could be either are plain text from then on.
+ */
+export function afterChange(
+  { text: before, mentions }: Words,
+  text: string,
+  caret: number | null,
+): readonly Mention[] {
+  if (!mentions.length) return mentions;
+  const shorter = Math.min(before.length, text.length);
+  let left = Math.min(together(before, text), shorter);
+  let right = Math.min(togetherAtEnd(before, text), shorter);
+  const after = caret === null ? null : text.length - caret;
+  if (after !== null && after <= right) {
+    right = after;
+    left = Math.min(left, shorter - right);
+  } else if (left + right > shorter)
+    [left, right] = [shorter - right, shorter - left];
+  const by = text.length - before.length;
+  return mentions
+    .flatMap((mention) => {
+      if (end(mention) <= left) return [mention];
+      return mention.at >= before.length - right ? [moved(by)(mention)] : [];
+    })
+    .filter(stands(text));
+}
+
+/** With one more, if the text has it there. */
+export const withMention = (
+  { text, mentions }: Words,
+  one: Mention,
+): Words => ({
+  text,
+  mentions: stands(text)(one) ? [...mentions, one] : mentions,
+});
+
+export function trimmed({ text, mentions }: Words): Words {
+  const by = text.trimStart().length - text.length;
+  return { text: text.trim(), mentions: mentions.map(moved(by)) };
+}
+
+/**
+ * Those that a text kept in a file still has, each only when it is whole: in its place, apart from
+ * the others and with an exact address. Any other is plain text.
+ */
+export function mentionsIn(text: string, kept: unknown): readonly Mention[] {
+  const found: Mention[] = [];
+  for (const row of list(kept).map(fields)) {
+    const [at, said, jid] = [
+      number(row?.at),
+      string(row?.said),
+      string(row?.jid),
+    ];
+    if (at === null || !Number.isInteger(at) || at < 0) continue;
+    if (!said || !/^@./su.test(said)) continue;
+    if (!jid || !/^\d+@(s\.whatsapp\.net|lid)$/.test(jid)) continue;
+    const one = { at, said, jid };
+    const isApart = found.every(
+      (other) => end(other) <= at || end(one) <= other.at,
+    );
+    if (isApart && stands(text)(one)) found.push(one);
+  }
+  return found;
+}
+
+/** The first, and the second in the line below it. */
+export const joined = (first: Words, second: Words): Words =>
+  second.text
+    ? {
+        text: `${first.text}\n${second.text}`,
+        mentions: [
+          ...first.mentions,
+          ...second.mentions.map(moved(first.text.length + 1)),
+        ],
+      }
+    : { text: first.text, mentions: first.mentions };
+
+/** The mention that ends at the caret, which one Backspace takes out whole. */
+export const endingAt = (
+  mentions: readonly Mention[],
+  caret: number,
+): [from: number, to: number] | null => {
+  const found = mentions.find((mention) => end(mention) === caret);
+  return found ? [found.at, caret] : null;
+};
+
+/** The text in parts, for the box to paint those that mention someone. */
+export function parts({
+  text,
+  mentions,
+}: Words): { text: string; mention: boolean }[] {
+  const found: { text: string; mention: boolean }[] = [];
+  let at = 0;
+  for (const mention of mentions.toSorted((a, b) => a.at - b.at)) {
+    found.push({ text: text.slice(at, mention.at), mention: false });
+    found.push({ text: mention.said, mention: true });
+    at = end(mention);
+  }
+  return [...found, { text: text.slice(at), mention: false }];
+}
+
+const digits = (jid: string): string => jid.slice(0, jid.indexOf('@'));
+
+/** As WhatsApp writes it: each name is the digits of its address, and `mentions` says whose. */
+export function asSent(words: Words): { text: string; mentions: string[] } {
+  let text = '';
+  let at = 0;
+  const { mentions } = words;
+  for (const mention of mentions.toSorted((a, b) => a.at - b.at)) {
+    text += `${words.text.slice(at, mention.at)}@${digits(mention.jid)}`;
+    at = end(mention);
+  }
+  return {
+    text: text + words.text.slice(at),
+    mentions: [...new Set(mentions.map(({ jid }) => jid))],
+  };
+}
+/** A text as the runtime takes it. With someone in it, an older one refuses it. */
+export const asAsked = (
+  words: Words,
+): string | { text: string; mentions: string[] } =>
+  words.mentions.length ? asSent(words) : words.text;
+
+/** Someone of the group that a message can mention. */
+export type Mentionable = {
+  readonly jid: string;
+  /** Their name, or the number of who has none. */
+  readonly name: string;
+  /** What tells them from another one, when the name does not. */
+  readonly detail: string | null;
+};
+
+const { compare } = new Intl.Collator('pt-BR', { numeric: true });
+/** The "~" of a name that the account did not save. */
+const isOwnName = (name: string): boolean => name.startsWith('~');
+const plainName = (name: string): string => plainSearch(name.replace(/^~/, ''));
+
+/**
+ * Who a message to a group can mention, in the order of WhatsApp Web: the names that the account
+ * saved, then those that people gave themselves, then the numbers. Never the account, nor someone
+ * with no name and no number, whom nobody could tell from another.
+ */
+export function mentionable(group: Group | null): readonly Mentionable[] {
+  if (!group?.members || group.announcements) return [];
+  const people = group.members.flatMap(({ jid, name, phone, self }) =>
+    jid && !self && (name ?? phone)
+      ? [{ jid, name: oneLine((name ?? phone)!), phone, named: name !== null }]
+      : [],
+  );
+  const times = new Map<string, number>();
+  for (const { name } of people)
+    times.set(plainName(name), (times.get(plainName(name)) ?? 0) + 1);
+  const order = ({ name, named }: (typeof people)[number]) =>
+    !named ? 2 : isOwnName(name) ? 1 : 0;
+  return people
+    .sort(
+      (a, b) =>
+        order(a) - order(b) || compare(plainName(a.name), plainName(b.name)),
+    )
+    .map(({ jid, name, phone, named }) => {
+      const shared = times.get(plainName(name))! > 1;
+      return {
+        jid,
+        name,
+        detail:
+          named && (shared || isOwnName(name))
+            ? (phone ?? (shared ? 'Número desconhecido' : null))
+            : null,
+      };
+    });
+}
+
+const most = 15;
+
+/** Those with a word that begins so, without regard to accents. A number, only of who has no name. */
+export function findPeople(
+  people: readonly Mentionable[],
+  query: string,
+): readonly Mentionable[] {
+  const wanted = plainName(query);
+  const number = /^\+?\d+$/.test(query) && query.replace('+', '');
+  const found = people.filter(({ name }) => {
+    const plain = plainName(name);
+    for (let at = -1; (at = plain.indexOf(wanted, at + 1)) >= 0;)
+      if (!/[\p{L}\p{N}]$/u.test(plain.slice(0, at))) return true;
+    return (
+      !!number &&
+      name.startsWith('+') &&
+      name.replace(/\D/g, '').startsWith(number)
+    );
+  });
+  return found.slice(0, most);
+}
+
+/** The `@` before the caret and the letters after it, when they can still be someone's name. */
+export function typedAt(
+  { text, mentions }: Words,
+  caret: number,
+): { from: number; query: string } | null {
+  const [found, query] =
+    /(?<![\p{L}\p{N}_])@([^\s@()[\]{}<>]*)$/u.exec(text.slice(0, caret)) ?? [];
+  if (found === undefined || /^[\p{L}\p{N}]/u.test(text.slice(caret)))
+    return null;
+  const from = caret - found.length;
+  // What was chosen is there already.
+  return mentions.some((mention) => mention.at <= from && from < end(mention))
+    ? null
+    : { from, query: query! };
+}

@@ -250,6 +250,24 @@ test('who a text mentions has a name, a telephone or no name, but never the numb
   );
 });
 
+test('who is mentioned from here keeps the name that the group gave, until the contact has one', async () => {
+  const { people, state } = setup();
+  people.introduce(lid, '~Pipa');
+  await settle();
+  // The contact alone does not know who the LID is.
+  assert.equal(people.mentioned(lid), '~Pipa');
+  const other = { jid: lid, phone: null, status: 'conflict' };
+  state.contacts.set(lid, contact({}, other));
+  people.reread(lid);
+  await settle();
+  assert.equal(people.mentioned(lid), 'Contato sem nome');
+  const found = contact({ notify: 'Pipa Vermelha' }, { jid: lid });
+  state.contacts.set(lid, found);
+  people.reread(lid);
+  await settle();
+  assert.equal(people.mentioned(lid), '~Pipa Vermelha');
+});
+
 test('the ticks hide a read only in a direct chat of an account without read receipts', () => {
   const [person, lid] = ['12025550101@s.whatsapp.net', '90001@lid'];
   for (const [status, jid, readReceipts, shown] of [

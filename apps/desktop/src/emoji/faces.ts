@@ -61,7 +61,8 @@ export class Typed {
     const { text: before, from, to } = this;
     // Only a quote was bent. The caret goes back to where it was after this.
     if (text === before) return;
-    const typed = typing.test(kind);
+    // A name chosen from a list comes whole, with its space, and what looks like a face in it is not.
+    const typed = typing.test(kind) && !/\S\s/.test(came ?? '');
     // A new line comes without saying what it is.
     const length = typed && kind.startsWith('i') ? (came ?? '\n').length : 0;
     const start = Math.max(0, caret - length);

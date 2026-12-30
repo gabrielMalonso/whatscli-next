@@ -35,6 +35,7 @@ const candidates = {
   dialog: 'dialog, [role=dialog]',
   group: '[role=group]',
   alert: '[role=alert]',
+  listbox: '[role=listbox]',
   progressbar: '[role=progressbar]',
   region: 'section[aria-label], [role=region]',
 } as const;
@@ -42,6 +43,7 @@ export type Role = keyof typeof candidates;
 
 const keys = {
   Enter: '\uE007',
+  Backspace: '\uE003',
   Escape: '\uE00C',
   Tab: '\uE004',
   ArrowLeft: '\uE012',
