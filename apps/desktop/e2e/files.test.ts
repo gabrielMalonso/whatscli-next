@@ -309,8 +309,8 @@ scenario(
   'a document goes whole to the downloads without a question and replaces nothing, or where the person chooses',
   async (world) => {
     const page = await world.open();
-    // Room for the document below the message that leads to it.
-    await page.resize(960, 850);
+    // Room for the document below the message that leads to it, and in the list over the toasts.
+    await page.resize(960, 980);
     const [account] = world.accounts;
     // It has no words to search for, so the way to it is a message nearby.
     await goTo(page, chat, 'Só o celular ainda tem este');

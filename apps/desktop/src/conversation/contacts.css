@@ -4,11 +4,8 @@
 }
 
 .bubble > .contacts {
-  /* Closer to the edge than the text, as other cards. */
-  margin: 0 calc(var(--bubble-top) - var(--bubble-side)) calc(var(--space) / 2);
-  overflow: hidden;
-  border-radius: var(--radius-small);
-  background: var(--shade);
+  /* As far from each edge of the bubble: the hour is in it, and no line is only for that. */
+  margin: 0 calc(var(--bubble-top) - var(--bubble-side));
 
   ul {
     margin: 0;
@@ -20,12 +17,10 @@
     display: flex;
     gap: var(--space);
     align-items: center;
-    padding: var(--space);
   }
 
-  li + li,
-  .others {
-    border-top: var(--separator) solid var(--line);
+  li + li {
+    margin-top: calc(var(--space) * 1.5);
   }
 
   li > div {
@@ -44,9 +39,14 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0 var(--space);
-    align-items: baseline;
-    justify-content: space-between;
+    align-items: center;
+    justify-content: flex-end;
     width: 100%;
+
+    /* The hour and the icon are at the end, also in a line of their own. */
+    > :is(.phone, .size:first-child) {
+      margin-right: auto;
+    }
   }
 
   .saved {
@@ -61,17 +61,17 @@
     font-size: var(--font-size-small);
   }
 
-  > .problem {
-    padding: 0 var(--space) var(--space);
-    text-align: center;
+  .meta {
+    float: none;
+    margin-left: 0;
   }
 
-  :is(.phone, .face, .talk, .others) {
+  :is(.phone, .face, .others) {
     border-width: 0;
     background: none;
   }
 
-  :is(.face, .talk:not(.others)) {
+  .face {
     padding: 0;
     border-radius: 0;
   }
@@ -87,18 +87,37 @@
     }
   }
 
+  /* As large as the picture, on the other side of what is said. Of more numbers, one in each line. */
   .talk {
-    color: var(--main-text);
-    font-size: var(--font-size-small);
-    font-weight: var(--font-weight-strong);
+    --plate: var(--selected);
+    --resting: var(--text);
 
-    &:hover {
-      text-decoration: underline;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--avatar-small);
+    height: var(--avatar-small);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-full);
+
+    > .icon {
+      width: var(--icon-menu);
+      height: var(--icon-menu);
     }
 
     &[aria-busy='true'] {
       opacity: 0.5;
     }
+  }
+
+  .dial:has(> .talk) + .dial {
+    margin-top: calc(var(--space) / 2);
+  }
+
+  .dial > .talk {
+    height: var(--avatar-tiny);
+    border-radius: var(--radius-small);
   }
 
   .phone {
@@ -122,17 +141,22 @@
     }
   }
 
+  /* The foot of the bubble, from edge to edge. */
   .others {
-    width: 100%;
-    border-top-width: var(--separator);
-    border-radius: 0;
-    color: var(--main-text);
-    font-size: var(--font-size);
+    display: block;
+    width: calc(100% + 2 * var(--bubble-top));
+    margin: var(--bubble-top) calc(-1 * var(--bubble-top))
+      calc(-1 * var(--bubble-bottom));
+    padding: var(--space);
+    border-top: var(--separator) solid var(--line);
+    border-radius: var(--radius-medium);
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    font-size: var(--font-size-small);
     font-weight: var(--font-weight-strong);
 
     &:hover {
       background: var(--hover);
-      text-decoration: none;
     }
   }
 }

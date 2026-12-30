@@ -1,4 +1,5 @@
 import { useContext, useState, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import { copyText } from '../actions/copy.ts';
 import { below, opens } from '../actions/Floating.tsx';
 import { Avatar } from '../list/Avatar.tsx';
@@ -45,18 +46,18 @@ function Saved({ phone, name }: { phone: string; name: string | null }) {
   );
 }
 
-/** "Conversar", and why it did not open. Nothing for a number that cannot begin a chat. */
+/** "Conversar", which is only an icon. Nothing for a number that cannot begin a chat. */
 function Talk({
   phone,
   id,
-  alone = false,
-  opening: { open, asking, problem },
+  alone,
+  opening: { open, asking },
 }: {
   phone: string;
   /** Of this button, among those of the message. */
   id: string;
   /** There is no other in the message. */
-  alone?: boolean;
+  alone: boolean;
   opening: Opening;
 }) {
   const people = useContext(PeopleContext)!;
@@ -64,27 +65,28 @@ function Talk({
   const number = pn && numberOf({ ...someoneOf(people, pn), phone });
   if (!number) return null;
   return (
-    <>
-      <button
-        type="button"
-        className={alone ? 'talk others' : 'talk'}
-        aria-label={alone ? undefined : `Conversar: ${phone}`}
-        aria-busy={asking === id}
-        onClick={() => void open({ addresses: [pn], number }, id)}
-      >
-        {alone && <Icon name="chat" />} Conversar
-      </button>
-      {problem?.key === id && (
-        <p role="status" className="problem">
-          {problem.why}
-        </p>
-      )}
-    </>
+    <button
+      type="button"
+      className="talk only-icon"
+      title="Conversar"
+      aria-label={alone ? 'Conversar' : `Conversar: ${phone}`}
+      aria-busy={asking === id}
+      onClick={() => void open({ addresses: [pn], number }, id)}
+    >
+      <Icon name="chat" />
+    </button>
   );
 }
 
 /** The contacts that a message brings, with their numbers and the way to a chat with each. */
-export function Contacts({ contacts }: { contacts: readonly SharedContact[] }) {
+export function Contacts({
+  contacts,
+  meta,
+}: {
+  contacts: readonly SharedContact[];
+  /** The hour of the message: at the end of the last line, so that no line is only for it. */
+  meta: ReactNode;
+}) {
   const hold = useContext(HoldContext);
   const people = useContext(PeopleContext)!;
   const { account, onChat, onPerson } = useContext(SharingContext)!;
@@ -93,14 +95,13 @@ export function Contacts({ contacts }: { contacts: readonly SharedContact[] }) {
   const [open, setOpen] = useState(false);
   const others = contacts.length - most;
   const shown = open ? contacts : contacts.slice(0, most);
-  const only = contacts.length === 1 ? contacts[0]!.phones : [];
-  const alone = only.length === 1;
   return (
     <div className="contacts">
       <ul>
         {shown.map(({ name, phones }, index) => {
           const [pn, another] = phones.flatMap((phone) => pnOf(phone) ?? []);
           const title = name ?? 'Contato sem nome';
+          const hour = index === shown.length - 1 && meta;
           const picture = (jid: string) => (
             <Avatar account={account.account} jid={jid} name={name} />
           );
@@ -143,26 +144,49 @@ export function Contacts({ contacts }: { contacts: readonly SharedContact[] }) {
                     <span className="selectable">{title}</span>
                   </strong>
                 )}
-                {phones.map((phone) => (
-                  <div key={phone} className="dial">
-                    <Phone phone={phone} />
-                    <Saved phone={phone} name={name} />
-                    {!alone && (
-                      <Talk
-                        phone={phone}
-                        id={`${index} ${phone}`}
-                        opening={opening}
-                      />
-                    )}
+                {phones.map((phone, at) => {
+                  const id = `${index} ${phone}`;
+                  return (
+                    <div key={phone} className="dial">
+                      <Phone phone={phone} />
+                      {at === phones.length - 1 && hour}
+                      <Saved phone={phone} name={name} />
+                      {phones.length > 1 && (
+                        <Talk
+                          phone={phone}
+                          id={id}
+                          alone={false}
+                          opening={opening}
+                        />
+                      )}
+                      {opening.problem?.key === id && (
+                        <p role="status" className="problem">
+                          {opening.problem.why}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+                {!phones.length && (
+                  <div className="dial">
+                    <span className="size">Sem número</span>
+                    {hour}
                   </div>
-                ))}
-                {!phones.length && <span className="size">Sem número</span>}
+                )}
               </div>
+              {/* Of one number, beside all that is said of the contact. */}
+              {phones.length === 1 && (
+                <Talk
+                  phone={phones[0]!}
+                  id={`${index} ${phones[0]}`}
+                  alone={contacts.length === 1}
+                  opening={opening}
+                />
+              )}
             </li>
           );
         })}
       </ul>
-      {alone && <Talk phone={only[0]!} id="" alone opening={opening} />}
       {others > 0 && (
         <button
           type="button"
