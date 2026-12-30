@@ -376,6 +376,28 @@ test('without proof it is asked about under its key, and never sent again', asyn
   assert.equal(shipping.find(key)!.state, 'refused');
 });
 
+test('a file that loses its answer while another is asked about is asked about too', async () => {
+  const { shipping, asked, records } = start();
+  await shipping.add(chat, false, [pdf('a.pdf'), pdf('b.pdf')], 'document');
+  shipping.send(chat, false, true, null);
+  asked[0]!.fail({ code: 'TIMEOUT', sent: 'unknown' });
+  await settled();
+  let answer = (_record: unknown) => {};
+  records.set(
+    asked[0]!.request.key,
+    new Promise((resolve) => (answer = resolve)),
+  );
+  const check = shipping.check();
+  const { key } = asked[1]!.request;
+  records.set(key, { notSent: 'upload-failed' });
+  asked[1]!.fail({ code: 'TIMEOUT', sent: 'unknown' });
+  await settled();
+  answer(null);
+  await check;
+  assert.equal(shipping.find(key)!.state, 'refused');
+  assert.equal(asked.length, 2);
+});
+
 test('what waits or is leaving can be given up, and what is whole cannot', async () => {
   const { shipping, asked, stopped, urls } = start();
   await shipping.add(chat, false, [photo('1.jpg'), photo('2.jpg')], 'media');

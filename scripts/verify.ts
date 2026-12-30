@@ -5,7 +5,6 @@ import {
   type ChildProcess,
 } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 
 /**
  * One command for every check this branch can break:
@@ -236,7 +235,7 @@ async function main(args: string[]): Promise<void> {
   if (failed.length) process.exitCode = 1;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (import.meta.main) {
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
     process.on(signal, () => {
       for (const child of running) stop(child, signal);

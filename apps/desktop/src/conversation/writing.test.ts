@@ -155,6 +155,26 @@ test('an unknown end is never sent again, and later evidence settles it', async 
   );
 });
 
+test('a text that loses its answer while another is asked about is asked about too', async () => {
+  const { writing, asked, answers, requests, rest, send } = setup();
+  writing.write(pn, 'Oi');
+  send();
+  writing.write(other, 'Olá');
+  send(other);
+  await rest();
+  let answer = (_record: unknown) => {};
+  requests.set(asked[0]!.key, new Promise((resolve) => (answer = resolve)));
+  answers[0]!.fail({ code: 'TIMEOUT', sent: 'unknown' });
+  await rest();
+  requests.set(asked[1]!.key, { ...returned(), acceptance: 'server-ack' });
+  answers[1]!.fail({ code: 'TIMEOUT', sent: 'unknown' });
+  await rest();
+  answer(null);
+  await rest();
+  assert.deepEqual(states(writing), ['uncertain', 'accepted']);
+  assert.equal(asked.length, 2);
+});
+
 test('a refusal gives the text back, before what was written meanwhile', async () => {
   const { writing, answers, rest, send } = setup();
   writing.write(pn, 'Primeira');
