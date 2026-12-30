@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, pbkdf2 } from 'node:crypto';
-import { mkdtempSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import type { WASocket } from 'baileys';
@@ -14,6 +12,7 @@ import { Store } from '../src/store.js';
 import { voice, voiceFile } from './fixtures/media-daemon.js';
 import { opus } from './fixtures/sounds.js';
 import { animated } from './fixtures/stickers.js';
+import { temporary } from './helpers.js';
 import { keyServer } from './sdk-shapes/fixtures.js';
 import { ANA, Device, jids, ME, offlineSdk } from './sdk-shapes/harness.js';
 
@@ -46,11 +45,11 @@ type Setup = {
 /** One send through the pinned SDK's own socket; only the transport is played by the test. */
 async function send({ kind, upload, devices, sound }: Setup) {
   const file = files[kind] ?? plain;
-  const temporary = mkdtempSync(join(tmpdir(), 'send-media-'));
+  const folder = temporary();
   const before = process.env.TMPDIR;
-  const store = new Store(mkdtempSync(join(tmpdir(), 'send-media-store-')));
+  const store = new Store(temporary());
   const sdk = await offlineSdk();
-  process.env.TMPDIR = temporary;
+  process.env.TMPDIR = folder;
   const onDisk: string[] = [];
   let uploads = 0;
   try {
@@ -80,7 +79,7 @@ async function send({ kind, upload, devices, sound }: Setup) {
       },
       waUploadToServer: async (...args) => {
         uploads++;
-        onDisk.push(...readdirSync(temporary));
+        onDisk.push(...readdirSync(folder));
         if (upload === 'slow') await delay(45_000);
         return upload && (upload !== 'half' || uploads === 1)
           ? { mediaUrl: 'https://mmg.whatsapp.net/up', directPath: '/up' }
@@ -149,7 +148,7 @@ async function send({ kind, upload, devices, sound }: Setup) {
       phases,
       uploads,
       onDisk,
-      left: readdirSync(temporary),
+      left: readdirSync(folder),
       relayed: sdk.sent.filter(({ tag }) => tag === 'message').length,
     };
   } finally {

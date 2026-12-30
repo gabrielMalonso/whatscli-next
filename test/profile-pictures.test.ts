@@ -1,14 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import {
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
@@ -19,6 +12,7 @@ import { configureObservability } from '../src/observability.js';
 import { parseCommand } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
+import { temporary } from './helpers.js';
 
 // Fictional identities only.
 const me = '12025550199@s.whatsapp.net';
@@ -76,8 +70,7 @@ function runtime(
     seed?: (store: Store) => void;
   } = {},
 ) {
-  const directory =
-    options.directory ?? mkdtempSync(join(tmpdir(), 'pictures-'));
+  const directory = options.directory ?? temporary();
   if (!options.directory) {
     const seed = new Store(directory);
     const creds = initAuthCreds();
@@ -605,7 +598,7 @@ test('media delete-all erases the pictures too, and a wrong number erases nothin
 test('a backup has no profile pictures, also with media, and says so', async () => {
   const f = runtime();
   await f.bring(pn);
-  const path = join(mkdtempSync(join(tmpdir(), 'pictures-backup-')), 'copy');
+  const path = join(temporary(), 'copy');
   const result = (await f.live.execute({
     command: 'backup',
     path,

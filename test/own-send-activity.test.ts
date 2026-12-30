@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { proto } from 'baileys';
 import type { WAMessage } from 'baileys';
@@ -9,6 +6,7 @@ import { perform } from '../src/operations.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { Operation } from '../src/store.js';
+import { temporary } from './helpers.js';
 
 // A message this CLI sent moves its chat, as in WhatsApp (docs/decisions.md).
 
@@ -29,7 +27,7 @@ const incoming = (chat: string, id: string, timestamp: number): WAMessage => ({
 });
 
 async function withStore(use: (store: Store) => Promise<void>): Promise<void> {
-  const store = new Store(mkdtempSync(join(tmpdir(), 'own-send-activity-')));
+  const store = new Store(temporary());
   try {
     // `other` was active after `jid` and the group.
     for (const [chat, at] of [
@@ -342,7 +340,7 @@ test('a late receipt does not move a chat deleted since and started again', () =
 
 test('the start seeds the unread numbers, then fills the activity, and a failed fill stops nothing', async () => {
   for (const fails of [false, true]) {
-    const directory = mkdtempSync(join(tmpdir(), 'own-send-activity-'));
+    const directory = temporary();
     const start = async () => {
       const runtime = createRuntime({ dataDir: directory, connect: false });
       await runtime.close();

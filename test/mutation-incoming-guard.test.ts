@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { proto } from 'baileys';
 import type { WAMessage } from 'baileys';
@@ -12,7 +9,7 @@ import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { connected } from './fixtures/connected.js';
-import { fakeDaemon, runCli } from './helpers.js';
+import { fakeDaemon, runCli, temporary } from './helpers.js';
 
 const jid = '12025550101@s.whatsapp.net';
 
@@ -75,7 +72,7 @@ const nonReplies: WAMessage[] = [
 ];
 
 function fixture(seed: WAMessage[], duringModify?: () => void) {
-  const directory = mkdtempSync(join(tmpdir(), 'incoming-guard-'));
+  const directory = temporary();
   const store = new Store(directory);
   store.observeChat({ id: jid, unreadCount: 1, archived: false });
   for (const message of seed) store.observeMessage(message);
@@ -373,7 +370,7 @@ for (const [name, late] of [
 test('in groups only call offers and content-free envelopes are skipped', () => {
   const group = '120363000000000001@g.us';
   const member = '12025550199@s.whatsapp.net';
-  const store = new Store(mkdtempSync(join(tmpdir(), 'incoming-guard-group-')));
+  const store = new Store(temporary());
   const from = (
     id: string,
     message: NonNullable<WAMessage['message']>,
@@ -861,7 +858,7 @@ test('a deleted undecryptable reply does not block the guard, and a re-delivery 
 test('in groups a key that starts counting moves after messages stored meanwhile', () => {
   const group = '120363000000000001@g.us';
   const member = '12025550199@s.whatsapp.net';
-  const store = new Store(mkdtempSync(join(tmpdir(), 'incoming-guard-gmove-')));
+  const store = new Store(temporary());
   const from = (
     id: string,
     message: NonNullable<WAMessage['message']>,
@@ -919,7 +916,7 @@ test('the guard parses directly on mark-read and archive, as a message ID or nul
 });
 
 test('CLI maps --if-latest-incoming (none as null) and passes refusal details through', async (t) => {
-  const directory = mkdtempSync(join(tmpdir(), 'incoming-guard-cli-'));
+  const directory = temporary();
   const details = {
     precondition: 'if-latest-incoming',
     expected: null,

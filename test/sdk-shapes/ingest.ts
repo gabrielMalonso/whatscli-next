@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { initAuthCreds } from 'baileys';
 import type { BaileysEventMap, GroupMetadata, WASocket } from 'baileys';
 import type { AppStateNotice } from '../../src/app-state.js';
@@ -10,6 +8,7 @@ import type { Fixture } from './fixtures.js';
 import { appStateSeam } from '../fixtures/app-state.js';
 import { connected } from '../fixtures/connected.js';
 import { jids } from './harness.js';
+import { temporary } from '../helpers.js';
 
 /**
  * The CLI runtime on a fresh data directory, with a socket whose event
@@ -25,7 +24,7 @@ export function cliRuntime(
     ) => Promise<void>;
   } = {},
 ) {
-  const directory = mkdtempSync(join(tmpdir(), 'sdk-shapes-'));
+  const directory = temporary();
   const seed = new Store(directory);
   seed.set('auth', 'creds', {
     ...initAuthCreds(),

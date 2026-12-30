@@ -4,13 +4,11 @@ import { createHash } from 'node:crypto';
 import {
   closeSync,
   constants,
-  mkdtempSync,
   openSync,
   readFileSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
@@ -20,8 +18,8 @@ import { perform } from '../src/operations.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { CommandError, errorResponse } from '../src/errors.js';
+import { temporary } from './helpers.js';
 
-const temporary = (): string => mkdtempSync(join(tmpdir(), 'media-'));
 const jid = '12025550101@s.whatsapp.net';
 
 test('file sends persist an immutable byte manifest and keep failure uncertain across restart', async () => {

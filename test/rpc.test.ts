@@ -1,13 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { rpc, RpcError } from '../src/rpc.js';
-import { fakeDaemon } from './helpers.js';
-
-const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-rpc-'));
+import { fakeDaemon, temporary } from './helpers.js';
 
 test('RPC assembles fragmented Unicode, preserves full payload and separates correlation from download messageId', async (t) => {
   const text = 'São 😀 漢字 100%_\n'.repeat(20000);

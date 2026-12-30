@@ -17,11 +17,11 @@ import {
   jid,
   photo,
   request,
-  temporary,
   voice,
   voiceFile,
   waveform,
 } from './fixtures/media-daemon.js';
+import { temporary } from './helpers.js';
 
 const ready = { id: 'media', ok: true, ready: true };
 const refusal = (reason: string) => ({

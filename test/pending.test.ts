@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { proto } from 'baileys';
 import type { BaileysEventMap, ChatUpdate, WASocket } from 'baileys';
@@ -12,8 +9,8 @@ import type { ChatStateFilter } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { encode, Store } from '../src/store.js';
 import type { Operation } from '../src/store.js';
+import { temporary } from './helpers.js';
 
-const temporary = (): string => mkdtempSync(join(tmpdir(), 'pending-'));
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';
 // Persists the intent without any SDK call.

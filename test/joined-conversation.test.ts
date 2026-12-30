@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { generateWAMessage, proto } from 'baileys';
 import type { ChatUpdate, WAMessage } from 'baileys';
@@ -13,10 +10,9 @@ import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { patchIntent, patchReply } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
+import { temporary } from './helpers.js';
 
 // One proven person is one conversation (docs/decisions.md, identity).
-
-const temporary = () => mkdtempSync(join(tmpdir(), 'joined-'));
 
 // Fictional identities only.
 const pn = '12025550101@s.whatsapp.net';

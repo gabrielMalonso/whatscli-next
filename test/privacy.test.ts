@@ -5,13 +5,11 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
@@ -19,9 +17,8 @@ import { CommandError } from '../src/errors.js';
 import { checkAncestors } from '../src/private-paths.js';
 import { rpc } from '../src/rpc.js';
 import { Store } from '../src/store.js';
-import { fakeDaemon } from './helpers.js';
+import { fakeDaemon, temporary } from './helpers.js';
 
-const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-private-'));
 const refused = (error: unknown) =>
   error instanceof CommandError && error.code === 'PRECONDITION_FAILED';
 const runFile = promisify(execFile);

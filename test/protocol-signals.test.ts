@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import type { BinaryNode, WASocket } from 'baileys';
 import type { RecoveryClock } from '../src/health.js';
@@ -13,8 +10,8 @@ import {
   offlinePreviewCount,
 } from '../src/protocol-signals.js';
 import { createRuntime } from '../src/runtime.js';
+import { temporary } from './helpers.js';
 
-const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-signals-'));
 const pn = '12025550101@s.whatsapp.net';
 
 class Clock implements RecoveryClock {

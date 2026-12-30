@@ -1,16 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { sqliteAuth } from '../src/auth.js';
 import { accountUser, expectedAccount } from '../src/identity.js';
 import { object, parseCommand, parseRequest } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
-import { fakeDaemon, runCli, runProbe } from './helpers.js';
+import { fakeDaemon, runCli, runProbe, temporary } from './helpers.js';
 
-const temporary = (): string => mkdtempSync(join(tmpdir(), 'whatscli-acct-'));
 // Fictional account: its own PN JID carries a device suffix, as linked companions do.
 const phone = '12025550199';
 const accountJid = `${phone}:7@s.whatsapp.net`;

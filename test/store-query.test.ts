@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -9,9 +8,8 @@ import type { WAMessage } from 'baileys';
 import { messageOutput } from '../src/output.js';
 import { decode, encode, Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
-import { revocation } from './helpers.js';
+import { revocation, temporary } from './helpers.js';
 
-const temporary = () => mkdtempSync(join(tmpdir(), 'store-query-'));
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';
 const group = '120363000000000001@g.us';

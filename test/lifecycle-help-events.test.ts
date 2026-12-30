@@ -1,15 +1,10 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { writeDiagnostic } from '../src/diagnostics.js';
 import { parseRequest } from '../src/protocol.js';
 import { Store } from '../src/store.js';
-import { fakeDaemon, runCli, spawnDaemon } from './helpers.js';
-
-const temporary = (): string => mkdtempSync(join(tmpdir(), 'whatscli-life-'));
+import { fakeDaemon, runCli, spawnDaemon, temporary } from './helpers.js';
 
 const invoke = (directory: string, ...args: string[]) =>
   runCli(directory, args);

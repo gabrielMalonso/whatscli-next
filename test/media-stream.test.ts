@@ -7,9 +7,10 @@ import type { WAMessage } from 'baileys';
 import { CommandError } from '../src/errors.js';
 import { MediaStream, saveMedia, writeMedia } from '../src/media.js';
 import { messageOutput } from '../src/output.js';
-import { daemon, received, temporary } from './fixtures/media-daemon.js';
+import { daemon, received } from './fixtures/media-daemon.js';
 import { encrypted } from './fixtures/media-files.js';
 import { bigBytes } from './fixtures/media-runtime.js';
+import { temporary } from './helpers.js';
 
 test('a streamed download arrives whole, says so at the end, and is refused where it cannot work', async () => {
   const runtime = await daemon([

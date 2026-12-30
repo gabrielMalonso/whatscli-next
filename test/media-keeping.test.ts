@@ -5,7 +5,6 @@ import { EventEmitter } from 'node:events';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -13,7 +12,6 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, test } from 'node:test';
@@ -27,8 +25,8 @@ import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { encrypted, image, mediaKey } from './fixtures/media-files.js';
+import { temporary } from './helpers.js';
 
-const temporary = () => mkdtempSync(join(tmpdir(), 'keeping-'));
 const jid = '12025550101@s.whatsapp.net';
 const other = '12025550102@s.whatsapp.net';
 const DAY = 86_400_000;

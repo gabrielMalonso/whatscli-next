@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   encodeSyncdPatch,
@@ -28,6 +25,7 @@ import type { FavoriteStickers } from '../../src/favorite-stickers.js';
 import { Store } from '../../src/store.js';
 import { appStateSeam, patchReply } from './app-state.js';
 import { encrypted, mediaKey } from './media-files.js';
+import { temporary } from '../helpers.js';
 
 export const jid = '12025550101@s.whatsapp.net';
 export const NOW = 1_700_000_000_000;
@@ -170,8 +168,7 @@ export function stickerRuntime(
     allowedJid?: string;
   } = {},
 ) {
-  const directory =
-    options.directory ?? mkdtempSync(join(tmpdir(), 'stickers-'));
+  const directory = options.directory ?? temporary();
   const files = options.files ?? {};
   const server = options.server ?? collection();
   const seed = new Store(directory);

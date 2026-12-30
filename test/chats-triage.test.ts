@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { proto } from 'baileys';
 import type { WAMessage } from 'baileys';
@@ -13,9 +10,7 @@ import { isLastMessage } from '../src/store-classify.js';
 import { decodeMessage } from '../src/store-codec.js';
 import { Store } from '../src/store.js';
 import { publicResponse } from './fixtures/responses.js';
-import { runCli } from './helpers.js';
-
-const temporary = () => mkdtempSync(join(tmpdir(), 'chats-triage-'));
+import { runCli, temporary } from './helpers.js';
 
 // Fictional identities only.
 const pnJoao = '12025550101@s.whatsapp.net';

@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { generateWAMessage, proto } from 'baileys';
 import type { BaileysEventMap, WAMessage, WASocket } from 'baileys';
@@ -14,8 +11,8 @@ import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { Operation, RequestRecord } from '../src/store.js';
+import { temporary } from './helpers.js';
 
-const temporary = () => mkdtempSync(join(tmpdir(), 'contact-card-'));
 const pn = '12025550101@s.whatsapp.net';
 const otherPn = '12025550102@s.whatsapp.net';
 const lid = '123450001@lid';

@@ -3,13 +3,11 @@ import { execFile, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
@@ -19,10 +17,8 @@ import { Store } from '../src/store.js';
 import type { WAMessage } from 'baileys';
 import { publicResponse, uncertain } from './fixtures/responses.js';
 import { contactCard } from '../src/contact-card.js';
-import { fakeDaemon, runCli, runProbe } from './helpers.js';
+import { fakeDaemon, runCli, runProbe, temporary } from './helpers.js';
 
-// Keep real Unix socket paths below the platform limit, including in long worktree paths.
-const temporary = (): string => mkdtempSync(join(tmpdir(), 'whatscli-cli-'));
 const runFile = promisify(execFile);
 const jid = '12025550101@s.whatsapp.net';
 

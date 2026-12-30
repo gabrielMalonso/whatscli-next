@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import type { WAMessage } from 'baileys';
 import { messageOutput } from '../src/output.js';
 import { Store } from '../src/store.js';
-import { received, temporary } from './fixtures/media-daemon.js';
+import { received } from './fixtures/media-daemon.js';
+import { temporary } from './helpers.js';
 
 type Content = NonNullable<WAMessage['message']>;
 type Options = NonNullable<Parameters<typeof messageOutput>[1]>;

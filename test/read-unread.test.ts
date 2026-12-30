@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   chatModificationToAppPatch,
@@ -15,6 +12,7 @@ import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { patchIntent } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
+import { temporary } from './helpers.js';
 
 const pn = '12025550101@s.whatsapp.net';
 const me = { id: '12025550199@s.whatsapp.net', name: 'Fictional owner' };
@@ -25,7 +23,7 @@ const last = {
 };
 
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'read-unread-'));
+  const directory = temporary();
   const seed = new Store(directory);
   seed.observeChat({ id: pn, archived: false, unreadCount: 0 });
   seed.observeMessage({ ...last, message: { conversation: 'Fictional text' } });

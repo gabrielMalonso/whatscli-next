@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { cpSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { cpSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   initAuthCreds,
@@ -19,6 +17,7 @@ import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { appStateSeam, mutation, patchReply } from './fixtures/app-state.js';
 import { base, lid, me, pn, refusal, text } from './fixtures/send-runtime.js';
+import { temporary } from './helpers.js';
 
 const [ana, bia, caio, davi] = ['3', '4', '5', '6'].map(
   (digit) => `90000000000020${digit}@lid`,
@@ -53,8 +52,7 @@ function fixture(options: {
   now?: number;
   seed?: (s: Store) => void;
 }) {
-  const directory =
-    options.directory ?? mkdtempSync(join(tmpdir(), 'whatscli-queue-'));
+  const directory = options.directory ?? temporary();
   if (!options.directory) {
     const store = new Store(directory);
     const creds = initAuthCreds();
@@ -542,7 +540,7 @@ test('a crash with a list on its way leaves every change of it to be found', asy
     sent = [...f.patches];
   });
   for (const applied of [false, true]) {
-    const copy = mkdtempSync(join(tmpdir(), 'whatscli-queue-'));
+    const copy = temporary();
     cpSync(directory, copy, { recursive: true });
     const f = fixture({ directory: copy });
     try {
