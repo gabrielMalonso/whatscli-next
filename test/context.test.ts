@@ -13,7 +13,6 @@ import {
 } from 'baileys';
 import type {
   BaileysEventEmitter,
-  BaileysEventMap,
   SocketConfig,
   WAMessage,
   WAMessageKey,
@@ -69,12 +68,8 @@ function fixture(
     },
   );
   runtime.start();
-  const emit = <K extends keyof BaileysEventMap>(
-    name: K,
-    value: BaileysEventMap[K],
-  ) => {
+  const emit: BaileysEventEmitter['emit'] = (name, value) =>
     events.emit(name, value);
-  };
   const list = async (jid = pn) =>
     (await runtime.execute({
       command: 'messages',

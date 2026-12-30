@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { generateWAMessage, initAuthCreds } from 'baileys';
+import { initAuthCreds } from 'baileys';
 import type { AuthenticationCreds, WAMessage } from 'baileys';
 import processMessage from 'baileys/lib/Utils/process-message.js';
 import { pino } from 'pino';
@@ -11,7 +11,7 @@ import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { patchReply } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
-import { temporary } from './helpers.js';
+import { sdkMessage, stored, temporary } from './helpers.js';
 
 const group = '120363000000000001@g.us';
 const member = '12025550101@s.whatsapp.net';
@@ -54,14 +54,7 @@ function fixture(unarchiveChats: boolean, matched = true) {
           patchReply(matched ? version : version + 10),
         );
       },
-      sendMessage: async (destination, content, config) =>
-        generateWAMessage(destination, content as { text: string }, {
-          userJid: me,
-          ...config,
-          upload: async () => {
-            throw new Error('No real uploads');
-          },
-        }),
+      sendMessage: (...args) => sdkMessage(me, ...args),
     };
   });
   const chat = async () =>
@@ -578,15 +571,6 @@ async function before82(
     store.set('store-repair', 'accepted-archives', null),
   );
   return f.directory;
-}
-
-function stored<T>(directory: string, read: (store: Store) => T): T {
-  const store = new Store(directory);
-  try {
-    return read(store);
-  } finally {
-    store.close();
-  }
 }
 
 /** One offline start of the upgraded build, then what it left stored. */

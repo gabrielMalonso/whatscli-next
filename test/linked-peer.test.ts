@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
-import { generateWAMessage } from 'baileys';
 import type { WAMessage, WASocket } from 'baileys';
 import { perform } from '../src/operations.js';
 import { formatResponse } from '../src/response.js';
@@ -9,7 +8,7 @@ import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { LinkedPeer, RequestRecord } from '../src/store.js';
 import type { PendingChatState } from '../src/store-types.js';
-import { runCli, temporary } from './helpers.js';
+import { runCli, sdkMessage, temporary } from './helpers.js';
 
 // Fictional identities only.
 const pn = '12025550101@s.whatsapp.net';
@@ -42,17 +41,9 @@ function sendFixture(directory: string, usync: unknown) {
         events.emit('connection.update', { connection: 'close' });
       },
       executeUSyncQuery: async () => usync,
-      sendMessage: async (
-        ...[destination, content, config]: Parameters<WASocket['sendMessage']>
-      ) => {
-        sends.push(destination);
-        return generateWAMessage(destination, content, {
-          userJid: me,
-          ...config,
-          upload: async () => {
-            throw new Error('No real uploads');
-          },
-        });
+      sendMessage: async (...args: Parameters<WASocket['sendMessage']>) => {
+        sends.push(args[0]);
+        return sdkMessage(me, ...args);
       },
     } as unknown as WASocket;
   });

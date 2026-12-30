@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { proto } from 'baileys';
-import type { BaileysEventMap, WASocket } from 'baileys';
+import type { BaileysEventEmitter, WASocket } from 'baileys';
 import { sqliteAuth } from '../src/auth.js';
 import { internationalPhone, sameBrazilMobile } from '../src/identity.js';
 import { parseCommand } from '../src/protocol.js';
@@ -96,12 +96,8 @@ function fixture(directory = temporary(), allowedJid?: string) {
     },
   );
   runtime.start();
-  const emit = <K extends keyof BaileysEventMap>(
-    name: K,
-    value: BaileysEventMap[K],
-  ): void => {
+  const emit: BaileysEventEmitter['emit'] = (name, value) =>
     events.emit(name, value);
-  };
   emit('connection.update', { connection: 'open' });
   return {
     runtime,

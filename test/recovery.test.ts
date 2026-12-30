@@ -8,7 +8,7 @@ import { proto } from 'baileys';
 import { WebSocketClient } from 'baileys/lib/Socket/Client/websocket.js';
 import type {
   AuthenticationCreds,
-  BaileysEventMap,
+  BaileysEventEmitter,
   SocketConfig,
   WAMessage,
   WASocket,
@@ -21,7 +21,7 @@ import { object } from '../src/protocol.js';
 import { encode, Store } from '../src/store.js';
 import type { VersionResolution, VersionResolver } from '../src/wa-version.js';
 import type { RequestRecord } from '../src/store.js';
-import { temporary } from './helpers.js';
+import { gate, temporary } from './helpers.js';
 
 type SocketOptions = Parameters<
   NonNullable<Parameters<typeof createRuntime>[1]>
@@ -140,12 +140,8 @@ function fixture(
     clock,
   );
   const latest = () => sockets.at(-1)!;
-  const emit = <K extends keyof BaileysEventMap>(
-    name: K,
-    value: BaileysEventMap[K],
-  ) => {
+  const emit: BaileysEventEmitter['emit'] = (name, value) =>
     latest().events.emit(name, value);
-  };
   const drop = (code?: number) => {
     latest().active = false;
     latest().ws.isClosed = true;
@@ -191,14 +187,6 @@ function fixture(
     },
   };
 }
-
-const gate = () => {
-  let release = () => {};
-  const promise = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return { promise, release };
-};
 
 const socketSource = readFileSync(
   new URL(import.meta.resolve('baileys/lib/Socket/socket.js')),

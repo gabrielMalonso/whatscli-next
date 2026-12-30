@@ -6,7 +6,7 @@ import { perform } from '../src/operations.js';
 import { CommandError, errorResponse } from '../src/errors.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
-import { temporary } from './helpers.js';
+import { gate, temporary } from './helpers.js';
 
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';
@@ -33,10 +33,7 @@ for (const boundary of ['message_text', 'operation-sdk-returned'] as const) {
     const directory = temporary();
     let store = new Store(directory);
     let calls = 0;
-    let release = () => {};
-    const pending = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: pending, release } = gate();
     let before: RequestRecord | undefined;
     try {
       store.db.exec(

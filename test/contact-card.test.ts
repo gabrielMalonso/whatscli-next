@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { generateWAMessage, proto } from 'baileys';
-import type { BaileysEventMap, WAMessage, WASocket } from 'baileys';
+import type { BaileysEventEmitter, WAMessage, WASocket } from 'baileys';
 import { contactCard } from '../src/contact-card.js';
 import { perform } from '../src/operations.js';
 import { messageOutput } from '../src/output.js';
@@ -11,7 +11,7 @@ import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { Operation, RequestRecord } from '../src/store.js';
-import { temporary } from './helpers.js';
+import { gate, sdkMessage, temporary } from './helpers.js';
 
 const pn = '12025550101@s.whatsapp.net';
 const otherPn = '12025550102@s.whatsapp.net';
@@ -31,25 +31,12 @@ const operation = {
   phone: command.phone,
   vcard: contactCard(command.name, command.phone).vcard,
 };
-const gate = () => {
-  let release = () => {};
-  const promise = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return { promise, release };
-};
 
 function fixture(directory = temporary(), allowedJid?: string) {
   const sockets: EventEmitter[] = [];
   const calls: Parameters<WASocket['sendMessage']>[] = [];
-  let send: WASocket['sendMessage'] = async (jid, content, options) =>
-    generateWAMessage(jid, content, {
-      userJid: '12025550199@s.whatsapp.net',
-      ...options,
-      upload: async () => {
-        throw new Error('No uploads in offline fixtures');
-      },
-    });
+  let send: WASocket['sendMessage'] = (...args) =>
+    sdkMessage('12025550199@s.whatsapp.net', ...args);
   const runtime = createRuntime(
     {
       dataDir: directory,
@@ -82,12 +69,8 @@ function fixture(directory = temporary(), allowedJid?: string) {
       } as unknown as WASocket; // Deliberately partial injected SDK boundary, never a live socket.
     },
   );
-  const emit = <K extends keyof BaileysEventMap>(
-    name: K,
-    value: BaileysEventMap[K],
-  ) => {
+  const emit: BaileysEventEmitter['emit'] = (name, value) =>
     sockets.at(-1)!.emit(name, value);
-  };
   runtime.start();
   emit('connection.update', { connection: 'open' });
   return {
@@ -486,13 +469,9 @@ test(
     store.close();
     const f = fixture(directory);
     const wait = gate();
-    f.send(async (jid, content, options) => {
+    f.send(async (...args) => {
       await wait.promise;
-      return generateWAMessage(jid, content, {
-        userJid: otherPn,
-        ...options,
-        upload: async () => assert.fail('No upload'),
-      });
+      return sdkMessage(otherPn, ...args);
     });
     const sending = f.runtime.execute({ ...command, jid: group });
     let final: RequestRecord;

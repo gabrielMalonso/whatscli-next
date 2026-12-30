@@ -7,8 +7,6 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import {
   areJidsSameUser,
-  generateWAMessage,
-  generateWAMessageFromContent,
   getBinaryNodeChild,
   getBinaryNodeChildren,
   getStatusFromReceiptType,
@@ -21,7 +19,7 @@ import {
   USyncQuery,
 } from 'baileys';
 import type {
-  BaileysEventMap,
+  BaileysEventEmitter,
   BinaryNode,
   WAMessage,
   WAMessageKey,
@@ -33,7 +31,7 @@ import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { appStateSeam, patchIntent, patchReply } from './fixtures/app-state.js';
 import { formatResponse } from '../src/response.js';
-import { runCli, temporary } from './helpers.js';
+import { gate, runCli, sdkMessageOrDocument, temporary } from './helpers.js';
 
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';
@@ -46,13 +44,6 @@ const command = {
   key: 'k',
   jid: pn,
   text: 'Fictional route test',
-};
-const gate = () => {
-  let release = () => {};
-  const promise = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return { promise, release };
 };
 
 function fixture(
@@ -122,31 +113,14 @@ function fixture(
           sendStarted.release();
           await sendWait;
           if (sendError) throw new Error('PRIVATE_SEND_SECRET');
-          const [destination, content, config] = args;
-          if ('document' in content)
-            return generateWAMessageFromContent(
-              destination,
-              { documentMessage: { fileName: content.fileName ?? null } },
-              { userJid: me, ...config },
-            );
-          return generateWAMessage(destination, content, {
-            userJid: me,
-            ...config,
-            upload: async () => {
-              throw new Error('No real uploads');
-            },
-          });
+          return sdkMessageOrDocument(me, ...args);
         },
       } as unknown as WASocket;
     },
   ); // Only the deliberately partial injected SDK boundary is erased.
   runtime.start();
-  const emit = <K extends keyof BaileysEventMap>(
-    name: K,
-    value: BaileysEventMap[K],
-  ) => {
+  const emit: BaileysEventEmitter['emit'] = (name, value) =>
     events.emit(name, value);
-  };
   emit('connection.update', { connection: 'open' });
   return {
     runtime,

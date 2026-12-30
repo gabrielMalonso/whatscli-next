@@ -9,7 +9,7 @@ import { object } from '../src/protocol.js';
 import { Store } from '../src/store.js';
 import { appStateSeam, mutation } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
-import { temporary } from './helpers.js';
+import { gate, temporary } from './helpers.js';
 
 const jid = '12025550101@s.whatsapp.net';
 const other = '12025550102@s.whatsapp.net';
@@ -334,10 +334,7 @@ for (const interrupted of ['archive', 'send'] as const) {
       });
       seed.close();
       const events: ReturnType<typeof makeEventBuffer>[] = [];
-      let replaced!: () => void;
-      const replacementReady = new Promise<void>((resolve) => {
-        replaced = resolve;
-      });
+      const { promise: replacementReady, release: replaced } = gate();
       let messageId: string | undefined;
       let attempts = 0;
       const runtime = createRuntime(

@@ -21,7 +21,7 @@ import {
   stickerMessage,
   stickerRuntime,
 } from './fixtures/sticker-runtime.js';
-import { fakeDaemon, runCli, tempDir } from './helpers.js';
+import { fakeDaemon, gate, runCli, tempDir } from './helpers.js';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -54,12 +54,6 @@ const damaged = (snapshot: proto.SyncdSnapshot) => {
   value!.blob[20]! ^= 1;
   return snapshot;
 };
-/** An answer of WhatsApp that a test gives when it wants. */
-function held<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => (resolve = done));
-  return { promise, resolve };
-}
 const names = (items: { sha256: string }[] | null) =>
   items?.map(({ sha256 }) => sha256);
 
@@ -455,9 +449,9 @@ test('media delete-all takes the favorites too, also those on their way, and the
     favorite(moving!, 'moving', {}, NOW + 2),
     favorite(waiting!, 'waiting', {}, NOW + 1),
   );
-  const arrival = held<Buffer>();
-  const failure = held<number>();
-  const refusal = held<number>();
+  const arrival = gate<Buffer>();
+  const failure = gate<number>();
+  const refusal = gate<number>();
   const runtime = running(t, {
     server,
     files: {
@@ -479,7 +473,7 @@ test('media delete-all takes the favorites too, also those on their way, and the
   await runtime.until(({ items }) => items?.length === 1);
   await asked(2);
   await deleteAll(1);
-  arrival.resolve(moving!);
+  arrival.release(moving!);
   await delay(20);
   const none = { known: true, items: [], coming: 0, reason: null };
   assert.partialDeepStrictEqual(await runtime.favorites(), {
@@ -490,13 +484,13 @@ test('media delete-all takes the favorites too, also those on their way, and the
   runtime.notify(4, favorite(failing!, 'failing'));
   await asked(3);
   await deleteAll(0);
-  failure.resolve(500);
+  failure.release(500);
   await delay(20);
   // Nor one that WhatsApp refuses after the deletion.
   runtime.notify(5, favorite(gone!, 'gone'));
   await asked(4);
   await deleteAll(0);
-  refusal.resolve(404);
+  refusal.release(404);
   await delay(20);
   await runtime.execute({ command: 'media', action: 'on' });
   runtime.advance(DAY);
@@ -524,7 +518,7 @@ test('media delete-all while a favorite is being written is no trouble with the 
   await server.add(favorite(still(), 'still'));
   const runtime = running(t, { server, files: { still: still(), animated } });
   await runtime.until(({ items }) => items?.length === 1);
-  const arrival = held<Buffer>();
+  const arrival = gate<Buffer>();
   runtime.files.animated = arrival.promise;
   runtime.notify(2, favorite(animated, 'animated'));
   while (runtime.asked.length < 2) await delay(5);
@@ -543,7 +537,7 @@ test('media delete-all while a favorite is being written is no trouble with the 
       return free;
     },
   });
-  arrival.resolve(animated);
+  arrival.release(animated);
   while (!deletion) await delay(5);
   await deletion;
   await delay(20);

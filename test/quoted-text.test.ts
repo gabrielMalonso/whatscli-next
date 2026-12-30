@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { generateWAMessage, proto } from 'baileys';
-import type { BaileysEventMap, WAMessage, WASocket } from 'baileys';
+import { proto } from 'baileys';
+import type { BaileysEventEmitter, WAMessage, WASocket } from 'baileys';
 import { sqliteAuth } from '../src/auth.js';
 import { CommandError, errorResponse } from '../src/errors.js';
 import { perform } from '../src/operations.js';
@@ -18,7 +18,14 @@ import { rpc, RpcError } from '../src/rpc.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
-import { fakeDaemon, revocation, runCli, runProbe } from './helpers.js';
+import {
+  fakeDaemon,
+  gate,
+  revocation,
+  runCli,
+  runProbe,
+  sdkMessage,
+} from './helpers.js';
 
 const temporary = () => realpathSync(mkdtempSync(join(tmpdir(), 'wcn-quote-')));
 const pn = '12025550101@s.whatsapp.net';
@@ -41,13 +48,6 @@ const original = (
   messageTimestamp: 1700000000,
   message: { conversation: 'Fictional original body' },
 });
-const gate = () => {
-  let release = () => {};
-  const promise = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return { promise, release };
-};
 const code = (expected: string) => (error: unknown) => {
   assert.ok(error instanceof CommandError);
   assert.equal(error.code, expected);
@@ -130,11 +130,7 @@ function fixture(
           sendStarted.release();
           await sendWait;
           if (sendFailure) throw new Error('PRIVATE_SDK_ERROR');
-          const message = await generateWAMessage(args[0], args[1], {
-            userJid: config.auth!.creds.me!.id,
-            ...args[2],
-            upload: async () => assert.fail('No uploads'),
-          });
+          const message = await sdkMessage(config.auth!.creds.me!.id, ...args);
           // Exercise SDK generation AND the actual protobuf wire round trip, without makeWASocket.
           const wire = proto.WebMessageInfo.decode(
             proto.WebMessageInfo.encode(message).finish(),
@@ -147,12 +143,8 @@ function fixture(
       }) as unknown as WASocket,
   ); // Partial, deliberately injected SDK I/O boundary.
   runtime.start();
-  const emit = <K extends keyof BaileysEventMap>(
-    name: K,
-    value: BaileysEventMap[K],
-  ) => {
+  const emit: BaileysEventEmitter['emit'] = (name, value) =>
     events.emit(name, value);
-  };
   emit('connection.update', { connection: 'open' });
   return {
     runtime,

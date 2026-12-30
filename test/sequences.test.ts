@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { generateWAMessage, initAuthCreds } from 'baileys';
+import { initAuthCreds } from 'baileys';
 import type { WAMessage } from 'baileys';
 import * as fc from 'fast-check';
 import type { Command } from '../src/protocol.js';
 import { Store } from '../src/store.js';
 import { patchReply } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
-import { tempDir } from './helpers.js';
+import { sdkMessage, tempDir } from './helpers.js';
 
 /**
  * Random orders of messages, sends, archives, read marks and restarts. The seed is fixed, so a
@@ -93,15 +93,11 @@ async function play(
         const answer = next === 'answered' ? version : version + 10;
         appState.reply(patch, version, patchReply(answer));
       },
-      sendMessage: async (jid, content, config) => {
+      sendMessage: async (...args) => {
         calls++;
-        sent.push(config!.messageId!);
+        sent.push(args[2]!.messageId!);
         if (next === 'failed') throw new Error('Fictional failure');
-        return generateWAMessage(jid, content as { text: string }, {
-          userJid: me,
-          ...config,
-          upload: () => Promise.reject(new Error('No real uploads')),
-        });
+        return sdkMessage(me, ...args);
       },
     }));
 
