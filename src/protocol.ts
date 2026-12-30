@@ -5,8 +5,10 @@ import {
   internationalPhone,
   recipientJid,
 } from './identity.js';
+import type { ContactChange } from './saved-contacts.js';
 import type { ChatKind } from './identity.js';
 import { contactName } from './contact-card.js';
+import { contactChange, numberJid } from './contact-request.js';
 import { CommandError } from './errors.js';
 import type { ForwardSource } from './forward.js';
 import {
@@ -141,6 +143,9 @@ export type Command =
   | { command: 'profile-pictures'; jids: string[] }
   /** `members` also tells who is in it. */
   | { command: 'group'; jid: string; members?: true }
+  /** A person in the account's contacts, as WhatsApp has them now. */
+  | { command: 'saved-contact'; jid: string }
+  | ({ command: 'save-contact'; key: string } & ContactChange)
   | {
       command: 'events';
       after: number;
@@ -468,6 +473,10 @@ export function parseCommand(value: Record<string, unknown>): Command {
         jids: jids.map((jid) => recipientJid(string(jid, 'jids'))),
       };
     }
+    case 'saved-contact':
+      return { command: value.command, jid: numberJid(value) };
+    case 'save-contact':
+      return contactChange(value);
     case 'group': {
       const jid = recipientJid(string(value.jid, 'jid'));
       if (!jid.endsWith('@g.us'))

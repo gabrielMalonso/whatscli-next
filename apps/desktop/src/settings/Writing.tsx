@@ -4,6 +4,7 @@ import { Own } from '../emoji/Own.tsx';
 import { Icon } from '../list/icons.tsx';
 import { Cards, Switch } from './controls.tsx';
 import type { Use } from './controls.tsx';
+import { Downloading } from './Downloading.tsx';
 import './writing.css';
 
 /** The key, and what it does: the message goes, or there is another line. */
@@ -92,6 +93,7 @@ export function Writing(use: Use) {
           ['high', 'Alta', <Balloons key="photo" />],
         ]}
       />
+      <Downloading {...use} />
     </>
   );
 }

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mac } from '../conversation/typing.ts';
-import type { Item } from './model.ts';
-import { firstChats, followHold, holdMs } from './numbers.ts';
+import type { Item } from './items.ts';
+import { chatAt, firstChats, followHold, holdMs } from './numbers.ts';
 
 const own = mac ? 'Meta' : 'Control';
 const flag = mac ? 'metaKey' : 'ctrlKey';
@@ -63,6 +63,11 @@ test('the numbers show only while their key alone is held for a moment', (t) => 
 
   send('keydown', own);
   t.mock.timers.tick(holdMs);
+  // Only something in the page lost the keyboard, such as the list.
+  const inside = new Event('blur');
+  Object.defineProperty(inside, 'target', { value: new EventTarget() });
+  target.dispatchEvent(inside);
+  assert.equal(shown, true);
   target.dispatchEvent(new Event('blur'));
   assert.equal(shown, false);
   stop();
@@ -80,4 +85,14 @@ test('only chats count, nine at most, in the order of the list', () => {
     firstChats(items).map(({ key }) => key),
     ['0', '2', '3', '4', '5', '6', '7', '8', '9'],
   );
+});
+
+test('while the numbers show, each one stays with its chat', () => {
+  const chats = (...keys: string[]) =>
+    keys.map((key) => ({ type: 'chat', key })) as Item[];
+  const now = chats('c', 'a', 'b');
+  assert.equal(chatAt(now, ['a', 'b', 'c'], 2)?.key, 'c');
+  assert.equal(chatAt(now, null, 2)?.key, 'b');
+  // One that left the list opens nothing, and not another.
+  assert.equal(chatAt(now, ['d', 'a'], 0), undefined);
 });

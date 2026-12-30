@@ -1,6 +1,5 @@
 import type { Call, ReadCommand } from '../bridge.ts';
 import { Listeners } from '../listeners.ts';
-import type { Unread } from '../unread.ts';
 import { awayIn } from '../snoozing/snoozes.ts';
 import type { Away } from '../snoozing/snoozes.ts';
 import type { People } from '../conversation/people.ts';
@@ -14,48 +13,24 @@ import { matching } from './matching.ts';
 import { activeIn, chatKey, moved } from './moving.ts';
 import { isOpen, opening, settled } from './opened.ts';
 import type { Opened } from './opened.ts';
-import { nothing } from './empty.ts';
-import type { Note } from './empty.ts';
 import { EveryChat } from './every.ts';
+import { among, awayItems, none, note } from './items.ts';
+import type { Item, Place } from './items.ts';
+import { Left } from './left.ts';
 import { Pages } from './pages.ts';
 import { Pending } from './pending.ts';
-import type { Preview, Saying } from './previews.ts';
+import type { Preview } from './previews.ts';
 import { foundKey, withPage } from './results.ts';
 import type { Found } from './results.ts';
 import { reasonOf } from './rows.ts';
 import type { ChatRow } from './rows.ts';
 import { Texts } from './sayings.ts';
 import { Stars } from './stars.ts';
+import { Unsent } from './unsent.ts';
 import { addressPhone, firstName, graphemes, unnamed } from './text.ts';
 
 export type Filter = 'all' | 'unread' | 'agent' | 'archived';
 
-/** `account` is only in a list of several accounts, and says whose the row is. */
-export type Item =
-  /**
-   * `pinned` when it stands at the top for being pinned, and `waiting` when it stands after those
-   * because the person waits for an answer. `back` when its time to come back came, and which: it
-   * stands before those until it is opened. `snoozed` when it is among the ones that are away, and
-   * until when.
-   */
-  | {
-      type: 'chat';
-      key: string;
-      chat: ChatRow;
-      pinned?: true;
-      back?: number;
-      waiting?: true;
-      snoozed?: number;
-      /** What decides its height, or null while it is not known. */
-      says?: Saying | null;
-      account?: string;
-    }
-  | { type: 'found'; key: string; found: Found; account?: string }
-  /** `waiting`: how many wait for an answer, in their block. */
-  | { type: 'heading'; key: string; text: string; waiting?: Unread }
-  /** The heading of the ones that are away. Everything after it stands at the end of the list. */
-  | { type: 'away'; key: string; count: number; open: boolean }
-  | Note;
 /** Shorter text matches almost every message. */
 export const searchMinimum = 2;
 export const searchDelayMs = 250;
@@ -95,6 +70,8 @@ export class ListModel extends Listeners {
   private readonly pinned: Pages;
   /** The unread chats, however old, for the ones that wait for an answer. */
   private readonly unread: Pages;
+  /** Those where something was written and did not go. */
+  private readonly left: Left;
   /** Every chat, only while searching or for the names of the starred messages. */
   private pool: Pages | null = null;
   private readonly every: EveryChat;
@@ -136,6 +113,7 @@ export class ListModel extends Listeners {
     away?: Away,
     pending = new Pending(),
     every = new EveryChat(call, pending),
+    unsent = new Unsent([]),
   ) {
     super();
     this.away = away;
@@ -163,7 +141,26 @@ export class ListModel extends Listeners {
       () => ({ shown: this.viewers > 0, starred: this.starred }),
       this.emit,
     );
+    this.left = new Left(
+      unsent,
+      pending,
+      {
+        lists: () => [this.pinned, this.pages, this.unread],
+        shown: () => !this.pool && this.filter === 'all',
+        opened: () => this.opened,
+      },
+      (wanted) =>
+        new Pages(
+          this.texts.page,
+          {},
+          () => this.viewers > 0 && wanted(),
+          () => this.emit(),
+          undefined,
+          pending,
+        ),
+    );
     away?.subscribe(() => this.emit());
+    unsent.subscribe(() => this.emit());
     // What was just asked for is on screen before anything is read.
     pending.subscribe(() => this.emit());
     // What agents sent also tells which chats are theirs.
@@ -211,6 +208,7 @@ export class ListModel extends Listeners {
     this.pages.touch();
     this.pinned.touch();
     this.sought?.touch();
+    this.left.far.touch();
     this.kept.touch();
     this.stars?.touch();
     this.answers.change();
@@ -362,7 +360,7 @@ export class ListModel extends Listeners {
 
   /** Why something on screen could not be read. */
   get problem(): string | null {
-    const sought = this.pool ? [] : [this.sought];
+    const sought = this.pool ? [] : [this.sought, this.left.far];
     const failed = [...this.shown, ...sought].find(
       (pages) => pages?.failed,
     )?.failed;
@@ -393,6 +391,7 @@ export class ListModel extends Listeners {
     }
     for (const pages of this.shown) pages.retry();
     this.sought?.retry();
+    this.left.far.retry();
     this.emit();
   }
 
@@ -416,11 +415,12 @@ export class ListModel extends Listeners {
     );
   }
 
-  /** Whether others can still be found to wait for an answer. */
+  /** Whether others can still be found to wait for the person. */
   get moreWait(): boolean {
     return (
       this.filter === 'all' &&
       (!this.unread.complete ||
+        this.left.more ||
         this.asking.some((chat) => this.answers.lastIsOwn(chat) === undefined))
     );
   }
@@ -446,20 +446,7 @@ export class ListModel extends Listeners {
   }
 
   private build(): Item[] {
-    const note = (key: string, text: string, waiting = false): Note => ({
-      type: 'note',
-      key: `note:${key}`,
-      text,
-      waiting,
-    });
-    const none = (key: string, list: Filter | 'starred'): Item => ({
-      ...note(key, nothing[list][1]),
-      icon: nothing[list][0],
-    });
-    const chats = (
-      rows: readonly ChatRow[],
-      place?: { pinned: true } | { back: number } | { waiting: true },
-    ) =>
+    const chats = (rows: readonly ChatRow[], place?: Place) =>
       rows.map((chat) => ({
         type: 'chat' as const,
         key: chatKey(chat.jid),
@@ -493,51 +480,52 @@ export class ListModel extends Listeners {
           : [this.first, pages.rows];
       const first = top.filter((chat) => !this.isAway(chat));
       const waits = this.shown.some(({ known, failed }) => !known && !failed);
-      const above = new Set(first.flatMap(({ jids }) => jids));
-      const rest = below.filter(
-        (chat) =>
-          !chat.jids.some((jid) => above.has(jid)) && !this.isAway(chat),
+      const isAbove = among(first);
+      const rest = below.filter((chat) => !isAbove(chat) && !this.isAway(chat));
+      const left = this.left.chats.filter(
+        ({ chat }) => !isAbove(chat) && this.backAt(chat) === null,
       );
-      const snoozed = waits ? [] : this.snoozed;
-      const away: Item[] = snoozed.length
-        ? [
-            {
-              type: 'away',
-              key: 'away',
-              count: snoozed.length,
-              open: this.unfolded,
-            },
-            ...(this.unfolded ? snoozed : []).map(({ chat, until }) => ({
-              type: 'chat' as const,
-              key: chatKey(chat.jid),
-              chat,
-              snoozed: until,
-              says: this.lines.says(chat),
-            })),
-          ]
-        : [];
+      const isLeft = among(left.map(({ chat }) => chat));
+      const snoozed = waits
+        ? []
+        : this.snoozed.filter(({ chat }) => !isLeft(chat));
+      const away = awayItems(snoozed, this.unfolded, (chat) =>
+        this.lines.says(chat),
+      );
       const waiting = this.answers
         .unanswered(this.asking)
-        .filter(({ jids }) => !jids.some((jid) => above.has(jid)));
+        .filter((chat) => !isAbove(chat));
       // Until all are read, a pinned chat would jump, or look like the only one.
-      if (!waits && first.length + rest.length + waiting.length) {
+      if (!waits && first.length + rest.length + waiting.length + left.length) {
         const back = rest
           .flatMap((chat) => {
             const at = this.backAt(chat);
             return at === null ? [] : [{ chat, at }];
           })
           .sort((one, other) => other.at - one.at);
-        const asked = new Set(waiting.flatMap(({ jids }) => jids));
+        const isAsked = among(waiting);
         return [
           ...inBlocks(
             [
               ...chats(first, { pinned: true }),
               ...back.flatMap(({ chat, at }) => chats([chat], { back: at })),
-              ...chats(waiting, { waiting: true }),
+              ...left.flatMap((one) =>
+                chats([one.chat], {
+                  left: one.left,
+                  ...(isAsked(one.chat) && {
+                    waiting: true,
+                  }),
+                }),
+              ),
+              ...chats(
+                waiting.filter((chat) => !isLeft(chat)),
+                { waiting: true },
+              ),
               ...chats(
                 rest.filter(
                   (chat) =>
-                    !chat.jids.some((jid) => asked.has(jid)) &&
+                    !isAsked(chat) &&
+                    !isLeft(chat) &&
                     this.backAt(chat) === null,
                 ),
               ),
@@ -643,6 +631,7 @@ export class ListModel extends Listeners {
         this.filter === 'agent' ? this.pages.depth : this.reach,
       );
       this.kept.look();
+      this.left.look();
       this.findOut();
     }
     this.lines.read();
@@ -702,6 +691,7 @@ export class ListModel extends Listeners {
       ...this.asking,
       ...(this.kept.row ? [this.kept.row] : []),
       ...(this.sought?.rows ?? []),
+      ...this.left.rows,
     ].find(({ jids }) => jids.some((one) => wanted.includes(one)));
   }
 
@@ -751,7 +741,7 @@ export class ListModel extends Listeners {
   /** The person went on to a chat of another account of the same list, so it is open no more. */
   close(): void {
     if (!this.opened) return;
-    this.opened = null;
+    this.goOn(null);
     this.emit(this.filter === 'unread');
   }
 
@@ -763,7 +753,17 @@ export class ListModel extends Listeners {
     this.away?.open(jids);
     if (!isOpen({ jids }, this.opened)) this.sought = null;
     const row = this.rowOf(jid);
-    this.opened = opening({ jid, title }, messageId, jids, row, this.opened);
+    this.goOn(
+      opening({ jid, title }, messageId, jids, row, this.opened),
+      row?.timestamp,
+    );
+  }
+
+  /** Another chat is open, or none. */
+  private goOn(to: Opened | null, timestamp: number | null = null): void {
+    const before = this.opened;
+    this.opened = to;
+    if (this.left.goOn(before, to, timestamp)) this.built = null;
   }
 
   /** The item the keyboard acts on: where the arrows left it, else the open chat of a list. */

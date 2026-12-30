@@ -33,6 +33,7 @@ import { ackWaits } from './runtime-ack-waits.js';
 import { eventWaits } from './runtime-event-waits.js';
 import { issueHistory } from './runtime-issues.js';
 import { sdkLogger } from './runtime-sdk-log.js';
+import { SavedContacts } from './saved-contacts.js';
 import { watchSilence } from './silence.js';
 import { Observability } from './observability.js';
 import type { ObsFields } from './observability.js';
@@ -545,8 +546,18 @@ export function createRuntime(
     media.wake();
     changes.wake();
   }
-  const { observeAppState, sendChatPatch, sendChanges, withDeletionAuthors } =
-    appStateEvidence({ store, persistAs, connected, owner: () => owner });
+  const savedContacts = new SavedContacts(store, {
+    connected,
+    me: () => auth.state.creds.me?.id,
+    send: (key, patch) => sendContact(key, patch),
+  });
+  const {
+    observeAppState,
+    sendChatPatch,
+    sendContact,
+    sendChanges,
+    withDeletionAuthors,
+  } = appStateEvidence({ store, persistAs, connected, owner: () => owner });
   const { write, changes, groupForSend } = chatWrites({
     store,
     clock,
@@ -572,6 +583,7 @@ export function createRuntime(
       !stopped,
     fatal,
     media,
+    savedContacts,
   });
   function open(): void {
     if (stopped || socket) return;
@@ -963,6 +975,8 @@ export function createRuntime(
         );
       case 'pinned-messages':
         return store.messageViews(store.messagePins.list(command.jid));
+      case 'saved-contact':
+        return savedContacts.of(command.jid);
       case 'group': {
         const { me } = auth.state.creds;
         const view = await groupView(connected(), store, me, command);
@@ -1047,6 +1061,7 @@ export function createRuntime(
       case 'favorite-sticker':
       case 'pin-message':
       case 'send-contact':
+      case 'save-contact':
       case 'send-file':
       case 'send-media':
       case 'send-sticker':
@@ -1254,7 +1269,7 @@ export function createRuntime(
         // SQLite's native backup is asynchronous and still owns the source handle.
         // A disconnected/timed-out client never cancels it or releases ownership early.
         await backupWork?.catch(() => {});
-        await media.close();
+        await Promise.all([media.close(), savedContacts.close()]);
         auth.save({});
         observability.record('lifecycle', {
           label: 'shutdown',

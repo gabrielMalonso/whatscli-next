@@ -69,7 +69,7 @@ export function RowActions({
     <span ref={acts} className="acts" aria-hidden={!reached}>
       {marks && (
         <>
-          {/* An archived chat is not in the list. */}
+          {/* An archived chat cannot be put off. */}
           {chat.archived !== true &&
             (back
               ? button(back.icon, back.label, back.run)

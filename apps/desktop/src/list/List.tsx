@@ -29,10 +29,11 @@ import { chatItems, snoozeItems } from './chatItems.ts';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import type { AllChats } from './all.ts';
-import type { Filter, Item, ListModel } from './model.ts';
+import type { Item } from './items.ts';
+import type { Filter, ListModel } from './model.ts';
 import { Moves } from './moves.ts';
 import { Nothing } from './Nothing.tsx';
-import { firstChats, useNumbers } from './numbers.ts';
+import { chatAt, firstChats, useNumbers } from './numbers.ts';
 import { Chat, FoundMessage } from './Row.tsx';
 import { RowActions } from './RowActions.tsx';
 import { Widths } from './widths.ts';
@@ -282,11 +283,13 @@ export function List({
     model.pick(item.key);
     onOpen();
   };
+  const [numbered, setNumbered] = useState<readonly string[] | null>(null);
   // As the list is now, which can be newer than what is drawn.
   const showNumbers = useNumbers((index) =>
-    pick(firstChats(model.items)[index]),
+    pick(chatAt(model.items, numbered, index)),
   );
-  const numbered = firstChats(items);
+  if (showNumbers !== (numbered !== null))
+    setNumbered(showNumbers ? firstChats(items).map(({ key }) => key) : null);
   const [menu, setMenu] = useState<{
     label: string;
     items: readonly MenuItem[];
@@ -457,12 +460,13 @@ export function List({
             reached={byKeys && index === active}
             held={!!menu?.at.opener && menu.of === item.key}
             number={
-              showNumbers && numbered.includes(item)
-                ? `${command}${numbered.indexOf(item) + 1}`
+              numbered?.includes(item.key)
+                ? `${command}${numbered.indexOf(item.key) + 1}`
                 : null
             }
             opened={item.account === opened?.account ? opened : null}
             waiting={item.waiting === true}
+            stays={item.left !== undefined}
             whose={several && <Whose part={part} />}
           />
         ) : (

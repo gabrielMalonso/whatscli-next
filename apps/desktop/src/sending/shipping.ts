@@ -163,6 +163,11 @@ export class Shipping extends Listeners {
       ({ file, from, refusal }) =>
         file.voice !== null && refusal !== null && jids.includes(from),
     );
+  /** Where a voice message was refused. */
+  readonly unsent = (): readonly string[] =>
+    this.shipments.flatMap(({ file, from, refusal }) =>
+      file.voice !== null && refusal !== null ? [from] : [],
+    );
   /** Everything on its way, oldest first. The same array until something changes. */
   readonly outbox = (): readonly Shipment[] => this.shipments;
   readonly find = (key: string): Shipment | null =>

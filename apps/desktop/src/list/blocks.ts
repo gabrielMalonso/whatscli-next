@@ -1,4 +1,4 @@
-import type { Item } from './model.ts';
+import type { Item } from './items.ts';
 import { daysSince } from './text.ts';
 
 type Chat = Extract<Item, { type: 'chat' }>;
@@ -18,10 +18,13 @@ const names = [
   'Sem data',
 ];
 
-function placeOf({ chat, pinned, back, waiting }: Chat, now: Date): number {
+function placeOf(
+  { chat, pinned, back, left, waiting }: Chat,
+  now: Date,
+): number {
   if (pinned) return 0;
   if (back) return 1;
-  if (waiting) return 2;
+  if (left !== undefined || waiting) return 2;
   // What orders the chats, and not the hour on the row, which can be of a later pin.
   if (!chat.timestamp) return 7;
   const days = daysSince(chat.timestamp, now);
@@ -36,10 +39,10 @@ export function inBlocks<Row>(
   rows: readonly Row[],
   chatOf: (row: Row) => Chat,
   now: Date,
-  /** Others can still be found to wait for an answer. */
+  /** Others can still be found to wait for the person. */
   more = false,
 ): (Row | Heading)[] {
-  const waiting = rows.filter((row) => chatOf(row).waiting).length;
+  const waiting = rows.filter((row) => placeOf(chatOf(row), now) === 2).length;
   let last = -1;
   return rows.flatMap((row) => {
     const place = Math.max(last, placeOf(chatOf(row), now));

@@ -6,7 +6,7 @@ import type { Failed } from './files.ts';
 import { inPlace, isPdf } from './look.ts';
 
 export type Save =
-  /** The system asks for a place. */
+  /** The system can be asking for a place. */
   | { state: 'choosing' }
   | { state: 'saving'; arrived: number }
   /** All here, and too late to cancel. */
@@ -17,7 +17,7 @@ export type Save =
 /** For how long it says that it is done, in milliseconds. */
 const doneFor = 2000;
 
-type Entry = { ticket: string; save: Save };
+type Entry = { ticket: string; save: Save; ask: boolean };
 
 /** How the name of a file of each type ends. */
 const ends: Partial<Record<string, string>> = {
@@ -54,7 +54,7 @@ export function saveNameOf(message: Message): string {
 }
 
 /**
- * Files on their way to a place the person chose. They go on when the person leaves the chat,
+ * Files on their way to the folder of the downloads, or to a place the person chose. They go on when the person leaves the chat,
  * unlike the files that are only shown.
  */
 export class Saves extends Listeners {
@@ -71,31 +71,36 @@ export class Saves extends Listeners {
   readonly get = (account: string, message: Message): Save | null =>
     this.entries.get(keyOf(account, message))?.save ?? null;
 
-  /** `reupload` lets the phone be asked for it, so only a click on that may say so. */
+  /**
+   * `reupload` lets the phone be asked for it, so only a click on that may say so. `ask` is to choose
+   * the place, and what failed is tried again as it was.
+   */
   async start(
     account: string,
     message: Message,
     name: string,
-    reupload = false,
+    { reupload = false, ask = false } = {},
   ): Promise<void> {
     // No button offers it. The runtime refuses it too.
     if (message.media?.viewOnce) return;
     const key = keyOf(account, message);
-    const now = this.entries.get(key)?.save.state;
+    const before = this.entries.get(key);
+    const now = before?.save.state;
     if (now && now !== 'saved' && now !== 'failed') return;
+    const asks = ask || (now === 'failed' && before!.ask);
     const ticket = crypto.randomUUID();
     const put = (save: Save | null) => {
       // Cancelled, and perhaps started again.
       if (this.entries.get(key)?.ticket !== ticket) return;
-      this.put(key, save && { ticket, save });
+      this.put(key, save && { ticket, save, ask: asks });
     };
-    this.put(key, { ticket, save: { state: 'choosing' } });
+    this.put(key, { ticket, save: { state: 'choosing' }, ask: asks });
     try {
       const saved = await this.save(
         account,
         ticket,
         { ...requestOf(message), reupload },
-        name,
+        { name, ask: asks },
         (arrived) => {
           // It can come after the answer, which is the end.
           const state = this.entries.get(key)?.save.state;

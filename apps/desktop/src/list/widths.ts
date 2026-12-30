@@ -4,7 +4,7 @@
  */
 import type { Saying } from './previews.ts';
 import { unreadText } from '../unread.ts';
-import type { Item } from './model.ts';
+import type { Item } from './items.ts';
 
 type Chat = Extract<Item, { type: 'chat' }>;
 /** How wide words are, in px, in letters of the list. */

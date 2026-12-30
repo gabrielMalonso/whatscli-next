@@ -32,12 +32,12 @@ export type FileContent = Pick<
 export type SendMediaCommand = Extract<Command, { command: 'send-media' }>;
 
 /**
- * The SDK failed before it could send the message, and that is proven. Any other failure leaves
- * the send uncertain.
+ * It failed before anything could leave, and that is proven. Any other failure leaves the request
+ * uncertain.
  */
 export class NotSentError extends Error {
   constructor(
-    readonly reason: 'upload-failed',
+    readonly reason: 'upload-failed' | 'contact-changed' | 'contacts-busy',
     cause: unknown,
   ) {
     super('The message was not sent', { cause });

@@ -12,7 +12,8 @@
 - **Unread**: while away it does not count, in the bar, in "Não lidas" or on the icon, and neither "Não lidas" nor "Do agente" show it.
 - **Notifications**: a message that comes brings the chat back and notifies, unless the chat is [muted](notifications.md#muting-a-chat). A notification that was already there stays.
 - **Pinned**: it leaves "Fixadas", and goes back there, with the clock until you open it. In WhatsApp it is pinned all along, and takes one of the three places.
-- **Archived**: an archived chat is only in "Arquivadas", also when it was put off before.
+- **Archived**: an archived chat is only in "Arquivadas", also when it was put off before, unless something you wrote there did not go.
+- **With something written there that did not go**, it stands in "Esperando você" and not in "Adiadas", with its clock, and is still put off: it counts and notifies as such. Without the text, it goes back to "Adiadas" as you leave it.
 - **Search** finds it as always, and says "Adiada" there.
 - It is for the whole chat: both addresses of a person, in that account only. It works while the account is down.
 - The time is a moment, not an hour of the clock: in another time zone, the row says the hour there. After the computer slept, or its clock changed, the app sees within a minute that the time came. One that came while the app was closed is in "De volta" when it opens.
