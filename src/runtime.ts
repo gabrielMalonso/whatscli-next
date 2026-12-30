@@ -22,13 +22,9 @@ import type {
   RecoveryState,
   RetryReason,
 } from './health.js';
-import {
-  accountUser,
-  brazilMobileJids,
-  recipientJid,
-  sameBrazilMobile,
-} from './identity.js';
+import { accountUser, brazilMobileJids, recipientJid } from './identity.js';
 import type { RecipientCheck } from './identity.js';
+import { askPhone } from './phone-check.js';
 import { ReadReceiptsSetting } from './read-receipts-setting.js';
 import { appStateEvidence } from './runtime-app-state.js';
 import { recordChatEvents } from './runtime-chat-events.js';
@@ -875,37 +871,10 @@ export function createRuntime(
         );
       case 'resolve': {
         const { phone } = command;
-        const current = connected();
-        let jid = `${phone.slice(1)}@s.whatsapp.net`;
-        let status: RecipientCheck['status'] = 'unknown';
-        let reason = 'missing-or-partial-response';
-        try {
-          const result = await current.onWhatsApp(phone);
-          const entry = result?.length === 1 ? result[0] : undefined;
-          // Exact PN, or the Brazilian ninth-digit spelling WhatsApp returned for this
-          // exact query. Missing, other alternate, ambiguous, malformed or non-affirmative
-          // responses confer no authority. The SDK drops negative answers, so a number
-          // without WhatsApp arrives as an empty list.
-          if (
-            entry !== undefined &&
-            entry.jid !== jid &&
-            !sameBrazilMobile(phone, entry.jid)
-          ) {
-            reason = 'alternate-jid-not-accepted';
-          } else if (entry?.exists === true) {
-            status = 'confirmed';
-            reason =
-              entry.jid === jid
-                ? 'whatsapp-confirmed'
-                : 'whatsapp-confirmed-brazil-ninth-digit';
-            jid = entry.jid;
-          }
-        } catch {
-          reason = 'sdk-query-failed';
-        }
+        const { jid, status, reason } = await askPhone(connected(), phone);
         const check: RecipientCheck = {
           status,
-          source: 'baileys.onWhatsApp',
+          source: 'baileys.executeUSyncQuery/contact',
           observedAt: Date.now(),
         };
         store.set('recipient-check', jid, check);
@@ -918,11 +887,14 @@ export function createRuntime(
             });
         const contact = store.contactView(jid);
         const conflict = contact.mapping.status === 'conflict';
+        const confirmed = status === 'confirmed' && !conflict;
+        // Who has no chat here yet has a picture to show all the same.
+        if (confirmed) media.pictures.meet([jid]);
         return {
           phone,
           status: conflict ? 'unknown' : status,
           reason: conflict ? 'conflicting-pn-lid-associations' : reason,
-          jid: status === 'confirmed' && !conflict ? jid : null,
+          jid: confirmed ? jid : null,
           source: 'whatsapp',
           observedAt: check.observedAt,
           contact,

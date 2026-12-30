@@ -6,12 +6,14 @@ import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { initAuthCreds, makeEventBuffer } from 'baileys';
-import type { WASocket } from 'baileys';
+import type { USyncQuery, WASocket } from 'baileys';
 import { pino } from 'pino';
 import { configureObservability } from '../src/observability.js';
 import { parseCommand } from '../src/protocol.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
+import { phoneAnswer } from './fixtures/phone-answer.js';
+import type { Said } from './fixtures/phone-answer.js';
 import { temporary } from './helpers.js';
 
 // Fictional identities only.
@@ -68,6 +70,8 @@ function runtime(
     /** Of the account, as its credentials have it. */
     lid?: string;
     seed?: (store: Store) => void;
+    /** What WhatsApp says of a number. */
+    phones?: readonly Said[];
   } = {},
 ) {
   const directory = options.directory ?? temporary();
@@ -135,6 +139,8 @@ function runtime(
           asked.push(jid);
           return state.reply(jid);
         },
+        executeUSyncQuery: async (query: USyncQuery) =>
+          phoneAnswer(query, options.phones),
         groupMetadata: async () => ({
           id: group,
           subject: 'Fictional group',
@@ -539,6 +545,20 @@ test('a stranger is never looked up; a member or author that a client read of is
   });
   await f.bring(author);
   assert.deepEqual(f.asked, [silent, author]);
+});
+
+test('a number that WhatsApp confirmed has a picture before its first message; one it did not has none', async () => {
+  const resolve = {
+    command: 'resolve',
+    phone: `+${stranger.split('@')[0]}`,
+  } as const;
+  const f = runtime({ phones: [{ jid: stranger, type: 'in' }] });
+  await f.live.execute(resolve);
+  assert.deepEqual(content(await f.bring(stranger)), jpeg(stranger));
+  assert.deepEqual(f.asked, [stranger]);
+  const without = runtime({ phones: [{ jid: stranger, type: 'out' }] });
+  await without.live.execute(resolve);
+  assert.equal((await without.one(stranger)).reason, 'not-observed');
 });
 
 test('the account has its own picture, with no chat with itself, and a stranger is still refused', async () => {
