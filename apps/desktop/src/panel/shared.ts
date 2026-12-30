@@ -7,6 +7,7 @@ import type { Message } from '../conversation/message.ts';
 import { record } from '../json.ts';
 import { text as string } from '../list/rows.ts';
 import { safeText } from '../list/text.ts';
+import { Listeners } from '../listeners.ts';
 import { inPlace } from '../media/look.ts';
 import { reasonOf } from './search.ts';
 
@@ -23,9 +24,8 @@ export type SharedView = {
 type Page = { messages: readonly Message[]; next: string | null };
 
 /** The messages of a chat that have a photo or video, a document, or a link. It only reads. */
-export class SharedMessages {
+export class SharedMessages extends Listeners {
   private view: SharedView = { messages: [], state: 'reading', problem: null };
-  private readonly listeners = new Set<() => void>();
   private readonly ask: (before: string | null) => Promise<unknown>;
   private readonly jid: string;
   /** Changes when what is on its way no longer counts. */
@@ -44,6 +44,7 @@ export class SharedMessages {
     /** With so many it stops, until more are asked for. */
     enough = page,
   ) {
+    super();
     this.jid = jid;
     this.wanted = enough;
     this.ask = (before) =>
@@ -58,15 +59,11 @@ export class SharedMessages {
       });
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
   readonly snapshot = (): SharedView => this.view;
 
   private show(change: Partial<SharedView>): void {
     this.view = { ...this.view, ...change };
-    for (const listener of this.listeners) listener();
+    this.tell();
   }
 
   /** From the newest again, as far as it had come. What is on screen stays until then. */

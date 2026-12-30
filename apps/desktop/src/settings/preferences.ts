@@ -1,5 +1,6 @@
 import type { AccountView } from '../accounts.ts';
 import type { Color, PreferenceValues } from '../bridge.ts';
+import { Listeners } from '../listeners.ts';
 
 type Keep = (values: PreferenceValues) => Promise<unknown>;
 
@@ -7,14 +8,13 @@ type Keep = (values: PreferenceValues) => Promise<unknown>;
  * What the person chose in the settings. It shows at once, and the Rust side keeps it: what
  * cannot be kept goes back, and the page says so.
  */
-export class Preferences {
+export class Preferences extends Listeners {
   private shown: PreferenceValues;
   private kept: PreferenceValues;
   private failed = false;
   private work: Promise<void> = Promise.resolve();
   private readonly keep: Keep;
   private readonly apply: (values: PreferenceValues) => void;
-  private readonly listeners = new Set<() => void>();
 
   /** `apply` runs before anyone hears of a change, so that they can measure what it did. */
   constructor(
@@ -22,16 +22,13 @@ export class Preferences {
     keep: Keep,
     apply: (values: PreferenceValues) => void,
   ) {
+    super();
     this.shown = this.kept = values;
     this.keep = keep;
     this.apply = apply;
     apply(values);
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
   readonly snapshot = (): PreferenceValues => this.shown;
   /** Whether the last choice could not be kept. */
   readonly problem = (): boolean => this.failed;
@@ -55,7 +52,7 @@ export class Preferences {
     this.shown = values;
     this.failed = failed;
     this.apply(values);
-    for (const listener of this.listeners) listener();
+    this.tell();
   }
 }
 

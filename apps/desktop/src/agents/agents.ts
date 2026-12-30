@@ -3,6 +3,7 @@ import type { Accounts, AccountView } from '../accounts.ts';
 import { isChange } from '../bridge.ts';
 import type { BridgeEvent, Call } from '../bridge.ts';
 import type { Everyone } from '../conversation/people.ts';
+import { Listeners } from '../listeners.ts';
 import type { Preferences } from '../settings/preferences.ts';
 import { askMs, Desk } from './desk.ts';
 import { dayOf, isIn, newest, tally } from './fields.ts';
@@ -52,11 +53,10 @@ const start = (): Place => ({
  * What agents did in every account, for one page and for the mark that calls the person to it.
  * With the page closed it reads only what the mark needs.
  */
-export class Agents {
+export class Agents extends Listeners {
   place: Place = start();
 
   private readonly desks = new Map<string, Desk>();
-  private readonly listeners = new Set<() => void>();
   private version = 0;
   private told = false;
   /** The sends not confirmed that the person went to see, by their keys. */
@@ -72,16 +72,13 @@ export class Agents {
   } = { of: [], days: new Map() };
 
   constructor(call: Call, everyone: Everyone, accounts: Accounts) {
+    super();
     this.call = call;
     this.everyone = everyone;
     this.accounts = accounts;
     accounts.subscribe(() => this.follow());
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
   /** A number that grows with each change. */
   readonly snapshot = (): number => this.version;
   /** Whether something of any account needs the person. */
@@ -127,7 +124,7 @@ export class Agents {
     queueMicrotask(() => {
       this.told = false;
       this.version++;
-      for (const listener of this.listeners) listener();
+      this.tell();
     });
   };
 

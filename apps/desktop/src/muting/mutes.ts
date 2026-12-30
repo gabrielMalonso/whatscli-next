@@ -1,6 +1,7 @@
 import type { BridgeEvent, Lasts, Mute } from '../bridge.ts';
 import type { Doing } from '../actions/doing.ts';
 import { record } from '../json.ts';
+import { Listeners } from '../listeners.ts';
 
 type Ask = (
   account: string,
@@ -12,23 +13,18 @@ type Ask = (
  * The chats muted in this app, of every account. The Rust side keeps them and decides what
  * notifies: here they are only shown, and what it answers is what is.
  */
-export class Mutes {
+export class Mutes extends Listeners {
   private mutes: readonly Mute[] = [];
-  private readonly listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly ask: Ask;
 
   constructor(ask: Ask) {
+    super();
     this.ask = ask;
   }
 
   readonly receive = (event: BridgeEvent): void => {
     if (event.type === 'accounts') this.show(event.muted);
-  };
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
   };
 
   /** Those that still last. */
@@ -71,6 +67,6 @@ export class Mutes {
     // The longest is a week, which a timer can count.
     if (ends.length)
       this.timer = setTimeout(() => this.show(this.mutes), Math.min(...ends));
-    for (const listener of this.listeners) listener();
+    this.tell();
   }
 }

@@ -1,4 +1,5 @@
 import type { Message } from '../conversation/message.ts';
+import { Listeners } from '../listeners.ts';
 import type { Files } from './files.ts';
 
 /** The part of `HTMLAudioElement` used here. */
@@ -58,8 +59,7 @@ type Next = (key: string) => Message | null;
 const rates = [1, 1.5, 2];
 
 /** Plays one audio or video at a time, and the voice messages that follow it. */
-export class Player {
-  private readonly listeners = new Set<() => void>();
+export class Player extends Listeners {
   private readonly sound: Sound;
   private view: Playing | null = null;
   private video: Pick<HTMLVideoElement, 'pause'> | null = null;
@@ -80,6 +80,7 @@ export class Player {
     sound: Sound,
     onHeard: (account: string, message: Message) => void = () => {},
   ) {
+    super();
     this.sound = sound;
     sound.addEventListener('playing', () => {
       // An event of the last file can come while the next one is on its way.
@@ -109,11 +110,6 @@ export class Player {
       else this.stop();
     });
   }
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
 
   /** Null when another audio, or none, is in the player. */
   readonly of = (key: string): Playing | null =>
@@ -275,9 +271,5 @@ export class Player {
       length: Number.isFinite(duration) ? duration : null,
     };
     this.tell();
-  }
-
-  private tell(): void {
-    for (const listener of this.listeners) listener();
   }
 }

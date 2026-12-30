@@ -1,3 +1,5 @@
+import { Listeners } from '../listeners.ts';
+
 /** How long the mouse rests on a chat before it opens, and before what it shows is read. */
 export const openMs = 600;
 export const readMs = 300;
@@ -34,7 +36,7 @@ type Source<Shows> = {
  * When a chat of the list is looked at without being opened, and when that ends. It only reads,
  * through `Source`, and knows nothing of how it is drawn.
  */
-export class Peek<Shows> {
+export class Peek<Shows> extends Listeners {
   private view: Peeked<Shows> | null = null;
   private wanted: Wanted<Shows> | null = null;
   /** The chat under the mouse, and where the mouse began to rest. */
@@ -49,16 +51,12 @@ export class Peek<Shows> {
   /** One more for each time that what is open is read again. */
   private turn = 0;
   private readonly source: Source<Shows>;
-  private readonly listeners = new Set<() => void>();
 
   constructor(source: Source<Shows>) {
+    super();
     this.source = source;
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
   readonly snapshot = (): Peeked<Shows> | null => this.view;
 
   /** What opened it, or is about to. */
@@ -145,7 +143,7 @@ export class Peek<Shows> {
   private show(view: Peeked<Shows> | null): void {
     if (view === this.view) return;
     this.view = view;
-    for (const listener of this.listeners) listener();
+    this.tell();
   }
 
   /** The mouse is not leaving any more. */
