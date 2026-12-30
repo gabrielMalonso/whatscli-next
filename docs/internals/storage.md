@@ -49,6 +49,7 @@ The classes in these files receive only the functions they need, never the `Stor
   - `Store.statement(sql)` caches prepared `StatementSync` instances per SQL string.
   - Chat list filtering (`chats`) evaluates observed state, accepted or derived archive state (`archive-basis`), an accepted read (`cli-read`), pending intents, joined PN/LID pairs, and kind filters directly in SQL (no JS SQLite UDF).
   - `chats --with-messages` is the exception: SQL gives every chat that the other filters keep, in order, and `ChatViews.talked` looks for the message of each one, under either JID of the person, only until the page is full.
+  - The next page of such a list goes on from there: `ChatViews` keeps in memory the order, and which chats of it had messages, for the last filters asked for, 8 at most. The rows themselves are read again for every page. One more write of any kind, seen in `total_changes()`, and all are forgotten, so the next page works them out again. As with `knownPeer`, nothing read inside a transaction is kept, and a second writer on the file would not be noticed.
   - `messages`, `incoming`, `search` and `chats` pages are at most 100 rows. Each message row reads its reactions, and each chat row its state, latest message and labels, with its own indexed queries.
 
 ## Joined PN/LID pairs
