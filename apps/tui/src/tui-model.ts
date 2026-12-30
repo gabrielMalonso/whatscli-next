@@ -139,6 +139,7 @@ export class Model {
   private shown: string[] = [];
   private again = false;
   private pool: ChatRow[] | null = null;
+  private poolFailed = false;
   private sequence = -1;
   private loadedAt = 0;
   private dirty = true;
@@ -396,6 +397,7 @@ export class Model {
       }
       if (this.arrived) await this.arrivals.load(this.arrived, sequence);
       this.reachable = true;
+      if (this.poolFailed) void this.loadPool();
     } catch (error) {
       this.reachable = false;
       this.dirty = true;
@@ -755,14 +757,22 @@ export class Model {
   }
 
   private async loadPool(): Promise<void> {
+    this.poolFailed = false;
     const pool: ChatRow[] = [];
     for (let offset = 0; !this.stopped && this.query; offset += chatPage) {
-      const rows = await this.readChats({
-        command: 'chats',
-        limit: chatPage,
-        offset,
-        include: ['contact', 'last-message'],
-      });
+      let rows: ChatRow[];
+      try {
+        rows = await this.readChats({
+          command: 'chats',
+          limit: chatPage,
+          offset,
+          include: ['contact', 'last-message'],
+        });
+      } catch {
+        // The next refresh reads them again.
+        this.poolFailed = true;
+        return;
+      }
       pool.push(...rows);
       this.pool = [...pool];
       this.changed();
@@ -1369,7 +1379,7 @@ export class Model {
       if (this.search.start(this.searchText)) this.picked = null;
       if (!before) {
         this.pool = null;
-        void this.loadPool().catch(() => {});
+        void this.loadPool();
       }
     }
     this.changed();
