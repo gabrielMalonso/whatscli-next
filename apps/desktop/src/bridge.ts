@@ -524,6 +524,10 @@ export function onChanged(account: string, listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** Runs what `onChanged` was given for that account. `inOrder` says when. */
+export const tellChanged = (account: string): void =>
+  changeListeners.get(account)?.forEach((listener) => listener());
+
 /** Starts with every account's state. Rejects with why there are no accounts. */
 export function subscribe(
   onEvent: (event: BridgeEvent) => void,
@@ -545,8 +549,6 @@ export function subscribe(
     if (event.type === 'open') return onOpen(event.account, event.jid);
     if (event.type === 'removed') return onRemoved(event.account);
     onEvent(event);
-    if (event.type === 'changed')
-      changeListeners.get(event.account)?.forEach((listener) => listener());
   };
   return invoke('subscribe', { channel });
 }

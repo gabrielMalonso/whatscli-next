@@ -36,6 +36,7 @@ import { chime, SentSound } from './sending/sent.ts';
 import { sentStickers, stickerFiles } from './stickers/files.ts';
 import { Shippings } from './sending/shipping.ts';
 import { followKeyboard } from './keyboard.ts';
+import { inOrder } from './receiving.ts';
 import { pictures } from './list/Avatar.tsx';
 import { beTitleBar } from './titlebar.ts';
 import { Toasts, longMs } from './toasts/toasts.ts';
@@ -150,24 +151,25 @@ document.addEventListener('visibilitychange', () => {
   pictures.setVisible(!document.hidden);
 });
 subscribe(
-  (event) => {
-    // First, for what the others count and show.
-    snoozes.receive(event);
-    accounts.receive(event);
-    everyone.receive(event);
-    agents.receive(event);
-    lists.receive(event);
-    writings.receive(event);
-    markings.receive(event);
-    forwardings.receive(event);
-    shippings.receive(event);
-    sentSound.receive(event);
-    mutes.receive(event);
-    openFiles.receive(event);
-    stickerFiles.receive(event);
-    pictures.receive(event);
-    glances.receive(event);
-  },
+  inOrder({
+    snoozes,
+    everyone,
+    accounts,
+    agents,
+    lists,
+    others: [
+      writings,
+      markings,
+      forwardings,
+      shippings,
+      sentSound,
+      mutes,
+      openFiles,
+      stickerFiles,
+      pictures,
+      glances,
+    ],
+  }),
   sayWaiting,
   choices.open,
   (account) => {
