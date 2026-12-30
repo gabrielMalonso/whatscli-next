@@ -29,7 +29,8 @@ jobs:
       - name: Check out the merge result and its base
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          # A push can bring many commits, and is compared with what was there before it.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
           persist-credentials: false
 
       - name: Set up Node.js
@@ -42,11 +43,14 @@ jobs:
       # which uses no SDK and has its own manual run.
       - name: Compare with the base
         id: areas
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]
-          then echo "tui=true" >> "$GITHUB_OUTPUT"
-          else node scripts/verify.ts --areas HEAD^1 >> "$GITHUB_OUTPUT"
-          fi
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch) echo "tui=true" ;;
+            push) node scripts/verify.ts --areas "$BEFORE" ;;
+            *) node scripts/verify.ts --areas HEAD^1 ;;
+          esac >> "$GITHUB_OUTPUT"
 
   tui:
     name: Terminal interface

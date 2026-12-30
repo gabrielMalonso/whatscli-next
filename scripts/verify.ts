@@ -157,7 +157,15 @@ const everything: Areas = { cli: true, tui: true, desktop: true, rust: true };
 
 async function main(args: string[]): Promise<void> {
   if (args[0] === '--areas') {
-    const found = areas(changedSince(args[1] ?? 'origin/main'));
+    let found = everything;
+    try {
+      found = areas(changedSince(args[1] ?? 'origin/main'));
+    } catch {
+      // A job that runs for nothing costs less than one that is left out in silence.
+      process.stderr.write(
+        `Cannot compare with "${args[1]}": every job runs\n`,
+      );
+    }
     for (const [name, value] of Object.entries(found))
       process.stdout.write(`${name}=${value}\n`);
     return;
