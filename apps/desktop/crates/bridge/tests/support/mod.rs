@@ -229,6 +229,7 @@ pub fn options() -> Options {
         max_retry: Duration::from_millis(100),
         open: Duration::from_secs(5),
         news: None,
+        drafts: None,
         muted: None,
         preferences: None,
         snoozed: None,

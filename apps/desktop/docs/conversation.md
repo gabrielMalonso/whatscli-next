@@ -102,7 +102,7 @@ Everything that is written stands in one box, always in two bands: the text abov
 - **Typing after a click on the messages** goes to the box. The click leaves the keyboard with it, because an accent typed as two keys is lost if the box takes the keyboard only at the first one. Until something is written, the arrows, Page Up/Down, Home and End still scroll the messages. Selected text stays selected, and the next letter goes to the box. An open menu, photo, video or document keeps its keys. After Tab to something else, such as the button of a message, or a click on the play button of an audio, a letter still goes to the box, but an accent typed as two keys arrives without its first one: click on the messages or on the box before it.
 - **Answers**: "Responder" in the menu of a message. It is offered for text, photos, videos, audio, documents, stickers and contacts, stored where the answer will go. It is offered for your own messages too, in any chat and whoever of the account wrote them: a person, an agent or another device (owner request, 2026-12-29; the owner has not reviewed this text yet). There the answer names "Você". An older runtime quotes only what has text, and a still older one your own messages only under your number: it refuses the rest, the app says so, and the text stays in the box. Esc or the X cancels it.
   - Two clicks beside a message do the same, as in WhatsApp Web: anywhere on its line, up to both edges of the conversation but for the picture, for whoever wrote it. What was written stays. On the bubble they do what they do there, such as selecting a word, and on the day, on a notice, on a message that "Responder" is not offered for or while messages are being chosen they answer nothing.
-- **Drafts** belong to one address of one account and live in memory only: they end with the app. The list shows "Rascunho:" in the chats that were left. When the two addresses of a person separate, the text stays with the one it was written for, and the box says so.
+- **Drafts** belong to one address of one account, and [outlive the app](#what-was-written-outlives-the-app). The list shows "Rascunho:" in the chats that were left. When the two addresses of a person separate, the text stays with the one it was written for, and the box says so.
 - **Who receives it**: the address the chat was opened with, or the one that stores the message being answered. The bridge adds the account's number, and the runtime refuses if it holds another. Changing the account on screen does not change where a message goes.
 
 | On screen                                    | What is known                                                                                              |
@@ -124,21 +124,32 @@ A text can be written and sent without a connection, and leaves by itself when i
 - **A lost answer.** When the connection to the runtime ends before the answer, the app first asks for the record of the same key (`request`, which only reads), for as long as it takes to get an answer. If the record does not say what happened, the text is "Não confirmada".
 - **The order** of each chat holds. Those behind one that is "Não confirmada" go on; those behind a refused one go back to the box with it. If the record says only later that an unconfirmed one did not leave, its text goes back to the box, because others already went.
 - **Giving it up**: "Cancelar envio" in its menu, while it waits. The text goes back to the box, before what is written there.
-- **For how long**: there is no limit, but the texts live in memory only, as the drafts. Closing the app is held once while one waits, and then loses it. Taking the account out of the app gives them back to the boxes, and added again it sends nothing of before by itself.
+- **For how long**: there is no limit while the app runs. When it ends, they are [back in their boxes](#what-was-written-outlives-the-app) the next time, and wait for the person. Taking the account out of the app gives them back to the boxes, and added again it sends nothing of before by itself.
 
 The comparison with WhatsApp Web comes from reading its public code on 2026-12-30: it keeps what was not accepted, and hands it over again, in order and without a limit, when the connection comes back. It was not observed live. It differs in two things: WhatsApp Web hands over again also what may have arrived, with the same ID, which the runtime never does; and it keeps the messages when the page is closed, but shows them as failed.
 
-**Closing the app while sending.** The first request to close is held, with a notice; the second closes. The runtime finishes a request it received also without the app, and the message is in the history the next time. If the request never reached it, nothing was sent and the text is lost. The app never sends anything when it opens. On macOS the red button and Cmd+W only hide the app, and [Cmd+Q ends it](#ending-the-app-on-macos).
+### What was written outlives the app
+
+What stands in the box of each chat, with the message it answers, is there again when the app opens, also after a crash or a restart of the computer (owner request, 2026-12-30; the owner has not reviewed this text yet). `kept.ts` says what is kept and reads it back, and `drafts.rs` keeps it.
+
+- **When.** Each change goes at once to the Rust side, which writes the file within a second, and as the app ends. Just before a text is asked for, the app waits for the file.
+- **A text that waited for the connection** comes back to its box, before what was being written. The app sends nothing by itself as it opens. The list says "Não enviada:" there, as for one that was given up.
+- **A text that was on its way** can have left. It comes back as "Não confirmada", in its place in the chat, and the app asks for its key (`request`, which only reads). It goes to the box only with the [proof](../../../docs/internals/overview.md#a-message-that-never-left) that it did not leave, and the box says why. Without a record it stays "Não confirmada", with its words to be copied, and is never sent again. It is kept for a day after it was sent.
+- **Only text.** Files, stickers and voice messages that wait are not kept.
+- **The file** is `drafts.json`, beside the [accounts file](accounts.md), readable only by you. It has the number of the account, the address of the chat, the text and, of the message being answered, what names it and what it says. Sending, erasing the text or taking the account out of the app takes it from there. Nothing of it goes to a log. It is not encrypted, as the databases of the runtimes are not.
+- **Nothing is written over a file that is not understood.** A broken one goes aside, as `drafts.broken.json`, which stays there until you delete it, and another is begun. One of a newer version of the app, that others can open, or that cannot be read at all stays as it is, and then nothing is kept. When the file cannot be written, a notice says once "Rascunhos não guardados".
+
+**Closing the app while sending.** The first request to close is held, with a notice; the second closes. The runtime finishes a request it received also without the app, and the message is in the history the next time. If the request never reached it, nothing was sent. The app never sends anything when it opens. On macOS the red button and Cmd+W only hide the app, and [Cmd+Q ends it](#ending-the-app-on-macos).
 
 ### Ending the app on macOS
 
 Cmd+Q ends the app only when it is pressed twice in a row, as in Chrome (owner request, 2026-12-30; the owner has not reviewed this text yet). The rule is in `src-tauri/src/closing.rs`, and the words in `src/closing.ts`. On Linux nothing changes: the window closes, and is held only when something would be lost.
 
 - **The first Cmd+Q** says "Aperte ⌘Q de novo para sair" for 2 seconds, where the [toasts](toasts.md) are, and the second one in that time ends the app. After that it begins again. Holding the key is one press.
-- **When something would be lost**, a second Cmd+Q within 10 seconds ends the app. The notice is always one line, also over the narrowest list (owner, 2026-12-30): "Áudio por enviar. ⌘Q de novo", or "Ação a caminho. ⌘Q de novo". For a text that waits it says only the first words, as the owner chose. On Linux it says "Feche de novo". If nothing would be lost any more, as when the text left meanwhile, the 2 seconds count again.
+- **When something would be lost**, a second Cmd+Q within 10 seconds ends the app. The notice is always one line, also over the narrowest list (owner, 2026-12-30): "Áudio por enviar. ⌘Q de novo", or "Ação a caminho. ⌘Q de novo". A text is not lost, so it does not count. On Linux it says "Feche de novo". If nothing would be lost any more, as when the text left meanwhile, the 2 seconds count again.
 - **"Quit" in the menu** is meant, so it ends the app at once, unless something would be lost. Cmd+Q with a menu open counts as that click.
 - **A hidden or minimized window** comes back with the notice.
-- **"Quit" of the Dock, the end of the session and the shutdown of the Mac** are never held. The app then only gets two seconds for a request to reach the runtime, and a text that waits is lost. The app could tell them apart only inside the answer that also lets a Mac shut down, and a mistake there would keep it on.
+- **"Quit" of the Dock, the end of the session and the shutdown of the Mac** are never held. The app then only gets two seconds for a request to reach the runtime, and an audio that was not sent is lost. The app could tell them apart only inside the answer that also lets a Mac shut down, and a mistake there would keep it on.
 
 ### A sound when it is sent
 
@@ -294,7 +305,7 @@ Only 120 to 300 rows are in the document; `window.ts` chooses them and `Scroller
 ## Limits
 
 - The menu of a message needs the mouse.
-- WhatsApp keeps drafts when it is closed; this app does not.
+- An account taken out of the app and added again before the app ends still shows its drafts, but they are kept again only once something changes in one of them. With two copies of the app open, which Linux allows, the last one that writes wins.
 - An edit cannot mention someone new, and what was written in its window is lost on Esc, as in WhatsApp.
 - A refused or unconfirmed message of another chat shows when that chat is opened. The list shows only the refused one, as "Não enviada:".
 - A group where only administrators write is not known before sending.

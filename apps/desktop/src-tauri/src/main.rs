@@ -4,6 +4,7 @@
 
 mod accounts;
 mod closing;
+mod drafts;
 #[cfg(target_os = "macos")]
 mod full_screen;
 mod look;
@@ -78,10 +79,8 @@ struct Shell {
     /// Or why there are no accounts.
     bridge: Result<Bridge, String>,
     listener: Arc<Listener>,
-    /// The page still has something to send.
+    /// The page still has something to send, which would be lost.
     waiting: AtomicBool,
-    /// Some of it would also be lost with its account. A text would not: it goes back to its box.
-    busy: AtomicBool,
     warned: closing::Warned,
     /// A chat whose notification was clicked before there was a page to open it.
     #[cfg(target_os = "macos")]
@@ -447,9 +446,8 @@ async fn send_media(
 
 /// What waits its turn in the page is on no socket yet, and closing would lose it unseen.
 #[tauri::command]
-fn set_waiting(shell: State<'_, Shell>, waiting: bool, busy: bool) {
+fn set_waiting(shell: State<'_, Shell>, waiting: bool) {
     shell.waiting.store(waiting, Ordering::Relaxed);
-    shell.busy.store(busy, Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -580,6 +578,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             let options = Options {
                 news,
                 // Beside the accounts, each in a file of its own.
+                drafts: Some(path.with_file_name("drafts.json")),
                 muted: Some(path.with_file_name("muted.json")),
                 preferences: Some(path.with_file_name("preferences.json")),
                 snoozed: Some(path.with_file_name("snoozed.json")),
@@ -611,7 +610,6 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         bridge,
         listener,
         waiting: AtomicBool::new(false),
-        busy: AtomicBool::new(false),
         warned: closing::Warned::default(),
         #[cfg(target_os = "macos")]
         clicked: Mutex::default(),
@@ -756,6 +754,8 @@ fn main() {
             set_groq_key,
             has_groq_key,
             set_muted,
+            drafts::drafts,
+            drafts::keep_drafts,
             preferences,
             set_preferences,
             set_snoozed,

@@ -8,6 +8,7 @@ mod adding;
 mod cli;
 pub mod copies;
 mod counts;
+mod drafts;
 mod help;
 mod journal;
 mod kept;
@@ -30,7 +31,7 @@ mod tunnel;
 mod upload;
 mod wording;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as Lock, MutexGuard, PoisonError, RwLock};
@@ -47,6 +48,7 @@ use account::Account;
 pub use account::{AccountState, Status};
 pub use action::{ActionCommand, Failed, Sent};
 use adding::Adding;
+use drafts::Drafts;
 pub use help::Next;
 pub use media::{Media, MediaRequest};
 use muted::Muted;
@@ -136,6 +138,8 @@ pub struct Options {
     pub open: Duration,
     /// Hears what to notify and how many chats are unread. Without it, nothing is read for it.
     pub news: Option<NewsSink>,
+    /// The file with what was written and did not go. Without it that lasts as long as the app.
+    pub drafts: Option<PathBuf>,
     /// The file with the chats that the owner muted. Without it they last as long as the app.
     pub muted: Option<PathBuf>,
     /// The file with what the person chose in the settings. Without it, that lasts as long as
@@ -168,6 +172,7 @@ impl Default for Options {
             max_retry: Duration::from_secs(30),
             open: Duration::from_secs(15),
             news: None,
+            drafts: None,
             muted: None,
             preferences: None,
             snoozed: None,
@@ -211,6 +216,7 @@ pub struct Bridge {
     sink: Sink,
     roster: Roster,
     power: Option<Arc<Power>>,
+    drafts: Arc<Drafts>,
     muted: Arc<Muted>,
     preferences: preferences::Kept,
     snoozed: Arc<Snoozed>,
@@ -232,6 +238,7 @@ impl Bridge {
             private::sweep();
         }
         let numbers: Vec<_> = settings.iter().map(|one| one.number.clone()).collect();
+        let drafts = Arc::new(Drafts::open(options.drafts.clone(), &numbers));
         let muted = Arc::new(Muted::open(options.muted.clone(), &numbers));
         let snoozed = Arc::new(Snoozed::open(options.snoozed.clone(), &numbers));
         let preferences = preferences::Kept::open(options.preferences.clone());
@@ -284,6 +291,7 @@ impl Bridge {
             sink,
             roster,
             power,
+            drafts,
             muted,
             preferences,
             snoozed,
@@ -376,6 +384,8 @@ impl Bridge {
                     .write()
                     .unwrap_or_else(PoisonError::into_inner)
                     .retain(|one| !Arc::ptr_eq(one, &held));
+                // Not written, they are let go when the app opens.
+                let _ = self.drafts.keep(account, None, true);
                 (self.sink)(Event::Removed {
                     account: account.to_owned(),
                 });
@@ -569,6 +579,20 @@ impl Bridge {
         }
     }
 
+    /// What was written and did not go, by the number of each account, as the interface gave it.
+    pub fn drafts(&self) -> BTreeMap<String, Value> {
+        self.drafts.all()
+    }
+
+    /// Keeps what an account has written, in the place of what it had. With `now` it is on the disk
+    /// when this returns. Of an account that left the app there is nothing to keep.
+    pub fn keep_drafts(&self, account: &str, kept: Option<Value>, now: bool) -> Result<(), Fault> {
+        if self.find(account).is_err() {
+            return Ok(());
+        }
+        self.drafts.keep(account, kept, now)
+    }
+
     /// The chats that the owner muted here, in every account.
     pub fn muted(&self) -> Vec<Mute> {
         self.muted.all()
@@ -625,6 +649,7 @@ impl Bridge {
     /// runtimes that the app turned on stop, but those that the person wants to go on, and those
     /// that still do something.
     pub async fn shutdown(&self, grace: Duration) {
+        self.drafts.write();
         let _ = timeout(grace, async {
             while self.is_acting() {
                 sleep(Duration::from_millis(20)).await;

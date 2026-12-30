@@ -160,7 +160,7 @@ async function play(steps: readonly Step[], startsJoined: boolean) {
   const moment = () => {
     for (const done of pauses.splice(0)) done();
   };
-  const writings = new Writings(act, call, undefined, {
+  const writings = new Writings(act, call, {
     pause: () => new Promise((done) => pauses.push(done)),
   });
 

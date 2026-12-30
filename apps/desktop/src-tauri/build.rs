@@ -21,6 +21,8 @@ fn main() {
         "set_groq_key",
         "has_groq_key",
         "set_muted",
+        "drafts",
+        "keep_drafts",
         "preferences",
         "set_preferences",
         "set_snoozed",

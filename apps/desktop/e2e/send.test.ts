@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   delivered,
   draft,
+  findChat,
   messageWith,
   onOneLine,
   openChat,
@@ -104,6 +105,44 @@ scenario(
     await page.find('textbox', 'Mensagem');
     assert.equal(await draft(page), 'Olhar o mapa\nTerra à vista');
     assert.deepEqual(other.actions, []);
+  },
+  { actions: ['send'] },
+);
+
+scenario(
+  'what was written and did not leave is in its box when the app opens again, and stays there',
+  async (world) => {
+    const page = await world.open();
+    const [account, other] = world.accounts;
+    await openChat(page, 'Clube do Balão');
+    await page.type('Pão e água');
+    await openChat(page, 'Capitão Cenoura');
+    await account.order('offline');
+    await page.see('O runtime está sem conexão com o WhatsApp.');
+    await page.click('textbox', 'Mensagem');
+    await page.type('Içar a vela');
+    await page.press('Enter');
+    await seesLast(page, 'Içar a vela');
+    await page.type('Terra à vista');
+    await until('the text on the disk', () =>
+      world.drafts.text.includes('Terra à vista'),
+    );
+    assert.equal(world.drafts.mode, 0o600);
+
+    const again = await world.reopen();
+    await account.order('online');
+    await findChat(again, /^Clube do Balão.*Rascunho:.*Pão e água/);
+    await openChat(again, 'Capitão Cenoura');
+    assert.equal(await draft(again), 'Içar a vela\nTerra à vista');
+    assert.deepEqual([...account.actions, ...other.actions], []);
+
+    await again.press('Enter');
+    await delivered(again, 'Terra à vista');
+    assert.equal(account.actions.length, 1);
+    await until('the text to leave the disk', () => {
+      const { text } = world.drafts;
+      return !text.includes('Terra à vista') && text.includes('Pão e água');
+    });
   },
   { actions: ['send'] },
 );

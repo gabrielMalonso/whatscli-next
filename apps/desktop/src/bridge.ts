@@ -488,6 +488,17 @@ export const readPreferences = (): Promise<PreferenceValues> =>
 export const keepPreferences = (preferences: PreferenceValues): Promise<void> =>
   invoke('set_preferences', { preferences });
 
+/** What was written in each account and did not go, from before the app ended. */
+export const readDrafts = (): Promise<Record<string, unknown>> =>
+  invoke('drafts');
+
+/** Rejects when they could not be written, now or the last time. */
+export const keepDrafts = (
+  account: string,
+  kept: object | null,
+  now: boolean,
+): Promise<void> => invoke('keep_drafts', { account, kept, now });
+
 /** A chat that is out of the list of this app until a time. Only this app knows. */
 export type Snooze = {
   account: string;
@@ -560,17 +571,14 @@ const waiting = new Set<string>();
 /**
  * For each kind of action that can wait for its turn here, where closing the app would lose it.
  * While any does, the first request to close is held, and no account is turned off or removed. A
- * text can wait for days, and is not lost with its account, so it holds only the closing.
+ * text does neither: it is kept, and is back in its box when the app opens.
  */
 export const holdClosing =
   (kind: string) =>
   (waits: boolean): void => {
     if (waits) waiting.add(kind);
     else waiting.delete(kind);
-    void invoke('set_waiting', {
-      waiting: waiting.size > 0,
-      busy: [...waiting].some((one) => one !== 'text'),
-    });
+    void invoke('set_waiting', { waiting: waiting.size > 0 });
   };
 export const setVisible = (visible: boolean): Promise<void> =>
   invoke('set_visible', { visible });

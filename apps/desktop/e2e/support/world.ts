@@ -140,6 +140,16 @@ export class World {
     return join(this.root, 'preferences.json');
   }
 
+  /** What the app keeps of what was written and did not go, and who may read it. */
+  get drafts(): { text: string; mode: number } {
+    const path = join(this.root, 'drafts.json');
+    if (!existsSync(path)) return { text: '', mode: 0 };
+    return {
+      text: readFileSync(path, 'utf8'),
+      mode: statSync(path).mode & 0o777,
+    };
+  }
+
   /** The accounts file, which the app changes too. */
   get listed(): Record<string, unknown>[] {
     const text = readFileSync(join(this.root, 'accounts.json'), 'utf8');

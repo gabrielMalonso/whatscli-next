@@ -16,7 +16,7 @@ pub async fn manage_account(
     change: Change,
 ) -> Result<(), Failure> {
     let ends = matches!(change, Change::Deactivate {} | Change::Remove { .. });
-    if ends && shell.busy.load(Ordering::Relaxed) {
+    if ends && shell.waiting.load(Ordering::Relaxed) {
         return Err(Fault::Busy.into());
     }
     Ok(shell.bridge()?.manage(&account, change).await?)

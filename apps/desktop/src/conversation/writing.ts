@@ -16,6 +16,8 @@ import type { ChatAddress, Selector } from './address.ts';
 import type { Message } from './message.ts';
 import { unquotable } from './quoted.ts';
 import { mediaOf } from '../sending/attached.ts';
+import { fromKept, toKeep } from './kept.ts';
+import type { Keep } from './kept.ts';
 import type { Attached } from '../sending/attached.ts';
 import type { SentSound } from '../sending/sent.ts';
 
@@ -117,9 +119,10 @@ type Options = {
   sound?: SentSound;
   online?: boolean | undefined;
   pause?: () => Promise<void>;
+  keep?: Keep | undefined;
 };
 
-/** What is written and on its way in one account. It lives in memory only. */
+/** What is written and on its way in one account. What did not go outlives the app: `kept.ts`. */
 export class Writing extends Listeners {
   private readonly act: Act;
   private readonly call: Call;
@@ -145,12 +148,22 @@ export class Writing extends Listeners {
   /** Who waits for the connection to come back. */
   private readonly resting = new Set<() => void>();
   private readonly pause: () => Promise<void>;
+  private readonly toDisk: Keep | undefined;
+  /** What was last kept, and when the last keeping ends. */
+  private kept = 'null';
+  private keeping = Promise.resolve();
 
   constructor(
     act: Act,
     call: Call,
     account: string,
-    { now = Date.now, sound, online = true, pause = moment }: Options = {},
+    {
+      now = Date.now,
+      sound,
+      online = true,
+      pause = moment,
+      keep,
+    }: Options = {},
   ) {
     super();
     this.act = act;
@@ -160,6 +173,42 @@ export class Writing extends Listeners {
     this.sound = sound;
     this.online = online;
     this.pause = pause;
+    this.toDisk = keep;
+  }
+
+  protected override tell(): void {
+    void this.save(false);
+    super.tell();
+  }
+
+  /** One keeping after another, so that the last state is the one that stays. */
+  private save(now: boolean): Promise<void> {
+    const { toDisk } = this;
+    if (!toDisk) return this.keeping;
+    const kept = toKeep(this.drafts, this.outgoing, this.now() / 1000);
+    const text = JSON.stringify(kept);
+    if (now || text !== this.kept) {
+      this.kept = text;
+      this.keeping = this.keeping.then(() => toDisk(this.account, kept, now));
+    }
+    return this.keeping;
+  }
+
+  /**
+   * What was left when the app ended. One that only waited is back in its box, before what is
+   * written there, and the app sends nothing by itself as it opens. One that was asked for can
+   * have left: it is not confirmed until the runtime says what became of it.
+   */
+  restore(before: unknown): void {
+    const { drafts, outgoing } = fromKept(before);
+    // So that what is too old, or not understood, leaves the disk too.
+    this.kept = JSON.stringify(before);
+    for (const [jid, draft] of drafts)
+      if (!this.drafts.has(jid)) this.drafts.set(jid, draft);
+    const isAsked = ({ state }: Outgoing) => state === 'uncertain';
+    this.outgoing = [...outgoing.filter(isAsked), ...this.outgoing];
+    this.takeBack(outgoing.filter((item) => !isAsked(item)));
+    void this.check();
   }
 
   /** Whether a message can leave now: the runtime answers, and is connected to WhatsApp. */
@@ -185,10 +234,6 @@ export class Writing extends Listeners {
         });
     });
   }
-
-  /** Whether a text was not even asked for yet, and would be lost with the app. */
-  readonly waits = (): boolean =>
-    this.outgoing.some(({ state }) => state === 'waiting');
 
   /** Everything on its way, oldest first. The same array until something changes. */
   readonly outbox = (): readonly Outgoing[] => this.outgoing;
@@ -397,6 +442,8 @@ export class Writing extends Listeners {
       at: Math.floor(this.now() / 1000),
     });
     const { jid, text } = this.outgoing.find((item) => item.key === key)!;
+    // If the app ends from here on, the next one must know that this can have left.
+    await this.save(true);
     let record;
     try {
       record = fields(
@@ -596,19 +643,10 @@ export class Writings {
   private readonly act: Act;
   private readonly call: Call;
   private readonly options: Omit<Options, 'online'>;
-  /** Told when closing the app begins or ends to lose a text. */
-  private readonly hold: (waits: boolean) => void;
-  private held = false;
 
-  constructor(
-    act: Act,
-    call: Call,
-    hold: (waits: boolean) => void = () => {},
-    options: Omit<Options, 'online'> = {},
-  ) {
+  constructor(act: Act, call: Call, options: Omit<Options, 'online'> = {}) {
     this.act = act;
     this.call = call;
-    this.hold = hold;
     this.options = options;
   }
 
@@ -619,16 +657,15 @@ export class Writings {
       ...this.options,
       online: this.online.get(account),
     });
-    writing.subscribe(() => {
-      const held = this.waits();
-      if (held !== this.held) this.hold((this.held = held));
-    });
     this.accounts.set(account, writing);
     return writing;
   }
 
-  readonly waits = (): boolean =>
-    [...this.accounts.values()].some((writing) => writing.waits());
+  /** What each account had when the app ended. */
+  readonly restore = (kept: Readonly<Record<string, unknown>>): void => {
+    for (const [account, before] of Object.entries(kept))
+      this.of(account).restore(before);
+  };
 
   forget(account: string): void {
     this.online.set(account, false);
