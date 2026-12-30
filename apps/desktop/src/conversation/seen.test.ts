@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { Pending } from '../list/pending.ts';
 import type { ChatRow } from '../list/rows.ts';
 import { restMs, Seen } from './seen.ts';
 
@@ -180,4 +181,35 @@ test('one without any message of others is read too', (t) => {
   const { asked, then } = setup(t, { newest: null, messages: [] });
   then();
   assert.deepEqual(asked, [null]);
+});
+
+test('one that comes in a page asked for before the read of another is read too', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const row = (latestIncoming: string, unread: boolean) =>
+    ({ jids: ['a'], latestIncoming, unread }) as unknown as ChatRow;
+  const pending = new Pending();
+  const asked: unknown[] = [];
+  let page = { rows: [row('m1', true)], turn: 0 };
+  const seen = new Seen();
+  seen.look({
+    chat: () =>
+      pending.over([{ ...page, until: null } as never], {}, true).at(0),
+    inUse: () => true,
+    has: () => true,
+    atEnd: () => true,
+    mark: (chat) => {
+      asked.push(chat.latestIncoming);
+      pending.ask({ key: 'k', kind: 'unread', value: false, chat });
+    },
+  });
+  t.mock.timers.tick(restMs);
+  // It knows `m2`, and still not that `m1` was read.
+  page = { rows: [row('m2', true)], turn: 0 };
+  seen.check();
+  pending.settle('k');
+  seen.check();
+  page = { rows: [row('m2', true)], turn: pending.turn };
+  seen.check();
+  t.mock.timers.tick(restMs);
+  assert.deepEqual(asked, ['m1', 'm2']);
 });

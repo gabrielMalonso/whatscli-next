@@ -75,7 +75,8 @@ export class Seen {
     // An older runtime does not say it, and without it there is nothing to guard with.
     if (!sight || !chat || newest === undefined) return null;
     if (this.first === undefined) this.first = newest;
-    if (chat.unread === false) this.over = newest;
+    if (chat.unread === false)
+      this.over = chat.readUpTo === undefined ? newest : chat.readUpTo;
     return chat.unread === true &&
       newest !== this.over &&
       // The last one stored can be too old to be there, after WhatsApp sent the history.

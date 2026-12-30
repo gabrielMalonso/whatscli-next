@@ -42,6 +42,11 @@ export type ChatRow = {
   latestIncoming: string | null | undefined;
   /** It is the last one stored, and others are newer by their time. */
   incomingIsOld?: boolean;
+  /**
+   * The newest incoming message that a read asked for here knew, while the row waits for the
+   * runtime to say it. The row can already have a newer one, which nobody read.
+   */
+  readUpTo?: string | null | undefined;
   last: {
     id: string;
     fromMe: boolean;
