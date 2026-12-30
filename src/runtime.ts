@@ -50,7 +50,7 @@ import { createBackup } from './backup.js';
 import type { KeeperIO } from './media-keeper.js';
 import { MediaService } from './media-service.js';
 import { showPairingQr, unlinkDevice } from './pairing.js';
-import { decode, encode, Store } from './store.js';
+import { decodeAuth, encode, Store } from './store.js';
 import { FOLLOWS_PLAYS } from './voice-plays.js';
 import { formatVersion, sameVersion } from './wa-version.js';
 import type { VersionResolution, VersionResolver } from './wa-version.js';
@@ -590,7 +590,7 @@ export function createRuntime(
         // The SDK mutates its creds object before emitting/handling updates. Isolate each
         // socket, and copy only updates from the current owner into durable auth state.
         auth: {
-          creds: decode<AuthenticationCreds>(encode(auth.state.creds)),
+          creds: decodeAuth<AuthenticationCreds>(encode(auth.state.creds)),
           keys: {
             get(category, ids) {
               if (owner !== token)
@@ -719,7 +719,7 @@ export function createRuntime(
         // Keep explicit undefined clears while detaching every mutable field from the SDK.
         auth.save({
           ...update,
-          ...decode<Partial<AuthenticationCreds>>(encode(update)),
+          ...decodeAuth<Partial<AuthenticationCreds>>(encode(update)),
         });
       }),
     );

@@ -66,7 +66,7 @@ import {
   withoutPinArrival,
 } from './store-classify.js';
 import { CliReads } from './store-cli-reads.js';
-import { decode, decodeMessage, encode } from './store-codec.js';
+import { decode, decodeAuth, decodeMessage, encode } from './store-codec.js';
 import { Contacts } from './store-contacts.js';
 import { ReadEvidence, covers, incrementMessages } from './store-evidence.js';
 import { MessageHistory } from './store-history.js';
@@ -102,7 +102,7 @@ import { Stars, withoutStar } from './store-stars.js';
 import { UnreadNumber } from './store-unread.js';
 import { VoicePlays } from './voice-plays.js';
 
-export { decode, encode } from './store-codec.js';
+export { decode, decodeAuth, encode } from './store-codec.js';
 export { isSendOperation } from './store-types.js';
 export type {
   LinkedPeer,
@@ -337,7 +337,7 @@ export class Store {
     const row = this.statement(
       'SELECT json FROM values_store WHERE category=? AND id=?',
     ).get(category, id);
-    return row ? decode<T>(String(row.json)) : undefined;
+    return row && (category === 'auth' ? decodeAuth : decode)(String(row.json));
   }
 
   /** Every id stored under one category, for the SDK key store's `listIds`. */
@@ -352,7 +352,7 @@ export class Store {
       'SELECT id,json FROM values_store WHERE category=? AND id IN (SELECT value FROM json_each(?))',
     ).all(category, JSON.stringify(ids));
     return new Map(
-      rows.map((row) => [String(row.id), decode<T>(String(row.json))]),
+      rows.map((row) => [String(row.id), decodeAuth<T>(String(row.json))]),
     );
   }
 
