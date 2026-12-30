@@ -31,6 +31,8 @@ Rust adds its standard library to the WebAssembly, and the SDK does not list it.
 
 CI starts, asks and stops a copy of the bundle on Linux and macOS, offline.
 
+The [desktop app](../../apps/desktop/README.md#install-and-use) brings it inside, with a Node.js whose version and SHA-256 are in `apps/desktop/scripts/app-bundle.ts`.
+
 ## SDK updates that change a shape
 
 `pnpm test` includes the [SDK shape fixtures](../internals/baileys.md#sdk-shape-fixtures): the pinned SDK produces messages, edits, receipts, history and app-state events from fictional input, and the snapshot of their shape is committed. When an SDK update changes a shape the CLI reads, CI fails, so the bot's update PR stays open and is never merged automatically. A person then runs `pnpm sdk:shapes`, reviews each changed line against the CLI branches that read it, fixes the CLI if needed, and commits `pnpm sdk:shapes --update` with the pin in a reviewed PR.

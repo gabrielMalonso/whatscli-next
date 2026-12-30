@@ -148,23 +148,6 @@ jobs:
         if: runner.os == 'macOS'
         run: node scripts/emoji-macos.ts
 
-      # The runtime and Node.js go inside the app here and nowhere else: the others need neither the
-      # CLI's dependencies nor 55 MB of nodejs.org. macOS does it too, after a merge or by hand.
-      - name: Put the runtime and Node.js inside the app
-        if: matrix.part == 'bundle' || runner.os == 'macOS'
-        run: pnpm --dir ../.. install --frozen-lockfile --ignore-scripts && pnpm app:bundle
-
-      # It starts a real runtime, with an invented account. On macOS the test itself cuts the network.
-      - name: Use the app with its runtime inside, without a network
-        if: matrix.part == 'bundle' || runner.os == 'macOS'
-        timeout-minutes: 5
-        run: |
-          if [ "$RUNNER_OS" = macOS ]; then
-            pnpm e2e:bundle
-          else
-            sudo unshare --net sh -c 'ip link set lo up && exec sudo -u "$1" env PATH="$2" CI=true pnpm e2e:bundle' sh "$USER" "$PATH"
-          fi
-
       - name: Build the fictional server
         if: runner.os == 'Linux' && matrix.part != 'bundle' && (matrix.part != 'checks' || (github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'))
         run: cargo build --locked -p fictional-server
@@ -182,6 +165,24 @@ jobs:
         with:
           path: *cached
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      # The runtime and Node.js go inside the app here and nowhere else: the others need neither the
+      # CLI's dependencies nor 55 MB of nodejs.org. macOS does it too, after a merge or by hand.
+      # After the cache is kept, so that it has no app with them.
+      - name: Put the runtime and Node.js inside the app
+        if: matrix.part == 'bundle' || runner.os == 'macOS'
+        run: pnpm --dir ../.. install --frozen-lockfile --ignore-scripts && pnpm app:bundle
+
+      # It starts a real runtime, with an invented account. On macOS the test itself cuts the network.
+      - name: Use the app with its runtime inside, without a network
+        if: matrix.part == 'bundle' || runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            pnpm e2e:bundle
+          else
+            sudo unshare --net sh -c 'ip link set lo up && exec sudo -u "$1" env PATH="$2" CI=true pnpm e2e:bundle' sh "$USER" "$PATH"
+          fi
 
       # Also when a test passed only on its second try. Everything in it is invented.
       - name: Keep the screens and logs of what failed
