@@ -601,12 +601,12 @@ export class Model {
         this.warn(mayBeForEither);
     }
     this.loadingMessages = false;
-    const ids = new Set(page.map((message) => message.id));
+    const ids = new Set<string | null>(page.map(({ id }) => id));
+    ids.delete(null);
     this.outbox = this.outbox.filter(
       (item) =>
         !this.has(item.jid) ||
-        !item.request?.messageId ||
-        !ids.has(item.request.messageId),
+        !ids.has(item.request?.messageId ?? this.journal.messageOf(item.key)),
     );
   }
 
@@ -1183,6 +1183,7 @@ export class Model {
     // An answer goes to the JID that stores the message chosen for it.
     const jid = quote?.jid ?? this.current.jid;
     const item: Outgoing = {
+      key: `${ownKey}${randomUUID()}`,
       jid,
       writtenFor: this.draftFor,
       joined: !!this.current.joined || this.draftJoined,
@@ -1203,7 +1204,7 @@ export class Model {
     try {
       item.request = await this.ask<RequestRecord>({
         command: 'send',
-        key: `${ownKey}${randomUUID()}`,
+        key: item.key,
         jid,
         text,
         ...(selector ? { quote: selector } : {}),

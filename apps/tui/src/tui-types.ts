@@ -76,6 +76,7 @@ export type Attempt = {
 export type Draft = { text: string; quote: Message | null; joined: boolean };
 /** A message typed here, shown until the runtime lists it in this chat. */
 export type Outgoing = {
+  key: string;
   jid: string;
   /** The JID its text was written for; an answer can go to the other one. */
   writtenFor: string;
