@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
+import { volumeNow } from '../recording/all.ts';
 import { microphones, openMicrophone } from '../recording/microphone.ts';
 import type { Close } from '../recording/microphone.ts';
 import { whyNot } from '../recording/recordings.ts';
 import { Icon } from '../list/icons.tsx';
 import { ribbon } from '../media/shape.ts';
-import { Switch } from './controls.tsx';
+import { Option, Switch } from './controls.tsx';
 import type { Use } from './controls.tsx';
 import { Flow } from './level.ts';
 import { Rate } from './Rate.tsx';
@@ -60,9 +62,10 @@ function useListening(microphone: string, waits: boolean) {
       setProblem(whyNot(error));
     };
     const start = async () => {
-      // As the microphone hears it.
+      // As loud as it would be sent, but with the noise, which the filter takes out later.
       const opened = await openMicrophone(
         false,
+        volumeNow,
         {
           packet: () => {},
           level: (level) => {
@@ -97,6 +100,33 @@ function useListening(microphone: string, waits: boolean) {
     };
   }, [seen, waits, microphone]);
   return { meter, wave, lit, problem, names };
+}
+
+/** In dB. */
+const loudest = 30;
+
+/** How much louder the next recording is. The level above shows it as it moves. */
+function Gain({ values: { recordingVolume }, set }: Use) {
+  const said = recordingVolume ? `+${recordingVolume} dB` : '0 dB';
+  const part = { '--part': recordingVolume / loudest } as CSSProperties;
+  return (
+    <Option icon="audio" label="Volume da gravação">
+      <span className="gain">
+        <input
+          type="range"
+          aria-label="Volume da gravação"
+          aria-valuetext={said}
+          max={loudest}
+          style={part}
+          value={recordingVolume}
+          onChange={(event) =>
+            void set({ recordingVolume: event.target.valueAsNumber })
+          }
+        />
+        <output>{said}</output>
+      </span>
+    </Option>
+  );
 }
 
 /** Which of these is on: the microphone that records, how voice messages play, and their words. */
@@ -179,6 +209,7 @@ export function Sounds({
         )}
         {!asked && !problem && <span>Fale algo para testar</span>}
       </div>
+      <Gain {...use} />
       <Switch
         {...use}
         name="reduceNoise"

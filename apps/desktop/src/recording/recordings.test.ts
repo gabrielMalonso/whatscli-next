@@ -9,9 +9,10 @@ const settled = () => new Promise((resolve) => setImmediate(resolve));
 const jids = ['12025550101@s.whatsapp.net'];
 
 /** Microphones that the test speaks into. */
-function start(cleans = () => false) {
+function start(taste = () => ({ clean: false, volume: 0 })) {
   const asked: {
     clean: boolean;
+    volume: () => number;
     signal: AbortSignal;
     allow: () => void;
     fail: (name: string) => void;
@@ -22,13 +23,14 @@ function start(cleans = () => false) {
     end: () => void;
     free: boolean;
   }[] = [];
-  const open: Open = (clean, hearing, signal) =>
+  const open: Open = (clean, volume, hearing, signal) =>
     new Promise((resolve, reject) => {
       let end = () => {};
       const ended = new Promise<void>((done) => (end = done));
       const packet = () => hearing.packet(Uint8Array.of(248, asked.length));
       const one = {
         clean,
+        volume,
         signal,
         free: false,
         allow: () =>
@@ -52,7 +54,7 @@ function start(cleans = () => false) {
       asked.push(one);
     });
   const held: boolean[] = [];
-  const recordings = new Recordings(open, (waits) => held.push(waits), cleans);
+  const recordings = new Recordings(open, (waits) => held.push(waits), taste);
   return { recordings, asked, held, one: recordings.of('+1', jids) };
 }
 
@@ -141,9 +143,9 @@ test('a pause waits for the sound that is still in the filter, in the time and t
   );
 });
 
-test('taking the noise out counts from the next recording, not from a pause', async () => {
-  let clean = false;
-  const { one, asked } = start(() => clean);
+test('the noise and the volume of the settings count from the next recording, not from a pause', async () => {
+  let taste = { clean: false, volume: 20 };
+  const { one, asked } = start(() => taste);
   const record = async () => {
     void one.start(false);
     await settled();
@@ -156,13 +158,17 @@ test('taking the noise out counts from the next recording, not from a pause', as
     await settled();
   };
   await record();
-  clean = true;
+  taste = { clean: true, volume: 5 };
   await record();
   one.discard();
   await record();
   assert.deepEqual(
-    asked.map((each) => each.clean),
-    [false, false, true],
+    asked.map(({ clean, volume }) => [clean, volume()]),
+    [
+      [false, 20],
+      [false, 20],
+      [true, 5],
+    ],
   );
 });
 

@@ -31,17 +31,22 @@ const later = () => new Promise((done) => setTimeout(done, 20));
 
 function setup() {
   const [hold, recorder, filter] = [new Node(), new Node(), new Node()];
+  /** When the end was asked for, and the way to give it. */
+  const ends: [time: number, give: () => void][] = [];
+  const end = (time: number) =>
+    new Promise<void>((give) => ends.push([time, give]));
   const connect = (loading: unknown) =>
     connectVoice(
       hold as unknown as AudioWorkletNode,
       recorder as unknown as AudioNode,
       loading as Loading,
+      end,
     );
-  return { hold, recorder, filter, connect };
+  return { hold, recorder, filter, connect, ends };
 }
 
 test('the voice is let go only once there is a filter, and the end waits for all of it', async () => {
-  const { hold, recorder, filter, connect } = setup();
+  const { hold, recorder, filter, connect, ends } = setup();
   let ready = (_: unknown) => {};
   const connected = connect(new Promise((done) => (ready = done)));
   await later();
@@ -52,21 +57,23 @@ test('the voice is let go only once there is a filter, and the end waits for all
   assert.deepEqual(hold.said, ['go']);
   let done = false;
   const finished = finish().then(() => (done = true));
-  hold.context.currentTime = 0.7;
   await later();
-  assert.equal(done, false);
-  hold.context.currentTime = 0.75;
+  // As late as the sound is, and what the filter holds.
+  assert.deepEqual([ends[0]![0], done], [0.75, false]);
+  ends[0]![1]();
   await finished;
   assert.deepEqual([filter.to.size, filter.said], [0, ['destroy']]);
 });
 
 test('without a filter, all of the voice is recorded as it is', async () => {
   for (const loading of [null, Promise.resolve(null)]) {
-    const { hold, recorder, connect } = setup();
+    const { hold, recorder, connect, ends } = setup();
     const finish = await connect(loading);
     assert.deepEqual([[...hold.to], hold.said], [[recorder], ['go']]);
-    hold.context.state = 'closed';
-    await finish();
+    const finished = finish();
+    assert.equal(ends[0]![0], 0.5);
+    ends[0]![1]();
+    await finished;
   }
 });
 

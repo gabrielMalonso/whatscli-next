@@ -451,6 +451,8 @@ export type PreferenceValues = {
   quietTo: number;
   /** What the system calls it, or empty for the one that the system uses. */
   microphone: string;
+  /** How much louder a voice message is recorded, in dB: a whole number from 0 to 30. */
+  recordingVolume: number;
   /** Takes the noise out of what is recorded. */
   reduceNoise: boolean;
   /** The person hears the others from speakers, which the microphone hears too. */

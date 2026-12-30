@@ -1,15 +1,18 @@
 import { holdClosing } from '../bridge.ts';
 import { openMicrophone } from './microphone.ts';
 import { Recordings } from './recordings.ts';
+import type { Taste } from './recordings.ts';
 
-/** Whether the next recording goes without the noise. */
-let clean = false;
-export const takeNoiseOut = (on: boolean): void => {
-  clean = on;
+let taste: Taste = { clean: false, volume: 0 };
+/** How the next recording is made. */
+export const recordAs = (chosen: Taste): void => {
+  taste = chosen;
 };
+/** As it is now, also while the person moves it. */
+export const volumeNow = (): number => taste.volume;
 
 export const recordings = new Recordings(
   openMicrophone,
   holdClosing('recording'),
-  () => clean,
+  () => taste,
 );

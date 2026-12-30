@@ -1,6 +1,7 @@
 import { connectVoice, loadFilter } from './connect.ts';
 import { rate } from './ogg.ts';
 import tap from './tap.js?url';
+import { Volume } from './volume.ts';
 
 /** What is heard while the microphone is open. */
 type Hearing = {
@@ -20,6 +21,8 @@ export type Close = () => Promise<void>;
 export type Open = (
   /** Whether to take the noise out. */
   clean: boolean,
+  /** How much louder to make it, in dB. */
+  volume: () => number,
   hearing: Hearing,
   /** Gives it up before there is sound, and frees the microphone at once. */
   signal: AbortSignal,
@@ -87,7 +90,7 @@ async function listen(signal: AbortSignal): Promise<MediaStream> {
   return ask(found);
 }
 
-export const openMicrophone: Open = async (clean, hearing, signal) => {
+export const openMicrophone: Open = async (clean, volume, hearing, signal) => {
   // On macOS there are no devices at all when the app does not say what it wants them for.
   if (!navigator.mediaDevices || typeof AudioEncoder === 'undefined')
     throw failure('NotSupportedError');
@@ -116,13 +119,36 @@ export const openMicrophone: Open = async (clean, hearing, signal) => {
     },
     error: lost,
   });
+  const louder = new Volume(volume);
+  let timestamp = 0;
+  let power = 0;
+  let blocks = 0;
+  /** Encodes a block, as loud as it goes, and says how loud that is. */
+  const keep = (block: Float32Array | null) => {
+    if (!block || encoder.state !== 'configured') return;
+    const sound = new AudioData({
+      format: 'f32-planar',
+      sampleRate: rate,
+      numberOfFrames: block.length,
+      numberOfChannels: 1,
+      timestamp,
+      data: new Float32Array(block),
+    });
+    encoder.encode(sound);
+    sound.close();
+    timestamp += (block.length / rate) * 1e6;
+    for (const value of block) power += value * value;
+    if (++blocks < blocksInLevel) return;
+    hearing.level(levelOf(power / (blocks * block.length)));
+    power = 0;
+    blocks = 0;
+  };
   /** Always after `free`: what the microphone gave is still on its way here. */
   const finish: Close = async () => {
     try {
-      await Promise.race([
-        context.close().then(() => encoder.flush()),
-        after(patience),
-      ]);
+      await Promise.race([context.close(), after(patience)]);
+      keep(louder.raise(null));
+      await Promise.race([encoder.flush(), after(patience)]);
     } catch {
       // What was encoded until then stays.
     }
@@ -154,28 +180,18 @@ export const openMicrophone: Open = async (clean, hearing, signal) => {
     // Silent, but WebKit runs only what leads somewhere.
     capture.connect(context.destination);
     hold.connect(context.destination, 1);
-    let timestamp = 0;
-    let power = 0;
-    let blocks = 0;
-    capture.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
-      if (encoder.state !== 'configured') return;
-      const sound = new AudioData({
-        format: 'f32-planar',
-        sampleRate: rate,
-        numberOfFrames: data.length,
-        numberOfChannels: 1,
-        timestamp,
-        data: new Float32Array(data),
-      });
-      encoder.encode(sound);
-      sound.close();
-      timestamp += (data.length / rate) * 1e6;
-      for (const value of data) power += value * value;
-      if (++blocks < blocksInLevel) return;
-      hearing.level(levelOf(power / (blocks * data.length)));
-      power = 0;
-      blocks = 0;
+    let ended = () => {};
+    capture.port.onmessage = ({ data }: MessageEvent<Float32Array | null>) => {
+      keep(louder.raise(data));
+      if (!data) ended();
     };
+    /** The last blocks can come even after the context closed, so `tap` says when it gave them. */
+    const end = (time: number) =>
+      new Promise<void>((resolve) => {
+        ended = resolve;
+        if (context.state === 'running') capture.port.postMessage(time);
+        else resolve();
+      });
     const heard = new Promise<void>((resolve) => {
       hold.port.onmessage = () => resolve();
     });
@@ -186,9 +202,12 @@ export const openMicrophone: Open = async (clean, hearing, signal) => {
     signal.throwIfAborted();
     stream.getAudioTracks()[0]!.onended = lost;
     context.onstatechange = () => {
-      if (context.state !== 'running') lost();
+      if (context.state === 'running') return;
+      lost();
+      // Nothing more comes from `tap`.
+      ended();
     };
-    const voice = connectVoice(hold, capture, filter);
+    const voice = connectVoice(hold, capture, filter, end);
     return async () => {
       source.disconnect();
       free();

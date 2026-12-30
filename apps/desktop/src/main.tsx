@@ -28,7 +28,7 @@ import { Mutes } from './muting/mutes.ts';
 import { Snoozes } from './snoozing/snoozes.ts';
 import { WithAdding } from './managing/Adding.tsx';
 import { openFiles, player } from './media/scene.tsx';
-import { recordings, takeNoiseOut } from './recording/all.ts';
+import { recordAs, recordings } from './recording/all.ts';
 import { chooseMicrophone, hearSpeakers } from './recording/microphone.ts';
 import { choosePhotoQuality, film, listen, remake } from './sending/picture.ts';
 import { refuseStrayFiles } from './sending/given.ts';
@@ -145,7 +145,7 @@ const prefer = (values: PreferenceValues): void => {
   dress(values);
   player.settle(Number(values.voiceRate));
   chooseMicrophone(values.microphone);
-  takeNoiseOut(values.reduceNoise);
+  recordAs({ clean: values.reduceNoise, volume: values.recordingVolume });
   hearSpeakers(values.speakers);
   choosePhotoQuality(values.photoQuality);
   sentSound.turn(values.soundSent);

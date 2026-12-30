@@ -110,6 +110,7 @@ It is the small picture of WhatsApp, about 96 pixels, so it is a little soft in 
 - **The start is not lost.** The filter loads while the microphone opens. What is said before it is ready waits in `hold` of `src/recording/tap.js` and goes through it after, so the recording stays that much behind the voice until its end. The package does not say when its WASM is ready, and gives silence until then: a low tone goes through it first.
 - **The end is not lost.** The filter holds back 32 ms, so the recording ends after they, and what still waited, came out. The microphone is free at once.
 - **Without the filter, the voice is recorded as it is**, from its first sample: when it does not load in two seconds, or stops in the middle.
+- **The volume comes after it**, so what it takes out is not made louder.
 - **What it costs**: 273 KB in the build and, on the Linux it was measured on, 6% of one core while it records. It keeps what is under 8 kHz.
 
 To see on a Mac, where it was never measured:
