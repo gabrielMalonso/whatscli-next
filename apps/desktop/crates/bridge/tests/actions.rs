@@ -116,6 +116,11 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
         here.clone(),
         edit.clone(),
         star.clone(),
+        with(
+            with(edit.clone(), "jid", json!("120363000000001000@g.us")),
+            "text",
+            json!({ "text": "Oi, @900000001", "mentions": ["900000001@lid"] }),
+        ),
         unpin.clone(),
         pinned.clone(),
     ];
@@ -431,11 +436,16 @@ async fn a_mention_never_leaves_as_bare_digits() {
     assert_eq!(reason, Some("mentioned-not-in-group"));
     // A runtime from before mentions refuses all of it, and the app says why.
     world.lock().unwrap().set_mood(Mood::Older);
-    let failed = app.act(ONE, ask(3, member)).await.unwrap_err();
-    assert_eq!(
-        (failed.fault.code(), failed.sent),
-        ("SEND_MENTIONS_OUTDATED", Sent::No)
-    );
+    let target = json!({ "id": rows[0]["id"], "fromMe": true });
+    let edit = with(ask(4, member), "command", json!("edit"));
+    let edit = with(with(edit, "target", target), "waitAckMs", json!(5000));
+    for command in [ask(3, member), edit] {
+        let failed = app.act(ONE, command).await.unwrap_err();
+        assert_eq!(
+            (failed.fault.code(), failed.sent),
+            ("SEND_MENTIONS_OUTDATED", Sent::No)
+        );
+    }
 }
 
 fn send_sticker(hash: &str) -> Value {

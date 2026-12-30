@@ -18,7 +18,7 @@ import type { Favoring } from '../stickers/favoring.ts';
 import type { OnSticker } from '../stickers/StickerButton.tsx';
 import type { Shipping, Tray } from '../sending/shipping.ts';
 import { Answering } from './Answering.tsx';
-import { Marks, useMentioning } from './Mentioning.tsx';
+import { Marks, changeEnd, useMentioning } from './Mentioning.tsx';
 import { silent } from './mentions.ts';
 import type { Message } from './message.ts';
 import type { Author } from './Row.tsx';
@@ -104,7 +104,10 @@ export function Composer({
     box.current?.focus();
   };
   const suggestions = useSuggestions(box, text);
-  const mentioning = useMentioning(box, words, owner, jid, writing);
+  const mentioning = useMentioning(box, words, owner, jid, {
+    latest: () => writing.draft(jid) ?? silent,
+    mention: (one) => writing.mention(jid, one),
+  });
   const look = () => {
     suggestions.look();
     mentioning.look();
@@ -228,11 +231,7 @@ export function Composer({
                 }
                 value={text}
                 onChange={(event) => {
-                  const { value, selectionEnd } = event.target;
-                  const { inputType } = event.nativeEvent as InputEvent;
-                  // After an undo the caret does not say where the change was.
-                  const undone = inputType?.startsWith('history');
-                  writing.write(jid, value, undone ? null : selectionEnd);
+                  writing.write(jid, event.target.value, changeEnd(event));
                   keys.changed(event);
                   look();
                 }}

@@ -1,4 +1,4 @@
-import type { Act, ActionCommand, PinDuration } from '../bridge.ts';
+import type { Act, ActionCommand, PinDuration, SentText } from '../bridge.ts';
 import { isLid, selectorIn, writable } from '../conversation/address.ts';
 import type { ChatAddress, Selector } from '../conversation/address.ts';
 import { pinKey } from '../conversation/message.ts';
@@ -138,7 +138,7 @@ export type Named = { message: Message; target: Selector };
  * What was written for a message and did not go, or null, and whether others may see an edit
  * that was not confirmed. The text of that one is not offered again.
  */
-export type Unsaved = { text: string | null; uncertain: boolean };
+export type Unsaved = { text: SentText | null; uncertain: boolean };
 
 /** The server has the account's own record of it. */
 export const isRecorded = ({
@@ -550,7 +550,7 @@ export class Doing extends Listeners {
     message: Message,
     target: Selector,
     /** `typed` has names where `text` has the numbers of who it mentions. */
-    { text, typed }: { text: string; typed: string },
+    { text, typed }: { text: SentText; typed: string },
     online: boolean,
     reread: (key: string) => Promise<void>,
   ): Promise<void> {

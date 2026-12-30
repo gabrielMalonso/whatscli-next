@@ -283,6 +283,10 @@ impl World {
         if named.ends_with("@s.whatsapp.net") && self.peer(named).is_some() {
             return refuse(request, "PRECONDITION_FAILED", &json!("cross-domain-route"));
         }
+        let (text, mentions) = match self.words(request, "text") {
+            Ok(words) => words,
+            Err((code, reason)) => return refuse(request, code, &reason),
+        };
         // Others may already see an edit that is not known to be accepted.
         let waiting = self.requests.iter().any(|record| {
             record["operation"]["kind"] == "edit"
@@ -311,7 +315,7 @@ impl World {
             Some("not-editable")
         } else if row["forwarded"] == true {
             Some("forwarded-message")
-        } else if row["text"] == request["text"] && !waiting {
+        } else if row["text"] == text && !waiting {
             Some("same-text")
         } else if age > 15 * 60 {
             Some("too-old-to-edit")
@@ -322,11 +326,14 @@ impl World {
             return refuse(request, "PRECONDITION_FAILED", &json!(reason));
         }
         if certain {
-            row["text"] = request["text"].clone();
+            row["text"] = text.clone();
             row["edited"] = json!(true);
+            if mentions.is_array() {
+                row["mentions"] = mentions;
+            }
         }
         let operation = json!({
-            "kind": "edit", "jid": jid, "target": target, "text": request["text"],
+            "kind": "edit", "jid": jid, "target": target, "text": text,
         });
         self.finish(request, &operation, "acceptance", json!("server-ack"))
     }

@@ -92,7 +92,7 @@ pub enum ActionCommand {
         key: String,
         jid: String,
         target: Selector,
-        text: String,
+        text: Words,
         wait_ack_ms: u32,
     },
     /// Only on the account's devices.
@@ -217,6 +217,11 @@ fn required<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Er
 }
 
 impl ActionCommand {
+    /// Whether its text names people, which an older runtime does not know.
+    pub(crate) fn mentions(&self) -> bool {
+        matches!(self, Self::Send { text, .. } | Self::Edit { text, .. } if text.mentions())
+    }
+
     /// Refuses what the interface should never ask, before any socket is touched.
     pub fn check(&self) -> Result<(), Fault> {
         let (key, jid, valid) = match self {
@@ -307,7 +312,7 @@ impl ActionCommand {
             } => (
                 key,
                 jid,
-                target.valid() && target.from_me && valid_text(text) && *wait_ack_ms <= MAX_WAIT_MS,
+                target.valid() && target.from_me && text.valid(jid) && *wait_ack_ms <= MAX_WAIT_MS,
             ),
             Self::Star {
                 key, jid, target, ..

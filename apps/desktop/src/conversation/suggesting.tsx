@@ -156,7 +156,9 @@ function List({
   const style = `menu-box ${className}`;
   useLayoutEffect(() => {
     const element = list.current!;
-    return () => leave(element, style, () => true);
+    // Over a window, it fades over it too.
+    const window = element.closest('dialog') ?? undefined;
+    return () => leave(element, style, () => true, window);
   }, [style]);
   return (
     <div ref={list} className={style} id={id} role="listbox" aria-label={label}>

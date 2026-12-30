@@ -111,7 +111,7 @@ export type ActionCommand = FavoriteCommand | ChatCommand;
  * A text, or one that mentions people of its group, with `@` and the digits of each address. An
  * older runtime refuses the second as wrong, so it never goes without them.
  */
-type SentText = string | { text: string; mentions: string[] };
+export type SentText = string | { text: string; mentions: string[] };
 type ChatCommand = { key: string; jid: string } & (
   | { command: 'send'; text: SentText; quote?: Selector }
   | {
@@ -144,7 +144,7 @@ type ChatCommand = { key: string; jid: string } & (
       waitAckMs?: number;
     }
   /** Only the text or caption of an own message. */
-  | { command: 'edit'; target: Selector; text: string; waitAckMs: number }
+  | { command: 'edit'; target: Selector; text: SentText; waitAckMs: number }
   /** Only for the account. */
   | { command: 'star'; target: Selector; value: boolean }
   /** For everyone in the chat. Only a pin has a duration. */

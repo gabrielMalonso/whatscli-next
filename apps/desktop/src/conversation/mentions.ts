@@ -1,6 +1,8 @@
+import type { SentText } from '../bridge.ts';
 import { record as fields } from '../json.ts';
 import { list, number, text as string } from '../list/rows.ts';
 import { oneLine, plainSearch } from '../list/text.ts';
+import { isLid, isPn } from './address.ts';
 import type { Group } from '../panel/group.ts';
 
 /** Someone chosen to be mentioned, at one place of a text. */
@@ -161,10 +163,50 @@ export function asSent(words: Words): { text: string; mentions: string[] } {
   };
 }
 /** A text as the runtime takes it. With someone in it, an older one refuses it. */
-export const asAsked = (
-  words: Words,
-): string | { text: string; mentions: string[] } =>
+export const asAsked = (words: Words): SentText =>
   words.mentions.length ? asSent(words) : words.text;
+
+/**
+ * A stored text as a person writes it, with a name for each one it mentions. Digits that could be
+ * two people, or that go on in a word, stay as they are.
+ */
+export function asWritten(
+  text: string,
+  jids: readonly string[],
+  name: (jid: string) => string,
+): Words {
+  const people = new Map<string, string | null>();
+  for (const jid of new Set(jids))
+    people.set(digits(jid), people.has(digits(jid)) ? null : jid);
+  const mentions: Mention[] = [];
+  let shown = '';
+  let at = 0;
+  for (const match of text.matchAll(/@(\d+)(?![\p{L}\p{N}])/gu)) {
+    const jid = people.get(match[1]!);
+    const said = jid && oneLine(name(jid));
+    if (!said) continue;
+    shown += text.slice(at, match.index);
+    mentions.push({ at: shown.length, said: `@${said}`, jid });
+    shown += `@${said}`;
+    at = match.index + match[0].length;
+  }
+  return { text: shown + text.slice(at), mentions };
+}
+
+/**
+ * What an edit asks for. The runtime itself goes on with whom the message mentions already, as an
+ * older one does too, so they are named only beside someone new.
+ */
+export function asEdited(words: Words, before: readonly string[]): SentText {
+  const { text, mentions } = asSent(words);
+  if (mentions.every((jid) => before.includes(jid))) return text;
+  const kept = before.filter(
+    (jid) =>
+      (isPn(jid) || isLid(jid)) &&
+      new RegExp(`@${digits(jid)}(?!\\d)`).test(text),
+  );
+  return { text, mentions: [...new Set([...kept, ...mentions])] };
+}
 
 /** Someone of the group that a message can mention. */
 export type Mentionable = {

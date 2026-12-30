@@ -191,6 +191,51 @@ test('an edit that failed is never sent again; a late answer counts, but not ove
   }
 });
 
+test('an edit mentions someone new of the group, and goes on with who was there', async () => {
+  // The other one left the group after the message.
+  const f = fixture({
+    seed,
+    group: {
+      participants: [
+        { id: bob, admin: null },
+        { id: lid, admin: null },
+      ],
+    },
+  });
+  const words = `Fictional fix ${at(other)} ${at(lid)}`;
+  const ask = (key: string, mentions: string[], text = words) =>
+    f.send(
+      parseCommand({
+        ...edit({ key, jid: group }),
+        text: { text, mentions },
+      }),
+    );
+  try {
+    const { messageId } = await ask('edit-1', [other, lid]);
+    assert.equal(f.groupQueries(), 1);
+    const [, content] = f.sends[0]!;
+    assert.deepEqual((content as { mentions: string[] }).mentions, [
+      other,
+      lid,
+    ]);
+    f.ack(group, messageId!);
+    const now = [words, true, [other, lid], 'Fictional question'];
+    assert.deepEqual(await shown(f, group), now);
+    await assert.rejects(ask('edit-1', [lid]), { code: 'KEY_CONFLICT' });
+
+    const stranger = '900000000000299@lid';
+    const text = `Fictional ${at(stranger)}`;
+    await assert.rejects(
+      ask('edit-2', [stranger], text),
+      refusal('mentioned-not-in-group'),
+    );
+    assert.equal(await f.request('edit-2'), null);
+    assert.equal(f.sends.length, 1);
+  } finally {
+    await f.close();
+  }
+});
+
 test('in a group the first participant receipt also proves the edit', async () => {
   const f = fixture({ seed });
   try {

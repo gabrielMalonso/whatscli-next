@@ -5,6 +5,7 @@ import {
   messageWith,
   openChat,
   seesLast,
+  wordsOf,
 } from './support/conversation.ts';
 import { choose } from './support/files.ts';
 import type { Page } from './support/page.ts';
@@ -23,7 +24,7 @@ const holds = (page: Page, whole: string) =>
 const marked = (page: Page): Promise<string[]> =>
   page.run(() =>
     Array.from(
-      document.querySelectorAll('.composer mark'),
+      document.querySelectorAll('.composer mark, .editing mark'),
       (mark) => mark.textContent,
     ),
   );
@@ -97,8 +98,43 @@ scenario(
         ],
       ],
     );
+
+    // An edit goes on with them, and can mention one more.
+    await page.rightClick(await wordsOf(page, '@General Jujuba'));
+    await page.click('menuitem', 'Editar');
+    const window = await page.find('dialog', 'Editar mensagem');
+    assert.deepEqual(await marked(page), [
+      '@~Pipa Vermelha',
+      '@General Jujuba',
+    ]);
+    await page.type(' e @bar');
+    await page.find('listbox', 'Mencionar', window);
+    // Esc closes the list, and not the window with what was written in it.
+    await page.press('Escape');
+    await page.gone('listbox', 'Mencionar');
+    await page.press('Backspace');
+    await page.press('Backspace');
+    await page.press('Backspace');
+    await page.press('Backspace');
+    await page.type('@bar');
+    await page.press('Enter');
+    await until('three names', async () => (await marked(page)).length === 3);
+    await page.press('Enter');
+    await page.gone('dialog', 'Editar mensagem');
+    await seesLast(page, '@General Jujuba e @Baronesa Abacate');
+    const { command, text } = account.actions.at(-1)!;
+    assert.deepEqual(
+      [command, text],
+      [
+        'edit',
+        {
+          text: 'Oi, @9000100022 e \n@12025550107 e @12025550102',
+          mentions: [pipa, general, baroness],
+        },
+      ],
+    );
   },
-  { actions: ['send'] },
+  { actions: ['send', 'edit'] },
 );
 
 scenario(

@@ -40,11 +40,12 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         prior.for === operation.for &&
         sameSelector(prior.target, operation.target)
       );
-    // Its mentions and time are read once, when the key is new.
+    // Its time is read once, when the key is new, and so are its mentions when nobody names them.
     case 'edit':
       return (
         operation.kind === 'edit' &&
         prior.text === operation.text &&
+        (!operation.mentions || sameMentions(prior, operation)) &&
         sameSelector(prior.target, operation.target)
       );
     case 'pin':

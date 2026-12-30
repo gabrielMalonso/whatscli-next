@@ -5,11 +5,17 @@ import {
   ownDevicesTarget,
 } from './delete-message.js';
 import { editContent, editTarget } from './edit-message.js';
+import { checkMentioned } from './group-for-send.js';
 import type { RecoveryClock } from './health.js';
 import type { perform as performOperation } from './operations.js';
 import { pinContent, pinningOf } from './pin-message.js';
 import type { Command } from './protocol.js';
-import { checkReactionGroup, reactionKey, reactionTarget } from './reaction.js';
+import {
+  checkReactionGroup,
+  reactionKey,
+  reactionTarget,
+  readGroup,
+} from './reaction.js';
 import type { peerRecipientAttributes } from './send-route.js';
 import { starPatch, starTarget } from './star-message.js';
 import { favoritePatch, stickerToFavorite } from './sticker-favorite.js';
@@ -229,9 +235,17 @@ export function messageWrites({
         );
       }
       case 'edit': {
-        const { jid, target, text } = command;
+        const { jid, target, text, mentions } = command;
         const find = () => editTarget(store, jid, target, text, clock.now());
-        const operation = { kind: 'edit' as const, jid, target, text, at: 0 };
+        const named = mentions ? { mentions } : {};
+        const operation = {
+          kind: 'edit' as const,
+          jid,
+          target,
+          text,
+          ...named,
+          at: 0,
+        };
         return perform(
           state,
           command.key,
@@ -250,10 +264,24 @@ export function messageWrites({
           {
             ...sendPreparation,
             target: () => find().target,
+            ...(mentions
+              ? {
+                  prepare: async () => {
+                    // Whom the message mentions already can have left the group since.
+                    const { mentions: before = [] } = find();
+                    const added = mentions.filter(
+                      (one) => !before.includes(one),
+                    );
+                    if (added.length)
+                      checkMentioned(await readGroup(connected(), jid), added);
+                    return operation;
+                  },
+                }
+              : {}),
             // Its time is the one other devices see: after the route.
             finish: () => {
               const { target: _, ...taken } = find();
-              return { ...operation, ...taken };
+              return { ...operation, ...taken, ...named };
             },
           },
         );

@@ -2,6 +2,8 @@
 .editing {
   width: min(var(--reading-width), 100% - 2 * var(--space-large));
   max-height: calc(100% - 2 * var(--space-large));
+  /* Of a short message, the people to mention stand higher than the window. */
+  overflow: visible;
 
   > header button {
     display: flex;
@@ -21,6 +23,7 @@
   }
 
   .writing {
+    position: relative;
     flex: none;
     padding: calc(var(--space) * 1.5);
   }
