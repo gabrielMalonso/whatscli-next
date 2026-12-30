@@ -46,12 +46,11 @@ async function openStickers(page: Page): Promise<Element[]> {
 const around = 13;
 const step = 0.05;
 /**
- * How far the picture may be from its sound, in milliseconds. The machines of GitHub, with three
- * tests at once and no graphics card, do not draw it as fast as it moves: it began up to 333 late,
- * and was 1902 behind at the end. There only the beginning is looked at.
+ * How far the picture may be from its sound, in milliseconds, besides what the machine held it back:
+ * where the page is not drawn in time, the web view shows each picture later, and skips none. A
+ * pause can cost less than it lasts, so a busy machine checks the end less closely than a free one.
  */
-const isSlow = process.env.GITHUB_ACTIONS === 'true';
-const limit = isSlow ? 500 : 80;
+const limit = 80;
 
 scenario(
   'the picture of a sticker begins with its sound, and goes on with it to the end',
@@ -124,29 +123,42 @@ scenario(
         ? from + ((at - before) / (after - before)) * (to - from)
         : null;
     };
-    const first = times.find(([, sound]) => sound > 0)![0];
+    const middle = (some: number[]): number =>
+      some.sort((one, other) => one - other)[some.length >> 1]!;
+    const [first, heardFirst] = times.find(([, sound]) => sound > 0)!;
+    const begun = first - heardFirst * 1000;
+    /** How long the page was not drawn until then, in the pauses longer than a step. */
+    const heldBack = (at: number): number =>
+      times.reduce((all, [time], index) => {
+        const before = Math.max(begun, times[index - 1]?.[0] ?? begun);
+        const pause = Math.min(time, at) - before;
+        return all + Math.max(0, pause - step * 1000);
+      }, 0);
     /** How much later than its sound each picture came, in milliseconds. */
     const late = changes.flatMap(({ at, shows }) => {
       const heard = at < first ? null : heardAt(at);
-      return heard === null ? [] : [{ heard, by: (heard - shows) * 1000 }];
+      if (heard === null) return [];
+      const by = (heard - shows) * 1000;
+      return [{ heard, by, own: by - heldBack(at) }];
     });
-    const middle = (from: number, to: number) => {
-      const some = late
-        .filter(({ heard }) => heard > from && heard < to)
-        .map(({ by }) => by)
-        .sort((one, other) => one - other);
-      assert.ok(
-        some.length > 5,
-        `${some.length} pictures from ${from} to ${to}`,
+    const isWithIt = (when: string, from: number, to: number) => {
+      const some = late.filter(({ heard }) => heard > from && heard < to);
+      assert.ok(some.length > 5, `${some.length} pictures at the ${when}`);
+      const frames = times.flatMap(([time, sound], index) =>
+        index && sound > from && sound < to
+          ? [time - times[index - 1]![0]]
+          : [],
       );
-      return Math.round(some[Math.floor(some.length / 2)]!);
+      // A picture waits for its turn, half a frame, and for the next one to be on screen.
+      const wait = 1.5 * Math.max(0, middle(frames) - 1000 / 60);
+      const by = middle(some.map((one) => one.by));
+      const own = middle(some.map((one) => one.own)) - wait;
+      const words = `${Math.round(by)} ms after its sound at the ${when}, ${Math.round(own)} without what the machine took`;
+      process.stdout.write(`The picture comes ${words}.\n`);
+      assert.ok(own < limit && by > -limit, words);
     };
-    const [begins, ends] = [middle(0, 1.5), middle(11, 12.9)];
-    process.stdout.write(
-      `The picture comes ${begins} ms after its sound, and ${ends} ms after 11 seconds.\n`,
-    );
-    assert.ok(Math.abs(begins) < limit, `${begins} ms at the beginning`);
-    if (!isSlow) assert.ok(Math.abs(ends) < limit, `${ends} ms at the end`);
+    isWithIt('beginning', 0, 1.5);
+    isWithIt('end', 11, 12.9);
   },
 );
 
