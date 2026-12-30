@@ -45,6 +45,11 @@ async function openStickers(page: Page): Promise<Element[]> {
 /** The hand of the stopwatch goes around once in this time, in steps. */
 const around = 13;
 const step = 0.05;
+/**
+ * How far the picture may be from its sound, in milliseconds. The machines of GitHub, with three
+ * tests at once and no graphics card, came to draw the screen itself 272 late.
+ */
+const limit = process.env.GITHUB_ACTIONS === 'true' ? 500 : 80;
 
 scenario(
   'the picture of a sticker begins with its sound, and goes on with it to the end',
@@ -138,8 +143,9 @@ scenario(
     process.stdout.write(
       `The picture comes ${begins} ms after its sound, and ${ends} ms after 11 seconds.\n`,
     );
-    assert.ok(Math.abs(begins) < 80, `${begins} ms at the beginning`);
-    assert.ok(Math.abs(ends) < 80, `${ends} ms at the end`);
+    assert.ok(Math.abs(begins) < limit, `${begins} ms at the beginning`);
+    assert.ok(Math.abs(ends) < limit, `${ends} ms at the end`);
+    assert.ok(Math.abs(ends - begins) < 80, 'one of the two clocks is ahead');
   },
 );
 
