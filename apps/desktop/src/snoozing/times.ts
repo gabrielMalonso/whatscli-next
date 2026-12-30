@@ -1,3 +1,5 @@
+import { dayNumber } from '../list/text.ts';
+
 /** What is offered. `detail` is the hour here, and the date too when the label does not tell it. */
 export type Time = { label: string; at: Date; detail: string };
 
@@ -22,19 +24,16 @@ export function timesFrom(now: Date): Time[] {
     label,
     at,
     // On a Monday, it is the one after.
-    detail: day(at) - day(now) === 7 ? backAt(at, now) : hourOf(at),
+    detail: dayNumber(at) - dayNumber(now) === 7 ? backAt(at, now) : hourOf(at),
   }));
 }
 
 const hourOf = (at: Date): string =>
   `${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`;
 
-const day = (at: Date) =>
-  Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) / 86_400_000;
-
 /** When a chat comes back, as short as its row needs. */
 export function backAt(at: Date, now: Date): string {
-  const days = day(at) - day(now);
+  const days = dayNumber(at) - dayNumber(now);
   if (days <= 0) return hourOf(at);
   const name =
     days === 1

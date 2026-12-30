@@ -146,10 +146,10 @@ test('agents are told from the owner, also far back, and only then it is known',
   state.fail = false;
   await people.update();
   assert.equal(people.agentsKnown, true);
-  assert.ok(people.isAgent('m4'));
-  assert.ok(people.isAgent('m1048'));
-  assert.ok(!people.isAgent('m1'));
-  assert.ok(!people.isAgent('outra'));
+  assert.ok(people.journal.isAgent('m4'));
+  assert.ok(people.journal.isAgent('m1048'));
+  assert.ok(!people.journal.isAgent('m1'));
+  assert.ok(!people.journal.isAgent('outra'));
 });
 
 test('later it reads only what is new, or everything of another journal', async () => {
@@ -159,12 +159,12 @@ test('later it reads only what is new, or everything of another journal', async 
   for (let sequence = 6; sequence < 260; sequence++)
     state.events.push(sent(sequence));
   await people.update();
-  assert.ok(people.isAgent('m259'));
+  assert.ok(people.journal.isAgent('m259'));
   assert.ok(state.asked.length <= 4);
   state.events = [sent(259, 'outro'), sent(300)];
   await people.update();
-  assert.ok(people.isAgent('m300'));
-  assert.ok(!people.isAgent('m100'));
+  assert.ok(people.journal.isAgent('m300'));
+  assert.ok(!people.journal.isAgent('m100'));
 });
 
 test('a person has the same name in the list and in the conversation', async () => {

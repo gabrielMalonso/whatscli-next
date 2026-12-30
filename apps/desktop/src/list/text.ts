@@ -207,12 +207,12 @@ export function hue(jid: string): number {
   return Math.abs(hash) % people;
 }
 
-const day = (date: Date) =>
+export const dayNumber = (date: Date): number =>
   Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
 
 /** How many midnights ago it was. */
 export const daysSince = (timestamp: number, now: Date): number =>
-  day(now) - day(new Date(timestamp * 1000));
+  dayNumber(now) - dayNumber(new Date(timestamp * 1000));
 
 /** The time today, then the day, as WhatsApp Web's list does. */
 export function listTime(timestamp: number | null, now: Date): string {

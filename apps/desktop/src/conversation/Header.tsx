@@ -3,7 +3,7 @@ import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import { Avatar } from '../list/Avatar.tsx';
-import { Icon } from '../list/icons.tsx';
+import { IconButton } from '../list/IconButton.tsx';
 import { unnamed } from '../list/text.ts';
 import { detailsName } from '../panel/Details.tsx';
 import type { History, HistoryView } from './history.ts';
@@ -69,15 +69,12 @@ export function Header({
           )}
         </div>
       </div>
-      <button
-        type="button"
+      <IconButton
         className="find only-icon"
-        aria-label="Buscar na conversa"
-        title="Buscar na conversa"
+        name="Buscar na conversa"
+        icon="search"
         onClick={onSearch}
-      >
-        <Icon name="search" />
-      </button>
+      />
     </header>
   );
 }

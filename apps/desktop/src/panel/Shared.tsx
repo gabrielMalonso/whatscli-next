@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ReactNode } from 'react';
 import type { Named } from '../account.tsx';
@@ -8,6 +8,7 @@ import { mediaKind } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import type { People } from '../conversation/people.ts';
 import { Link } from '../conversation/Text.tsx';
+import { IconButton } from '../list/IconButton.tsx';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import { firstName, hue, listTime } from '../list/text.ts';
@@ -100,7 +101,6 @@ function Pages({
   shown,
   onOpen,
 }: Props & { tab: Tab }) {
-  useSyncExternalStore(people.subscribe, people.snapshot);
   const { shared, messages, found, state, problem, connected } = useShared(
     account,
     jid,
@@ -139,15 +139,12 @@ function Pages({
       .filter(Boolean)
       .join(' · ');
   const go = (message: Message) => (
-    <button
-      type="button"
+    <IconButton
       className="only-icon to-message"
-      aria-label="Ver na conversa"
-      title="Ver na conversa"
+      name="Ver na conversa"
+      icon="chat"
       onClick={() => onOpen(message.id!)}
-    >
-      <Icon name="chat" />
-    </button>
+    />
   );
   return (
     <SharedScene

@@ -1,7 +1,7 @@
 import { record as fields } from '../json.ts';
 import { text as string } from '../list/rows.ts';
 
-// The words below come from the CLI's terminal interface: apps/tui/src/tui-model.ts.
+// The words below come from the CLI's terminal interface: apps/tui/src/tui-refusals.ts.
 
 /** Why nothing was done, for the owner: the runtime's reason, or else the kind of failure. */
 const refusals: Record<string, string> = {

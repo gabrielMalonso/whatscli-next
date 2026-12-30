@@ -1,7 +1,7 @@
 import type { Call, ReadCommand } from '../bridge.ts';
 import { Pending } from './pending.ts';
 import type { Query, TurnedPage } from './pending.ts';
-import { readPage, strange } from './rows.ts';
+import { readPage, reasonOf } from './rows.ts';
 import type { ChatRow } from './rows.ts';
 
 export const pageSize = 100;
@@ -15,12 +15,6 @@ type Page = TurnedPage & {
   /** Asked for before the page above it answered, so it can be from before that one. */
   early: boolean;
 };
-
-/** What a rejected call says, for the owner. */
-export function reason(error: unknown): string {
-  const message = (error as { message?: unknown } | null)?.message;
-  return typeof message === 'string' ? message : strange;
-}
 
 /**
  * One list of chats, newest first, read in pages only as far as the screen needs. After a
@@ -214,7 +208,7 @@ export class Pages {
       })
       .catch((error: unknown) => {
         if (before) before.stale = before.moved = true;
-        if (asks === this.asks) this.failed = reason(error);
+        if (asks === this.asks) this.failed = reasonOf(error);
       })
       .finally(() => {
         this.reading = this.goesOn = false;

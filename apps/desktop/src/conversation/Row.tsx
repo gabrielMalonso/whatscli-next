@@ -5,6 +5,7 @@ import { below, opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { onlyEmoji } from '../emoji/emojis.ts';
 import { Avatar } from '../list/Avatar.tsx';
+import { Tick } from '../list/Signs.tsx';
 import { Icon } from '../list/icons.tsx';
 import { hue, oneLine, safeText } from '../list/text.ts';
 import { inPlace } from '../media/look.ts';
@@ -56,15 +57,6 @@ function Attachment({ message }: { message: Message }) {
       </span>
     </div>
   );
-}
-
-function Tick({ status }: { status: number | null }) {
-  if (status === null) return null;
-  if (status <= 0) return <Icon name="alert" label="Não enviada" tone="bad" />;
-  if (status === 1) return <Icon name="clock" label="Enviando" />;
-  if (status === 2) return <Icon name="sent" label="Enviada" />;
-  if (status === 3) return <Icon name="delivered" label="Entregue" />;
-  return <Icon name="delivered" label="Lida" tone="read" />;
 }
 
 /** The ticks of an own message, which open what is known of it. */

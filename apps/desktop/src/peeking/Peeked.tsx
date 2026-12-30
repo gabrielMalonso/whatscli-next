@@ -180,7 +180,11 @@ function Messages({
 }) {
   useSyncExternalStore(people.subscribe, people.snapshot);
   const senderOf = ({ fromMe, id }: Message): Sender =>
-    !fromMe ? 'other' : id !== null && people.isAgent(id) ? 'agent' : 'own';
+    !fromMe
+      ? 'other'
+      : id !== null && people.journal.isAgent(id)
+        ? 'agent'
+        : 'own';
   const byId = originals(glance);
   const authorOf = (jid: string | null) =>
     jid === null

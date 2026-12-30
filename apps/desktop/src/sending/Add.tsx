@@ -27,12 +27,10 @@ const choices = [
 
 /** The paper clip: asks what to attach, then for the files. The system never tells the page where they are. */
 export function Add({
-  label,
-  disabled = false,
+  disabled,
   onFiles,
 }: {
-  label: string;
-  disabled?: boolean;
+  disabled: boolean;
   onFiles: OnFiles;
 }) {
   const box = useRef<HTMLSpanElement>(null);
@@ -50,8 +48,8 @@ export function Add({
       <button
         type="button"
         className="add only-icon"
-        aria-label={label}
-        title={label}
+        aria-label="Anexar"
+        title="Anexar"
         {...opens('menu')}
         disabled={disabled}
         onClick={({ currentTarget }) => setAt(below(currentTarget))}
@@ -72,7 +70,7 @@ export function Add({
       </span>
       {at && (
         <Menu
-          label={label}
+          label="Anexar"
           at={at}
           onClose={() => setAt(null)}
           items={choices.map(({ label, icon }, index) => ({

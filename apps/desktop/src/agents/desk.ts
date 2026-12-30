@@ -30,7 +30,6 @@ export class Desk {
   private readonly account: string;
   private readonly call: (command: ReadCommand) => ReturnType<Call>;
   private readonly changed: () => void;
-  private readonly clock: () => number;
 
   private readonly requests: Reads<Told | null>;
   private readonly chats: Reads<Chat>;
@@ -59,17 +58,11 @@ export class Desk {
     fields: [],
   };
 
-  constructor(
-    call: Call,
-    people: People,
-    changed: () => void,
-    clock: () => number = Date.now,
-  ) {
+  constructor(call: Call, people: People, changed: () => void) {
     this.people = people;
     this.account = people.account;
     this.call = (command) => call(people.account, command);
     this.changed = changed;
-    this.clock = clock;
     this.requests = new Reads(
       async (key) => readTold(await this.call({ command: 'request', key })),
       (told, key) => this.moves(told, key),
@@ -130,13 +123,7 @@ export class Desk {
     );
     const waiting = rows
       .filter((chat) => this.answers.lastIsOwn(chat) === false)
-      .map(({ jids, phone, conflict }) => [
-        ...jids,
-        // An agent can have named the number of someone whose chat has only a LID.
-        ...(phone && !conflict
-          ? [`${phone.replace(/\D/g, '')}@s.whatsapp.net`]
-          : []),
-      ]);
+      .map(({ jids }) => jids);
     const before = this.waiting.join(' ');
     this.waiting = waiting;
     this.answers.read(reads);
@@ -151,7 +138,7 @@ export class Desk {
     const last = this.weighed?.at(-1);
     // Another journal, such as that of a restored backup, is looked at from its beginning.
     const from = last && acts.includes(last) ? last.sequence : 0;
-    const since = this.clock() - askMs;
+    const since = Date.now() - askMs;
     let sends = acts.filter(
       (act) => act.sequence > from && act.at >= since && isMessage(act),
     );
@@ -191,7 +178,7 @@ export class Desk {
 
   /** Lets go of the sends that were confirmed, and looks again when a late one is no longer that. */
   private weigh(): void {
-    const now = this.clock();
+    const now = Date.now();
     let next = Infinity;
     for (const [key, act] of this.open) {
       const told = this.requests.get(key);
@@ -218,7 +205,7 @@ export class Desk {
     if (!told || told.proof === 'read') return false;
     const act = this.byKey.get(key) ?? this.open.get(key);
     if (!act) return false;
-    const age = this.clock() - act.at;
+    const age = Date.now() - act.at;
     if (isMessage(act)) return age < (this.seen ? dayMs : hourMs);
     return told.proof !== 'accepted' && age < hourMs;
   }
@@ -284,7 +271,7 @@ export class Desk {
 
   isInDoubt(act: Act): boolean {
     const told = this.requests.get(act.key);
-    return !!told && inDoubt(act, told, this.clock());
+    return !!told && inDoubt(act, told, Date.now());
   }
 
   /** The sends that ask for the person because nobody confirmed them. */

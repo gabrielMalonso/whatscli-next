@@ -1,8 +1,8 @@
 import type { Call, ReadCommand } from '../bridge.ts';
 import { record } from '../json.ts';
-import { reason } from './pages.ts';
 import { withPage } from './results.ts';
 import type { Found } from './results.ts';
+import { reasonOf } from './rows.ts';
 
 /** As many as the runtime gives at once. */
 const pageSize = 100;
@@ -111,6 +111,6 @@ export class Stars {
 
   private explain(error: unknown): string {
     this.outdated = record(error)?.code === 'INVALID_ARGUMENT';
-    return this.outdated ? 'Atualize o runtime desta conta.' : reason(error);
+    return this.outdated ? 'Atualize o runtime desta conta.' : reasonOf(error);
   }
 }

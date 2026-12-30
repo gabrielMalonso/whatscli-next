@@ -3,7 +3,7 @@ import { record as fields } from '../json.ts';
 import { mediaKinds } from '../list/kinds.ts';
 import type { MediaIcon } from '../list/kinds.ts';
 import { list, mentionsOf, number, text as string } from '../list/rows.ts';
-import { pinType, safeText } from '../list/text.ts';
+import { dayNumber, pinType, safeText } from '../list/text.ts';
 import { cardOf } from './card.ts';
 import type { Card } from './card.ts';
 
@@ -343,8 +343,6 @@ export function clock(timestamp: number | null): string {
   return `${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
-const dayNumber = (date: Date): number =>
-  Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
 export function dayLabel(date: Date, now: Date): string {
   const days = dayNumber(now) - dayNumber(date);
   if (days === 0) return 'Hoje';

@@ -4,7 +4,7 @@ import { copyText } from '../actions/copy.ts';
 import type { Doing } from '../actions/doing.ts';
 import { isPerson } from '../conversation/people.ts';
 import { Avatar } from '../list/Avatar.tsx';
-import { Icon } from '../list/icons.tsx';
+import { IconButton } from '../list/IconButton.tsx';
 import { unnamed } from '../list/text.ts';
 import type { Someone } from './someone.ts';
 
@@ -26,15 +26,11 @@ export function Who({
 }) {
   const number = conflict ? null : phone;
   const copy = copying && number && (
-    <button
-      type="button"
-      className="only-icon"
-      aria-label="Copiar número"
-      title="Copiar número"
+    <IconButton
+      name="Copiar número"
+      icon="copy"
       onClick={() => void copyText(number, copying)}
-    >
-      <Icon name="copy" />
-    </button>
+    />
   );
   const alone = number === title;
   return (

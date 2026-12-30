@@ -47,8 +47,8 @@ export type ReadCommand =
       offset: number;
       /** `last-message-text` also says what it has. An older runtime refuses it as wrong. */
       include?: ('contact' | 'last-message' | 'last-message-text')[];
-      unread?: boolean | 'unknown' | 'not-true';
-      archived?: boolean | 'unknown' | 'not-true';
+      unread?: true;
+      archived?: true | 'not-true';
       /** Only chats where a person wrote. An older runtime ignores it. */
       withMessages?: true;
       /** Only the pinned ones, the last one pinned first. An older runtime ignores it. */

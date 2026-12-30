@@ -1,8 +1,8 @@
 import type { Doing } from '../actions/doing.ts';
 import type { BridgeEvent, Snooze } from '../bridge.ts';
-import { record } from '../json.ts';
 import type { ChatRow } from '../list/rows.ts';
 import { Listeners } from '../listeners.ts';
+import { failureOf } from '../media/files.ts';
 import { backAt } from './times.ts';
 
 type Ask = (
@@ -169,9 +169,8 @@ export class Snoozes extends Listeners {
       );
       return true;
     } catch (error) {
-      const why = record(error)?.message;
       doing.fail(
-        `Não deu para ${until === null ? 'trazer de volta' : 'adiar'}: ${typeof why === 'string' ? why : 'tente de novo.'}`,
+        `Não deu para ${until === null ? 'trazer de volta' : 'adiar'}: ${failureOf(error).reason || 'tente de novo.'}`,
       );
       return false;
     }

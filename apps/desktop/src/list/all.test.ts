@@ -23,7 +23,10 @@ function setup(chats: Record<string, Row[]>) {
   const asked: string[] = [];
   const down = new Set<string>();
   const call: Call = async (account, command) => {
-    if (down.has(account)) throw new Error('Esta conta não está conectada.');
+    if (down.has(account))
+      throw Object.assign(new Error('Esta conta não está conectada.'), {
+        code: 'NOT_CONNECTED',
+      });
     if (command.command === 'chats') {
       if (!command.pinned && !command.unread)
         asked.push(`${account} ${command.offset}`);

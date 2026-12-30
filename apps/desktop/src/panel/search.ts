@@ -1,28 +1,19 @@
 import type { Call } from '../bridge.ts';
-import { record } from '../json.ts';
-import { readFound } from '../list/previews.ts';
-import type { Brief } from '../list/previews.ts';
-import { strange, text as string } from '../list/rows.ts';
+import { searchMinimum } from '../list/model.ts';
+import { withPage } from '../list/results.ts';
+import type { Found } from '../list/results.ts';
+import { reasonOf } from '../list/rows.ts';
 import { graphemes, oneLine } from '../list/text.ts';
 
 const page = 50;
-/** As in the search of the list. */
-const searchMinimum = 2;
 const typingPause = 200;
 
-/** What the bridge or the runtime said, and not an error of this page. */
-export function reasonOf(error: unknown): string {
-  const said = string(record(error)?.code) && record(error)?.message;
-  return string(said) ?? strange;
-}
-
-type Hit = { key: string; brief: Brief; text: string };
 export type SearchView = {
   /** As written. */
   typed: string;
   /** What the hits are for; empty while there is too little to look for. */
   query: string;
-  hits: readonly Hit[];
+  hits: readonly Found[];
   state: 'reading' | 'more' | 'done' | 'failed';
   problem: string | null;
 };
@@ -92,23 +83,9 @@ export class ChatSearch {
     try {
       const data = await this.read(query, this.offset);
       if (lookup !== this.lookup) return;
-      if (!Array.isArray(data)) throw new Error(strange);
-      // A message that arrived since moves the pages by one.
-      const known = new Set(this.view.hits.map(({ key }) => key));
-      const hits = data.flatMap((item) => {
-        const found = readFound(item);
-        if (!found) return [];
-        const { jid, brief, text } = found;
-        const key = [jid, brief.fromMe, brief.participant, brief.id].join(' ');
-        if (known.has(key)) return [];
-        known.add(key);
-        return [{ key, brief, text }];
-      });
-      this.offset += data.length;
-      this.show({
-        hits: [...this.view.hits, ...hits],
-        state: data.length < page ? 'done' : 'more',
-      });
+      const { rows, size } = withPage(this.view.hits, data, query);
+      this.offset += size;
+      this.show({ hits: rows, state: size < page ? 'done' : 'more' });
     } catch (error) {
       if (lookup !== this.lookup) return;
       this.show({ state: 'failed', problem: reasonOf(error) });

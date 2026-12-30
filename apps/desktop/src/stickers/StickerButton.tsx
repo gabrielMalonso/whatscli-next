@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { RefObject } from 'react';
-import { opens } from '../actions/Floating.tsx';
+import { around, opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { Icon } from '../list/icons.tsx';
 import type { SentSticker } from '../sending/attached.ts';
@@ -43,14 +43,12 @@ export function StickerButton({
         // The text keeps the keyboard, and its caret.
         onMouseDown={(event) => event.preventDefault()}
         onClick={({ currentTarget }) => {
-          const { left, top, width, height } =
-            currentTarget.getBoundingClientRect();
-          const all = currentTarget.closest('.box')!.getBoundingClientRect();
+          const { right, top, bottom } = currentTarget
+            .closest('.box')!
+            .getBoundingClientRect();
           setAt({
-            x: left + width / 2,
-            y: top + height / 2,
-            beside: { right: all.right, top: all.top, bottom: all.bottom },
-            opener: currentTarget,
+            ...around(currentTarget, currentTarget),
+            beside: { right, top, bottom },
           });
         }}
       >

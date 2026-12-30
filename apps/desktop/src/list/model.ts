@@ -17,11 +17,12 @@ import type { Opened } from './opened.ts';
 import { nothing } from './empty.ts';
 import type { Note } from './empty.ts';
 import { EveryChat } from './every.ts';
-import { Pages, reason } from './pages.ts';
+import { Pages } from './pages.ts';
 import { Pending } from './pending.ts';
 import type { Preview, Saying } from './previews.ts';
 import { foundKey, withPage } from './results.ts';
 import type { Found } from './results.ts';
+import { reasonOf } from './rows.ts';
 import type { ChatRow } from './rows.ts';
 import { Texts } from './sayings.ts';
 import { Stars } from './stars.ts';
@@ -665,7 +666,7 @@ export class ListModel extends Listeners {
       .catch((error: unknown) => {
         if (!current()) return;
         this.searching = 'failed';
-        this.foundReason = reason(error);
+        this.foundReason = reasonOf(error);
       })
       .finally(() => {
         if (!current()) return;

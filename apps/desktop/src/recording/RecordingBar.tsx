@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode, RefObject } from 'react';
-import { Icon } from '../list/icons.tsx';
+import { IconButton } from '../list/IconButton.tsx';
 import type { IconName } from '../list/icons.tsx';
 import { duration } from '../media/look.ts';
 import { player } from '../media/scene.tsx';
@@ -23,18 +23,15 @@ export const Tool = ({
   disabled?: boolean;
   onClick: (event: MouseEvent) => void;
 }) => (
-  <button
-    type="button"
+  <IconButton
+    name={label}
+    icon={icon}
     className={className}
-    aria-label={label}
-    title={label}
     disabled={disabled}
     // The messages and the box behind keep the keyboard where it is.
     onMouseDown={(event) => event.preventDefault()}
     onClick={onClick}
-  >
-    <Icon name={icon} />
-  </button>
+  />
 );
 
 /** What is here so far, to hear before it goes. */

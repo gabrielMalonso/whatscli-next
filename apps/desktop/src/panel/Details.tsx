@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { Named, Part } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import type { Doing } from '../actions/doing.ts';
@@ -55,7 +55,6 @@ export function Details({
   onOpen: (messageId: string) => void;
   onChat: (jid: string) => void;
 }) {
-  useSyncExternalStore(people.subscribe, people.snapshot);
   const asked = useGroup(account, jid);
   const { description, members } = asked.group ?? {};
   const [query, setQuery] = useState('');

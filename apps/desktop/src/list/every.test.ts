@@ -34,7 +34,10 @@ function setup(chats: Record<string, Chat[]>) {
     if (command.command !== 'chats') return [];
     const { unread, pinned, archived, offset, limit } = command;
     if (unread || pinned) return [];
-    if (state.down) throw new Error('Esta conta não está conectada.');
+    if (state.down)
+      throw Object.assign(new Error('Esta conta não está conectada.'), {
+        code: 'NOT_CONNECTED',
+      });
     const answer = chats[account]!.toSorted((a, b) => b.at - a.at)
       .slice(offset, offset + limit)
       .map(({ jid, at, name, archived = false, joined }) => ({

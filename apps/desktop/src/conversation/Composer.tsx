@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import { Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
@@ -72,13 +72,11 @@ export function Composer({
   shipping: Shipping;
   holder: string;
 }) {
-  const draft = useSyncExternalStore(
-    writing.subscribe,
-    useCallback(() => writing.draft(jid), [writing, jid]),
+  const draft = useSyncExternalStore(writing.subscribe, () =>
+    writing.draft(jid),
   );
-  const notice = useSyncExternalStore(
-    writing.subscribe,
-    useCallback(() => writing.notice(jid), [writing, jid]),
+  const notice = useSyncExternalStore(writing.subscribe, () =>
+    writing.notice(jid),
   );
   const voice = useSyncExternalStore(recordings.subscribe, recording.snapshot);
   const speaking = voice.state !== 'empty';
@@ -198,7 +196,6 @@ export function Composer({
         ) : (
           <div className="typing">
             <Add
-              label="Anexar"
               disabled={!onFiles}
               onFiles={(files, as) => onFiles?.(files, as)}
             />

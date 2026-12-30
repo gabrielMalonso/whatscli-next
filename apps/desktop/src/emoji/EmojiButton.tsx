@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { RefObject } from 'react';
-import { opens } from '../actions/Floating.tsx';
+import { around, opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { Icon } from '../list/icons.tsx';
 import { EmojiPanel } from './EmojiPanel.tsx';
@@ -32,15 +32,8 @@ export function EmojiButton({
         onMouseDown={(event) => event.preventDefault()}
         onClick={({ currentTarget }) => {
           onOpen();
-          const { left, top, width, height } =
-            currentTarget.getBoundingClientRect();
-          const all = currentTarget.closest('.box')!.getBoundingClientRect();
-          setAt({
-            x: left + width / 2,
-            y: top + height / 2,
-            beside: { left: all.left, top: all.top, bottom: all.bottom },
-            opener: currentTarget,
-          });
+          const beside = currentTarget.closest('.box')!.getBoundingClientRect();
+          setAt({ ...around(currentTarget, currentTarget), beside });
         }}
       >
         <Icon name="smile" />

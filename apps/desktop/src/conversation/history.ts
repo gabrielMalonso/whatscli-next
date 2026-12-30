@@ -3,7 +3,7 @@ import { record as fields } from '../json.ts';
 import {
   joinedOf,
   number,
-  strange,
+  reasonOf,
   text as string,
   throughOf,
 } from '../list/rows.ts';
@@ -72,12 +72,6 @@ export type HistoryView = {
   /** Why the last read failed. Reading again is up to the person or to a change. */
   problem: string | null;
 };
-
-/** The bridge explains its own failures; anything else is an answer nobody expected. */
-const explain = (error: unknown): string =>
-  string(fields(error)?.code)
-    ? (string(fields(error)?.message) ?? '')
-    : strange;
 
 /**
  * The messages of one open chat. One read at a time: the newest ones after each change,
@@ -245,7 +239,7 @@ export class History extends Listeners {
       }
     } catch (error) {
       this.wantsOlder = false;
-      this.show({ reading: null, problem: explain(error) });
+      this.show({ reading: null, problem: reasonOf(error) });
     } finally {
       this.working = false;
     }

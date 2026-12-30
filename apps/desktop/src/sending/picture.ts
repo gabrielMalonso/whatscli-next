@@ -56,8 +56,8 @@ async function draw(
     canvas.toBlob(resolve, type, quality),
   );
   if (!drawn) throw new Error('not drawn');
-  const bytes = bare(new Uint8Array(await drawn.arrayBuffer()));
-  return { blob: new Blob([bytes], { type }), ...side };
+  const parts = bare(new Uint8Array(await drawn.arrayBuffer()));
+  return { blob: new Blob(parts, { type }), ...side };
 }
 
 const base64 = async (blob: Blob): Promise<string> =>

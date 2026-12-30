@@ -50,7 +50,9 @@ function setup(rows: Row[], clock?: () => number) {
     );
     if (command.command === 'chats' && !command.pinned) await state.held;
     if (state.broken)
-      throw Object.assign(new Error('Esta conta não está conectada.'), {});
+      throw Object.assign(new Error('Esta conta não está conectada.'), {
+        code: 'NOT_CONNECTED',
+      });
     if (command.command === 'chats')
       return state.rows
         .filter(
@@ -250,7 +252,12 @@ test('the pinned chats wait for the others, or for their failure', async () => {
     let answer = () => {};
     state.held = new Promise<void>((resolve, reject) => {
       answer = fails
-        ? () => reject(new Error('Esta conta não está conectada.'))
+        ? () =>
+            reject(
+              Object.assign(new Error('Esta conta não está conectada.'), {
+                code: 'NOT_CONNECTED',
+              }),
+            )
         : resolve;
     });
     model.show();

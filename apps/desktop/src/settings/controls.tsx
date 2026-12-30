@@ -32,6 +32,14 @@ export function Option({
   );
 }
 
+/** Why a change was not kept. */
+export const Trouble = ({ said }: { said: string | null }) =>
+  said && (
+    <p className="problem" role="alert">
+      {said}
+    </p>
+  );
+
 type Switches = {
   [Name in keyof PreferenceValues]: PreferenceValues[Name] extends boolean
     ? Name

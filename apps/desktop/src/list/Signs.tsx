@@ -22,6 +22,16 @@ export function Sign({
   );
 }
 
+/** One is sent, two are delivered, two in color are read. */
+export function Tick({ status }: { status: number | null }) {
+  if (status === null) return null;
+  if (status <= 0) return <Icon name="alert" label="Não enviada" tone="bad" />;
+  if (status === 1) return <Icon name="clock" label="Enviando" />;
+  if (status === 2) return <Icon name="sent" label="Enviada" />;
+  if (status === 3) return <Icon name="delivered" label="Entregue" />;
+  return <Icon name="delivered" label="Lida" tone="read" />;
+}
+
 const names = {
   image: ['foto', 'fotos'],
   video: ['vídeo', 'vídeos'],

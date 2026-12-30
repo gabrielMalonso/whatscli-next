@@ -5,10 +5,11 @@ import { call } from '../bridge.ts';
 import type { Mute } from '../bridge.ts';
 import { record } from '../json.ts';
 import { Avatar } from '../list/Avatar.tsx';
-import { Icon } from '../list/icons.tsx';
+import { IconButton } from '../list/IconButton.tsx';
 import type { Lists } from '../list/lists.ts';
 import { text } from '../list/rows.ts';
 import type { Mutes } from '../muting/mutes.ts';
+import { Trouble } from './controls.tsx';
 
 const until = (time: number | null): string =>
   time === null
@@ -41,11 +42,7 @@ export function MutedChats({
   return (
     <>
       <h3>Conversas silenciadas</h3>
-      {problem && (
-        <p className="problem" role="alert">
-          {problem}
-        </p>
-      )}
+      <Trouble said={problem} />
       <div className="muted-chats">
         {rows.map(({ mute, account }) => (
           <MutedChat
@@ -120,15 +117,11 @@ function MutedChat({
         <bdi>{name}</bdi>
         {more && <small>{more}</small>}
       </span>
-      <button
-        type="button"
-        className="only-icon"
-        aria-label={act}
-        title={act}
+      <IconButton
+        name={act}
+        icon="close"
         onClick={(event) => onUnmute(event.currentTarget)}
-      >
-        <Icon name="close" />
-      </button>
+      />
     </div>
   );
 }
