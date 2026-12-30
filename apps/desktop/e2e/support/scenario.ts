@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import {
+  appendFileSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { inspect } from 'node:util';
+import { inPart } from './part.ts';
 import { World } from './world.ts';
 
 /** Kept out of commits. CI uploads it: everything in it is invented. */
@@ -13,6 +20,13 @@ const results = join(
   // `pnpm e2e:ci` can run a test many times.
   process.env.WHATSCLI_E2E_ROUND ?? '',
 );
+
+/** The place of this file among the files of tests, which is the same on every machine. */
+const file = readdirSync(join(app, 'e2e'))
+  .filter((name) => name.endsWith('.test.ts'))
+  .sort()
+  .indexOf(basename(process.argv[1] ?? ''));
+let scenarios = 0;
 
 type Options = {
   /** The actions that this test does on purpose. Any other that reaches a runtime fails it. */
@@ -31,7 +45,10 @@ export function scenario(
   run: (world: World) => Promise<void>,
   { actions = [] }: Options = {},
 ): void {
-  test(name, async () => {
+  const skip =
+    !inPart(process.env.WHATSCLI_E2E_PART, file, scenarios++) &&
+    'on another machine';
+  test(name, { skip }, async () => {
     const folder = join(results, name.replace(/[^\p{L}\d]+/gu, '-'));
     rmSync(folder, { recursive: true, force: true });
     const first = await attempt(1);

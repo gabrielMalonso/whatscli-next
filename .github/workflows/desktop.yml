@@ -36,11 +36,12 @@ jobs:
     if: ${{ inputs.called || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # Each machine takes half of the files of the end-to-end tests, which are most of the time.
+    # One machine does the checks, and each of the others an eighth of the end-to-end tests, which
+    # are most of the time. Each builds the app: to wait for another machine's build takes longer.
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [checks, 1, 2, 3, 4, 5, 6, 7, 8]
     # Linking the whole app as one takes a minute here, each time. The macOS job does it.
     env:
       CARGO_PROFILE_RELEASE_LTO: 'off'
@@ -104,10 +105,12 @@ jobs:
           enableCrossOsArchive: true
 
       - name: Lint, format, types, tests and app lint
-        if: matrix.part != 2
+        if: matrix.part == 'checks' || runner.os == 'macOS'
         run: pnpm verify
 
+      # The checks need no built app, but on main that machine keeps the cache, with everything in it.
       - name: Build the app
+        if: matrix.part != 'checks' || (github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true')
         run: pnpm app:build
 
       # Linux does it in the end-to-end tests.
@@ -116,16 +119,18 @@ jobs:
         run: node scripts/emoji-macos.ts
 
       - name: Build the fictional server
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && (matrix.part != 'checks' || (github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'))
         run: cargo build --locked -p fictional-server
 
       - name: Use the built app from end to end
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.part != 'checks'
         timeout-minutes: 12
-        run: pnpm run e2e --test-concurrency=3 --test-shard=${{ matrix.part }}/2
+        env:
+          WHATSCLI_E2E_PART: ${{ matrix.part }}/8
+        run: pnpm run e2e --test-concurrency=3
 
       - name: Keep Rust dependencies and system packages
-        if: ${{ github.ref == 'refs/heads/main' && matrix.part != 2 && steps.cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && (matrix.part == 'checks' || runner.os == 'macOS') && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *cached
@@ -133,7 +138,7 @@ jobs:
 
       # Also when a test passed only on its second try. Everything in it is invented.
       - name: Keep the screens and logs of what failed
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.part != 'checks' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-e2e-${{ matrix.part }}
