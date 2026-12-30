@@ -17,6 +17,7 @@ import type { Failed, File, Files, Show } from './files.ts';
 import { Heard } from './heard.ts';
 import { Player } from './player.ts';
 import { Sights } from './sights.ts';
+import type { Chat } from './sights.ts';
 
 export const openFiles = new OpenFiles({
   bring: async (account, ticket, request, onArrived) =>
@@ -36,7 +37,7 @@ export type Scene = {
   /** Whether the conversation is on screen: in a narrow window the list can be instead. */
   shown: boolean;
   /** Newest first. */
-  messages: () => readonly Message[];
+  messages: Chat['messages'];
   /** Opens a photo or a document over the window. */
   open: (message: Message) => void;
   /** Goes to the settings of the transcription, for a key of Groq. */
@@ -44,8 +45,9 @@ export type Scene = {
   copy: (text: string) => void;
   /** Goes to a message of the chat. */
   go: (messageId: string) => void;
-  /** What the chat calls itself, if it does. */
-  title: () => string | null;
+  title: Chat['title'];
+  /** For an audio that plays: the same as long as the chat is open. Null where there is none. */
+  chat: Chat | null;
   /** Whether this is a list apart from the conversation, which has photos and videos together. */
   apart: boolean;
 };

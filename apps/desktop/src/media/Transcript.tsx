@@ -17,7 +17,6 @@ import { fade } from '../conversation/unfold.ts';
 import { Icon } from '../list/icons.tsx';
 import { safeText } from '../list/text.ts';
 import type { File } from './files.ts';
-import { voiceAfter } from './look.ts';
 import {
   inTurn,
   paragraphsOf,
@@ -25,7 +24,7 @@ import {
   placesOf,
   sentencesOf,
 } from './paragraphs.ts';
-import { player, useScene } from './scene.tsx';
+import { player, sights, useScene } from './scene.tsx';
 import { Transcripts, told } from './transcripts.ts';
 
 export const transcripts = new Transcripts(transcribe);
@@ -197,14 +196,13 @@ function Timed({
   pieces: readonly Said['parts'][number][];
   places: Places | null;
 }) {
-  const { account, files, messages } = useScene();
+  const { account, files } = useScene();
   const { key } = message;
   // Only its number, so the text is drawn again only when it changes.
   const now = useSyncExternalStore(player.subscribe, () => {
     const playing = player.of(account, key);
     return playing ? pieceAt(pieces, playing.time) : null;
   });
-  const next = (after: string) => voiceAfter(messages(), after);
   return paragraphsOf(pieces).map((paragraph, index) => (
     <p key={index} className={now === null ? undefined : 'playing'}>
       <span className="selectable">
@@ -215,7 +213,7 @@ function Timed({
               onClick={() => {
                 // The end of a selection is no click. With the keyboard, the slider does this.
                 if (getSelection()?.isCollapsed !== false)
-                  player.playFrom(files, message, next, piece.start);
+                  player.playFrom(files, message, sights.after, piece.start);
               }}
             >
               <InTurn piece={piece} places={places} />

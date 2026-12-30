@@ -24,6 +24,7 @@ import { Speaker, speakerWords } from '../stickers/Speaker.tsx';
 import { Document, DocumentViewer, SaveFile } from './Document.tsx';
 import { enlarge } from './enlarge.ts';
 import { requestOf } from './files.ts';
+import { followIn } from './following.ts';
 import { goBack, growFrom } from './grow.ts';
 import { inPlace, ratioOf } from './look.ts';
 import {
@@ -66,21 +67,31 @@ export function MediaScene({
 }) {
   const files = openFiles.of(account, history);
   const [opened, open] = useState<Message | null>(null);
+  const chat = useMemo(
+    () => ({
+      messages: () => history.snapshot().messages,
+      title: () => history.snapshot().chat?.name ?? null,
+      follow: (key: string, onGone: () => void) =>
+        followIn(history, key, onGone),
+    }),
+    [history],
+  );
   const scene = useMemo(
     () => ({
       account,
       files,
       connected,
       shown,
-      messages: () => history.snapshot().messages,
+      messages: chat.messages,
       open,
       askKey: onKey,
       copy: onCopy,
       go: history.go,
-      title: () => history.snapshot().chat?.name ?? null,
+      title: chat.title,
+      chat,
       apart: false,
     }),
-    [account, files, connected, shown, history, onCopy, onKey],
+    [account, files, connected, shown, history, chat, onCopy, onKey],
   );
   return (
     <SceneContext value={scene}>
@@ -121,6 +132,7 @@ export function SharedScene({
     askKey: nothing,
     copy: nothing,
     go: onGo,
+    chat: null,
     title: () => history.snapshot().chat?.name ?? null,
     apart: true,
   };

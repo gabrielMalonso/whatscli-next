@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useSyncExternalStore,
@@ -33,6 +34,7 @@ type NowProps = {
 /** The audio in the player, while its message is not on screen. It stands in one place at a time. */
 export function NowPlaying(props: NowProps) {
   const playing = useSyncExternalStore(player.subscribe, player.audio);
+  const chat = useSyncExternalStore(sights.subscribe, sights.chat);
   const seen = useSyncExternalStore(sights.subscribe, sights.any);
   const part = playing && props.partOf(playing.account);
   // Its account was turned off.
@@ -40,6 +42,12 @@ export function NowPlaying(props: NowProps) {
   useLayoutEffect(() => {
     if (lost) player.close();
   }, [lost]);
+  const connected = part?.account.status === 'connected';
+  const { account = null, key = null } = playing ?? {};
+  useEffect(() => {
+    if (connected && account !== null && key !== null)
+      return chat?.follow(key, () => player.close());
+  }, [chat, connected, account, key]);
   if (!playing?.message || !part || seen) return null;
   return (
     <Tint color={part.color}>
@@ -79,7 +87,7 @@ function Line({
   const from = (!fromMe && participant) || jid;
   useLayoutEffect(() => people.want([jid, from]), [people, jid, from]);
   // As the header of its chat says it: the list of this account may never have been read.
-  const title = people.name(jid, sights.title);
+  const title = people.name(jid, sights.chat()?.title());
   const name = from === jid ? title : people.name(from);
   const length = playing.length ?? seconds ?? 0;
   const { key, time } = playing;
@@ -135,21 +143,27 @@ function Line({
               </span>
             )}
           </button>
-          <div className="wave">
-            <Track
-              time={time}
-              length={length}
-              disabled={loading}
-              onStart={(time) => player.turnTo(time)}
-              onSeek={(time) => player.seek(time)}
-            >
-              <Ribbon
-                levels={levels}
-                part={length ? Math.min(1, time / length) : 0}
-                playing={playing.playing && !loading ? now : null}
-              />
-            </Track>
-          </div>
+          {!playing.here && account.status !== 'connected' ? (
+            <span className="trouble" role="status">
+              Sem conexão com a conta
+            </span>
+          ) : (
+            <div className="wave">
+              <Track
+                time={time}
+                length={length}
+                disabled={loading}
+                onStart={(time) => player.turnTo(time)}
+                onSeek={(time) => player.seek(time)}
+              >
+                <Ribbon
+                  levels={levels}
+                  part={length ? Math.min(1, time / length) : 0}
+                  playing={playing.playing && !loading ? now : null}
+                />
+              </Track>
+            </div>
+          )}
         </div>
         <Clock time={time} length={length} voice={voice} playing={playing} />
         <IconButton

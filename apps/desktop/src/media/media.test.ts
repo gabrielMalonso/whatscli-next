@@ -25,6 +25,7 @@ import {
 import { Heard } from './heard.ts';
 import { Player } from './player.ts';
 import type { Sound } from './player.ts';
+import { Sights } from './sights.ts';
 import { Saves, saveNameOf } from './saves.ts';
 import {
   inTurn,
@@ -856,6 +857,61 @@ test('an audio plays on after its chat, and only its file stays', async () => {
   player.close();
   await settle();
   assert.equal(net.alive.size, 0);
+});
+
+test('a chat that is opened again says what plays next', () => {
+  const { files } = start();
+  const { sound, emit } = silence();
+  const player = new Player(sound as unknown as Sound);
+  const sights = new Sights();
+  const [a, b] = [voice('a'), voice('b')];
+  const enter = (...messages: Message[]) =>
+    sights.enter({
+      messages: () => messages,
+      title: () => null,
+      follow: () => () => {},
+    });
+  enter(a);
+  player.toggle(files, a, sights.after);
+  // The person left, came back, and only then the next one came.
+  enter(b, a);
+  emit('ended');
+  assert.equal(player.audio()?.key, b.key);
+});
+
+test('without a connection the next voice message waits, and only a click plays it', async () => {
+  const { net, files } = start();
+  const { sound, emit } = silence();
+  const player = new Player(sound as unknown as Sound);
+  const [a, b, c] = [voice('a'), voice('b'), voice('c')];
+  const next = (key: string) => (key === a.key ? b : key === b.key ? c : null);
+  player.toggle(files, a, next);
+  await net.answer('a');
+  files.setConnected(false);
+  emit('ended');
+  assert.partialDeepStrictEqual(player.audio(), {
+    key: b.key,
+    playing: false,
+    here: false,
+  });
+  player.turn();
+  assert.equal(player.audio()?.playing, false);
+  files.setConnected(true);
+  await net.answer('b');
+  assert.partialDeepStrictEqual(player.audio(), { playing: false, here: true });
+  player.turn();
+  assert.equal(player.audio()?.playing, true);
+
+  // It goes while the file is on its way.
+  emit('ended');
+  assert.partialDeepStrictEqual(player.audio(), { key: c.key, playing: true });
+  await net.answer('c', { code: 'NOT_CONNECTED' });
+  assert.partialDeepStrictEqual(player.audio(), { key: c.key, playing: false });
+  // Another failure is of the file.
+  files.setConnected(false);
+  files.setConnected(true);
+  await net.answer('c', { code: 'MEDIA_GONE' });
+  assert.equal(player.audio(), null);
 });
 
 test('voice messages begin at the speed of the settings, until another is chosen', () => {

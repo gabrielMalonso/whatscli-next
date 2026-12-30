@@ -24,7 +24,8 @@ Chosen by the owner in a sample on 2026-12-30, after WhatsApp Web; the owner has
 - **It has** play, who speaks and in which group, the drawing to go to another place, the time, the speed, and an X. The name goes to the message. An audio of an account that is not the one on screen has its sign on the picture. The keyboard stays where the person writes.
 - **It goes** when the message is on screen again, with the X, which keeps the place, and at the end.
 - **It waits, paused,** when something else is recorded or played: a voice message, a video, the sound of a sticker. It never goes on by itself. Another audio takes its place.
-- **It stops** when its account is turned off or removed. Without a connection it plays to its end, because the whole file is here.
+- **The voice message after it** plays by itself, as in the chat, also one that came meanwhile: the messages of that chat are read on while the audio is in the player (`src/media/following.ts`), and nothing is marked as read.
+- **It stops** when its message is deleted, and when its account is turned off or removed. Without a connection it plays to its end, because the whole file is here. The next one then waits, paused, and says why; when the connection is back it takes a click.
 - **Its file** is the only one of a chat that stays after it, until the audio is let go (`Files.close`).
 
 ## An open photo

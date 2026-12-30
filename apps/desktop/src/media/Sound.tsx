@@ -9,7 +9,7 @@ import type { MouseEvent } from 'react';
 import type { Message } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
 import { Clock, Play } from './Controls.tsx';
-import { levelsOf, voiceAfter } from './look.ts';
+import { levelsOf } from './look.ts';
 import { Ribbon } from './Ribbon.tsx';
 import {
   Pending,
@@ -40,7 +40,7 @@ function nameOf(voice: boolean, known: boolean | null): string {
 
 /** A voice message or another audio, in one line. Nothing in it moves aside as it plays. */
 export function Sound({ message }: { message: Message }) {
-  const { account, files, messages, shown, title } = useScene();
+  const { account, files, chat, shown } = useScene();
   const { voice, seconds, waveform } = message.media!;
   const box = useRef<HTMLDivElement>(null);
   const near = useNear(box);
@@ -60,8 +60,7 @@ export function Sound({ message }: { message: Message }) {
     heard.of(account, message),
   );
   const levels = useMemo(() => levelsOf(waveform), [waveform]);
-  const next = (after: string) => voiceAfter(messages(), after);
-  const toggle = () => player.toggle(files, message, next);
+  const toggle = () => player.toggle(files, message, sights.after);
   const length = playing?.length ?? seconds ?? 0;
   const time = playing?.time ?? left;
   const partOf = useCallback(
@@ -73,14 +72,14 @@ export function Sound({ message }: { message: Message }) {
     [partOf, account, key],
   );
   // What plays can have come for another view of the chat, which was left.
-  const failed = file?.state === 'failed' && !playing;
+  const failed = file?.state === 'failed' && !playing?.here;
   const loading = !!playing?.playing && !playing.begun;
   const unheard = voice && known === false;
   const idle = failed || broken;
   const followed = playing !== null && shown;
   useLayoutEffect(
-    () => (followed ? sights.follow(box.current!, title()) : undefined),
-    [followed, title],
+    () => (followed ? sights.follow(box.current!, chat) : undefined),
+    [followed, chat],
   );
   return (
     <div
@@ -118,7 +117,9 @@ export function Sound({ message }: { message: Message }) {
             time={time}
             length={length}
             disabled={!playing || loading}
-            onStart={(time) => player.playFrom(files, message, next, time)}
+            onStart={(time) =>
+              player.playFrom(files, message, sights.after, time)
+            }
             // After a drag to the end, the next audio has the player.
             onSeek={(time) => player.of(account, key) && player.seek(time)}
           >
