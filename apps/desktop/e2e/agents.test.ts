@@ -73,13 +73,22 @@ scenario(
       return !!now && Math.abs(now.at - before.at) <= 1;
     };
     await until('the field where it was', same);
+    // The page hears late of its own scroll: a row came above meanwhile, and nobody moved.
+    await page.run(() => {
+      const area = document.querySelector('.agents .area')!;
+      new MutationObserver(() =>
+        area.dispatchEvent(new Event('scroll')),
+      ).observe(area, { childList: true, subtree: true });
+    });
     const [account] = world.accounts;
-    await account.agentSends('12025550101@s.whatsapp.net', 'E outra, agora');
+    // To someone else, so that it is a row of its own.
+    await account.agentSends('12025550103@s.whatsapp.net', 'E outra, agora');
     await until('the page to hear of it', () =>
       account.commands.some(({ key }) => key === 'agente-E outra, agora'),
     );
     await page.drawn();
-    assert.ok(await same(), 'what is read did not move');
+    // The page puts it back in the frame of the change, and a look can come right before that.
+    await until('what is read, still where it was', same);
 
     await wheel(-20_000);
     await page.see('E outra, agora');
