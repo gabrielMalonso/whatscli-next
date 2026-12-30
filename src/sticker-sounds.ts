@@ -1,5 +1,6 @@
 import type { WAMessage } from 'baileys';
 import type { FavoriteSticker } from './app-state.js';
+import { favoriteName, filesOf, READY } from './favorite-file.js';
 import { stickersWithSound } from './sent-stickers.js';
 import { messageSound } from './sticker-sound.js';
 import type { StickerSound } from './sticker-sound.js';
@@ -20,8 +21,6 @@ type Known = StickerSound | null | undefined;
 export type SoundView =
   { kept: boolean; seconds: number | null } | false | null;
 
-/** A favorite whose picture is here. */
-const READY = `favorite=1 AND state='stored' AND sha256 IN (SELECT sha256 FROM media_files)`;
 const FAVORITES = `SELECT sha256,favorite,link,(SELECT given FROM favorite_sticker_links
   WHERE sha256=favorite_stickers.sha256) AS given FROM favorite_stickers`;
 
@@ -81,9 +80,9 @@ export function soundView(
 }
 
 /**
- * The sound of each sticker, by the hash of its picture. The same picture can come with a sound
- * and without one: it has one if anything that shows here has it, first the favorite and then
- * the newest message.
+ * The sound of each sticker, by the hash of its picture or the name of its favorite. The same
+ * picture can come with a sound and without one: it has one if anything that shows here has it,
+ * first the favorite and then the newest message.
  */
 export class StickerSounds {
   constructor(private readonly store: Store) {}
@@ -91,7 +90,7 @@ export class StickerSounds {
   of(sticker: string): Known {
     const row = this.store
       .statement(`${FAVORITES} WHERE sha256=?`)
-      .get(sticker);
+      .get(favoriteName(this.store, sticker) ?? sticker);
     const [found] = stickersWithSound(this.store, sticker);
     return choose(row, found?.sound);
   }
@@ -102,7 +101,15 @@ export class StickerSounds {
     for (const { sha256, sound } of stickersWithSound(this.store))
       if (!messages.has(sha256)) messages.set(sha256, sound);
     const favorite = this.store.db.prepare(`${FAVORITES} WHERE sha256=?`);
-    return (sticker) => choose(favorite.get(sticker), messages.get(sticker));
+    return (sticker) => {
+      const shown = filesOf(this.store, sticker).find((one) =>
+        messages.has(one),
+      );
+      return choose(
+        favorite.get(favoriteName(this.store, sticker) ?? sticker),
+        shown === undefined ? undefined : messages.get(shown),
+      );
+    };
   }
 
   /** The favorite that has each sound: `media off` does not hold these. */

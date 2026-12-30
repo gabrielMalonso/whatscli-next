@@ -1,6 +1,7 @@
 import { proto } from 'baileys';
 import type { WAMessage } from 'baileys';
 import type { FavoriteSticker } from './app-state.js';
+import { filesOf } from './favorite-file.js';
 import { takenFrom } from './forward.js';
 import type { FileContent } from './send-media.js';
 import { declaredHash } from './media-facts.js';
@@ -37,6 +38,8 @@ type FoundSticker = {
   sound?: StickerSound;
 };
 
+const base64Of = (sha256: string) =>
+  Buffer.from(sha256, 'hex').toString('base64');
 const stringOf = (value: unknown) =>
   typeof value === 'string' && value ? value : null;
 
@@ -83,20 +86,28 @@ function keptSticker(store: Store, sha256: string): FoundSticker | undefined {
   return undefined;
 }
 
-/** A sticker by the hash of its file: one that was kept, or else one that the account sent. */
+/**
+ * A sticker by the hash of its file, or by the name of its favorite: one that was kept, or else
+ * one that the account sent.
+ */
 export function messageSticker(
   store: Store,
   sha256: string,
 ): FoundSticker | undefined {
-  const kept = keptSticker(store, sha256);
-  if (kept) return kept;
-  const rows = store.db
-    .prepare(`${SENT_ROWS} AND instr(json,?) ORDER BY timestamp DESC`)
-    .iterate(Buffer.from(sha256, 'hex').toString('base64'));
-  for (const row of rows) {
-    const found = stickerIn(store, row);
-    // One that quotes it has its hash too.
-    if (found?.sha256 === sha256) return found;
+  const files = filesOf(store, sha256);
+  for (const file of files) {
+    const kept = keptSticker(store, file);
+    if (kept) return kept;
+  }
+  for (const file of files) {
+    const rows = store.db
+      .prepare(`${SENT_ROWS} AND instr(json,?) ORDER BY timestamp DESC`)
+      .iterate(base64Of(file));
+    for (const row of rows) {
+      const found = stickerIn(store, row);
+      // One that quotes it has its hash too.
+      if (found?.sha256 === file) return found;
+    }
   }
   return undefined;
 }
@@ -106,15 +117,17 @@ export function stickerLinks(
   store: Store,
   sha256: string,
 ): FavoriteSticker['link'][] {
+  const files = filesOf(store, sha256);
   const rows = store.db
     .prepare(
-      `${ROWS} ${ANY_STICKER} AND instr(json,?) AND state IS NOT 'expired' ORDER BY timestamp DESC`,
+      `${ROWS} ${ANY_STICKER} AND EXISTS (SELECT 1 FROM json_each(?) WHERE instr(messages.json,value))
+        AND state IS NOT 'expired' ORDER BY timestamp DESC`,
     )
-    .iterate(Buffer.from(sha256, 'hex').toString('base64'));
+    .iterate(JSON.stringify(files.map(base64Of)));
   const links = new Map<string, FavoriteSticker['link']>();
   for (const row of rows) {
     const found = stickerIn(store, row);
-    if (found?.sha256 !== sha256) continue;
+    if (!found || !files.includes(found.sha256)) continue;
     // Stored bytes are base64 text; this makes them bytes again.
     const { directPath, mediaKey } = proto.Message.StickerMessage.fromObject(
       mediaContent(found.message),
@@ -140,12 +153,20 @@ export function* stickersWithSound(
   store: Store,
   sha256?: string,
 ): Generator<FoundSticker & { sound: StickerSound }> {
+  if (sha256 === undefined) yield* soundsIn(store);
+  else for (const file of filesOf(store, sha256)) yield* soundsIn(store, file);
+}
+
+function* soundsIn(
+  store: Store,
+  sha256?: string,
+): Generator<FoundSticker & { sound: StickerSound }> {
   const [one, values] =
     sha256 === undefined
       ? ['', []]
       : [
           'AND (media_messages.sha256=? OR instr(json,?))',
-          [sha256, Buffer.from(sha256, 'hex').toString('base64')],
+          [sha256, base64Of(sha256)],
         ];
   const rows = store.db
     .prepare(
@@ -160,7 +181,9 @@ export function* stickersWithSound(
 }
 
 export const labelOf = (store: Store, sha256: string): string | null =>
-  label(keptSticker(store, sha256));
+  filesOf(store, sha256)
+    .map((file) => label(keptSticker(store, file)))
+    .find((one) => one !== null) ?? null;
 
 const label = (found: FoundSticker | undefined): string | null =>
   stringOf(
