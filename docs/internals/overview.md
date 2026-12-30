@@ -220,7 +220,7 @@ A client of the socket can ask to be answered when something changes, instead of
 
 - All durable state (auth keys, messages, tombstones/audits, immutable operation intents, pending chat state, identity mappings, events) lives in `probe.sqlite`, **unencrypted at rest**.
 - Send/mutation intents and generated message IDs commit before SDK invocation. Exact-key replay returns the original record without another SDK call. Body/search/tombstone/journal updates commit atomically.
-- **One reading of a group per send**: a reaction, a pin and an answer to an own message read their group before the intent, to refuse in time. The SDK then takes the members from that reading ([group-for-send.ts](../../src/group-for-send.ts)) and does not ask again. Only that send can take them, on the same connection, within 250 ms, and not after WhatsApp told of a change in any group. Any other send has the SDK ask, because a member that a send misses can never read the message: nothing is sent again.
+- **One reading of a group per send**: a reaction, a pin and an answer to an own message read their group before the intent, to refuse in time. The SDK then takes the members from that reading ([group-for-send.ts](../../src/group-for-send.ts)) and does not ask again. Only that send can take them, on the same connection, within 50 ms, and not after WhatsApp told of a change in any group. Any other send has the SDK ask, because a member that a send misses can never read the message: nothing is sent again.
 
 ## Source map
 

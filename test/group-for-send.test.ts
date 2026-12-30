@@ -179,7 +179,7 @@ test('the members that were read serve one send, and only while they hold', asyn
   const change = { id: 'FICTIONAL-CHANGE', type: 'w:gp2', from: GROUP };
   try {
     assert.equal(await asked(() => {}), 1);
-    assert.equal(await asked(() => mock.timers.tick(250)), 2, 'too old');
+    assert.equal(await asked(() => mock.timers.tick(50)), 2, 'too old');
     assert.equal(
       await asked(() => sdk.receive({ tag: 'notification', attrs: change })),
       2,

@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { GroupMetadata, WASocket } from 'baileys';
 
 /** Ample for the work between the two, some milliseconds; after the upload of a file it is read again. */
-const FRESH_MS = 250;
+const FRESH_MS = 50;
 
 type Read = {
   socket: WASocket;
