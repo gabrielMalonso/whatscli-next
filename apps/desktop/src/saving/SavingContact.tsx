@@ -11,22 +11,25 @@ import './saving.css';
 export type Savable = {
   /** With `+` and only digits. */
   number: string;
+  /** Where the app knows them. */
+  addresses: readonly string[];
   /** What they are saved as, or null. */
   name: string | null;
-  /** What they call themselves, or null. */
+  /** What they call themselves, or who shared them does, or null. */
   profile: string | null;
 };
 
 /** Saves a person in the contacts of an account, and of its phone, or changes one of them. */
 export function SavingContact({
-  person: { number, name, profile },
+  person: { number: given, name, profile },
   part,
   onSaved,
   onClose,
 }: {
   person: Savable;
   part: Part;
-  onSaved: () => void;
+  /** With the address that has them, which can be another one than that of the number here. */
+  onSaved: (jid: string) => void;
   onClose: () => void;
 }) {
   const { account, color, doing } = part;
@@ -35,14 +38,14 @@ export function SavingContact({
     () =>
       new Saving(call, doing, {
         account: account.account,
-        jid: `${number.slice(1)}@s.whatsapp.net`,
+        jid: `${given.slice(1)}@s.whatsapp.net`,
         name,
         profile,
         onSaved,
       }),
   );
   const view = useSyncExternalStore(saving.subscribe, saving.snapshot);
-  const { firstName, lastName, onPhone, saved, state } = view;
+  const { number, firstName, lastName, onPhone, saved, state } = view;
   useEffect(() => {
     saving.show(true);
     return () => saving.show(false);

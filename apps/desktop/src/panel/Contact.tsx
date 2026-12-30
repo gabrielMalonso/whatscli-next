@@ -8,10 +8,18 @@ import type { MenuPlace } from '../actions/Floating.tsx';
 import { call } from '../bridge.ts';
 import type { People } from '../conversation/people.ts';
 import { Icon } from '../list/icons.tsx';
+import type { Savable } from '../saving/SavingContact.tsx';
 import { useOpening } from './opening.ts';
-import { calledBy, chatWith, numberOf, someoneOf } from './someone.ts';
+import {
+  calledBy,
+  chatWith,
+  numberOf,
+  savingOf,
+  someoneOf,
+} from './someone.ts';
 import type { Someone } from './someone.ts';
 import { Who } from './Who.tsx';
+import type { SavingOf } from './Who.tsx';
 import './contact.css';
 
 /** The way to a chat with someone: one that is there, or a new one. */
@@ -56,12 +64,14 @@ export function Contact({
   someone,
   account,
   doing,
+  saving,
   onChat,
   onMore,
 }: {
   someone: Someone;
   account: AccountView;
   doing: Doing;
+  saving: SavingOf | null;
   onChat: (jid: string) => void;
   /** To all that is known of them. Only the card has it, with its buttons in one line. */
   onMore?: () => void;
@@ -74,6 +84,7 @@ export function Contact({
         someone={someone}
         account={account.account}
         copying={!onMore && doing}
+        saving={onMore ? null : saving}
       >
         {problem && <p role="status">{problem}</p>}
       </Who>
@@ -97,6 +108,16 @@ export function Contact({
               onClick={() => void copyText(phone, doing)}
             >
               <Icon name="copy" />
+            </button>
+          )}
+          {onMore && saving && !saving.saved && (
+            <button
+              type="button"
+              className="only-icon"
+              title="Salvar contato"
+              onClick={saving.open}
+            >
+              <Icon name="newPerson" />
             </button>
           )}
           {onMore && (
@@ -128,6 +149,7 @@ export function ContactCard({
   called = null,
   at,
   people,
+  onSave,
   onClose,
   ...props
 }: {
@@ -140,11 +162,13 @@ export function ContactCard({
   doing: Doing;
   onChat: (jid: string) => void;
   onMore: () => void;
+  onSave: (person: Savable) => void;
   onClose: () => void;
 }) {
   useSyncExternalStore(people.subscribe, people.snapshot);
   useEffect(() => people.want([jid]), [people, jid]);
-  const someone = calledBy(someoneOf(people, jid), called);
+  const known = someoneOf(people, jid);
+  const someone = calledBy(known, called);
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const by =
       event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : steps[event.key];
@@ -165,7 +189,11 @@ export function ContactCard({
       onClose={onClose}
       onKey={onKey}
     >
-      <Contact {...props} someone={someone} />
+      <Contact
+        {...props}
+        someone={someone}
+        saving={savingOf(people, known, onSave, called)}
+      />
     </Floating>
   );
 }

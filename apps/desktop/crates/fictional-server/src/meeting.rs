@@ -53,11 +53,11 @@ impl World {
         let named = jid == pn(self.base + 25);
         let label = crate::label("notify", "Violeta do Trampolim", jid);
         let phone = jid.ends_with("@s.whatsapp.net").then_some(jid);
-        contact(
-            phone,
-            "unknown",
-            named.then_some(label).into_iter().collect(),
-        )
+        let labels = named
+            .then_some(label)
+            .into_iter()
+            .chain(self.saved_name(jid));
+        contact(phone, "unknown", labels.collect())
     }
 
     /// WhatsApp confirms the numbers of fiction up to 0189 of the first account.

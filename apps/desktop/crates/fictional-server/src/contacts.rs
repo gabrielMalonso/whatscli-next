@@ -58,14 +58,22 @@ impl World {
         self.finish(request, &operation, "appStateResponse", evidence)
     }
 
+    /// The name that the account saved for a number, once it did.
+    pub(crate) fn saved_name(&self, jid: &str) -> Option<Value> {
+        let (_, seen) = self.saved.iter().find(|(saved, _)| saved == jid)?;
+        let words = ["firstName", "lastName"].map(|part| seen[part].as_str().unwrap_or_default());
+        Some(label("name", words.join(" ").trim(), jid))
+    }
+
     fn name_contact(&mut self, jid: &str, first: &Value, last: &Value, on_phone: &Value) {
         self.saved.retain(|(saved, _)| saved != jid);
         let seen = json!({
             "jid": jid, "saved": true, "firstName": first, "lastName": last, "onPhone": on_phone,
         });
         self.saved.push((jid.to_owned(), seen));
-        let words = [first, last].map(|word| word.as_str().unwrap_or_default());
-        let name = label("name", words.join(" ").trim(), jid);
+        let Some(name) = self.saved_name(jid) else {
+            return;
+        };
         let phone = phone_of(jid);
         for chat in &mut self.chats {
             if chat.contact["phone"] == phone

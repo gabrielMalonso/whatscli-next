@@ -10,7 +10,11 @@ import {
 } from '../list/text.ts';
 import type { Someone } from './someone.ts';
 
-export type Member = Someone & { admin: boolean };
+export type Member = Someone & {
+  admin: boolean;
+  /** When the group said who they are. */
+  saidAt: number;
+};
 
 export type Group = {
   count: number;
@@ -51,6 +55,7 @@ function readMember(value: unknown): (Member & { order: number }) | [] {
       (jid) => !!jid,
     ) as string[],
     admin,
+    saidAt: Date.now(),
     self,
     order: (self ? 0 : 8) + (admin ? 0 : 4) + (name ? 0 : phone ? 1 : 2),
   };

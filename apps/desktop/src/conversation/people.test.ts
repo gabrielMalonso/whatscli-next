@@ -355,3 +355,66 @@ test('the name that the account saved is told from the one a person chose', asyn
     ['Pipa', null],
   );
 });
+
+test('once a number is saved, everyone known to have it is read again, at once', async () => {
+  const other = '12025550102@s.whatsapp.net';
+  const names: Record<string, string> = {
+    [lid]: 'Bia',
+    [pn]: 'Bia',
+    [other]: 'Rui',
+  };
+  const asked: string[] = [];
+  const people = new People((_account, command) => {
+    const { jid } = command as { jid: string };
+    asked.push(jid);
+    return Promise.resolve({
+      phone: jid === other ? '+12025550102' : `+${pn.split('@')[0]!}`,
+      mapping: { status: 'known' },
+      contacts: [{ jid, metadata: { name: { value: names[jid] } } }],
+    });
+  }, '12025550100');
+  people.want([lid, pn, other]);
+  await settle();
+  names[lid] = names[pn] = 'Bia Lima';
+  asked.length = 0;
+  const moment = Date.now() - 1;
+  people.renamed(pn, []);
+  await settle();
+  assert.deepEqual(asked.toSorted(), [lid, pn].toSorted());
+  assert.equal(people.saved(lid), 'Bia Lima');
+  assert.equal(people.savedSince(lid, moment), 'Bia Lima');
+  assert.equal(people.savedSince(lid, Date.now() + 1), null);
+});
+
+test('a LID read before its number was known is read again once the person is saved', async () => {
+  const { state, people } = setup();
+  const named = (name: string) => ({
+    phone: null,
+    mapping: { status: 'unknown' },
+    contacts: [{ jid: lid, metadata: { name: { value: name } } }],
+  });
+  state.contacts.set(lid, named('Bia'));
+  people.want([lid]);
+  await settle();
+  state.contacts.set(lid, named('Bia Lima'));
+  people.renamed(pn, [lid, pn]);
+  await settle();
+  assert.equal(people.saved(lid), 'Bia Lima');
+});
+
+test('a name is as new as its answer, and not as the question that is on its way', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { state, people } = setup();
+  state.contacts.set(pn, {
+    phone: null,
+    contacts: [{ jid: pn, metadata: { name: { value: 'Bia' } } }],
+  });
+  people.want([pn]);
+  await settle();
+  assert.equal(people.savedSince(pn, 999_999), 'Bia');
+  t.mock.timers.setTime(1_002_000);
+  people.reread(pn);
+  assert.equal(people.savedSince(pn, 1_001_000), null);
+  await settle();
+  assert.equal(people.savedSince(pn, 1_001_000), 'Bia');
+});

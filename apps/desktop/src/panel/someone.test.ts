@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setImmediate as settle } from 'node:timers/promises';
 import type { Call, ReadCommand } from '../bridge.ts';
-import { calledBy, chatWith, newChat, numberOf, reach } from './someone.ts';
+import { People } from '../conversation/people.ts';
+import {
+  calledBy,
+  chatWith,
+  newChat,
+  numberOf,
+  reach,
+  savableOf,
+  savedNow,
+  someoneOf,
+} from './someone.ts';
 import type { Someone } from './someone.ts';
 
 const lid = '900000000000001@lid';
@@ -167,4 +178,93 @@ test('the name in a shared contact shows only for who has none here', () => {
   assert.equal(calledBy(someone, null), someone);
   const saved = { ...someone, name: 'Dragão', title: 'Dragão' };
   assert.equal(calledBy(saved, 'Robô'), saved);
+});
+
+/** What an account knows of these people, once it was read. */
+async function knowing(contacts: Record<string, object>) {
+  const people = new People(
+    (_account, command) =>
+      Promise.resolve('jid' in command ? contacts[command.jid] : {}),
+    account,
+  );
+  people.want(Object.keys(contacts));
+  await settle();
+  return people;
+}
+const contactOf = (
+  jid: string,
+  fields: Record<string, string>,
+  status = 'unknown',
+) => ({
+  phone: jid === lid ? null : '+12025550101',
+  mapping: { status },
+  contacts: [
+    {
+      jid,
+      metadata: Object.fromEntries(
+        Object.entries(fields).map(([field, value]) => [field, { value }]),
+      ),
+    },
+  ],
+});
+const member = {
+  jid: lid,
+  name: '~Pipa',
+  title: '~Pipa',
+  phone: '+1 202 555-0101',
+  conflict: false,
+  addresses: [lid, pn],
+  self: false,
+  saidAt: 0,
+};
+
+test('a member can be saved by the number that WhatsApp gives beside the LID', async () => {
+  const contacts = {
+    [lid]: contactOf(lid, { notify: 'Pipa' }),
+    [pn]: contactOf(pn, {}),
+  };
+  const people = await knowing(contacts);
+  assert.deepEqual(savableOf(people, member), {
+    number: '+12025550101',
+    addresses: [lid, pn],
+    name: null,
+    profile: 'Pipa',
+  });
+  assert.equal(savableOf(people, member, 'Do cartão')?.profile, 'Do cartão');
+  assert.equal(savedNow(people, member), member);
+
+  // Saved under the number, the LID has the name too.
+  const saved = await knowing({
+    ...contacts,
+    [pn]: contactOf(pn, { name: 'Pipa Lima' }),
+  });
+  assert.equal(savableOf(saved, member)?.name, 'Pipa Lima');
+  assert.equal(savedNow(saved, member).title, 'Pipa Lima');
+  // What the group said after that is newer.
+  const newer = { ...member, saidAt: Date.now() + 1 };
+  assert.equal(savedNow(saved, newer), newer);
+});
+
+test('nobody is saved without a number, with a doubt about it, or before it is known who they are', async () => {
+  const people = await knowing({
+    [lid]: contactOf(lid, {}),
+    [pn]: contactOf(pn, {}),
+  });
+  const no = (someone: Partial<Someone>, known = people) =>
+    assert.equal(savableOf(known, { ...member, ...someone }), null);
+  no({ phone: null });
+  no({ conflict: true });
+  no({ self: true });
+  no({ phone: '+1 202 555-0100' });
+  no({ addresses: [] });
+  no({ addresses: ['120363000000000001@g.us'] });
+  no({}, await knowing({ [lid]: contactOf(lid, {}) }));
+  no(
+    {},
+    await knowing({
+      [lid]: contactOf(lid, {}),
+      [pn]: contactOf(pn, {}, 'conflict'),
+    }),
+  );
+  assert.equal(savableOf(people, someoneOf(people, lid)), null);
 });

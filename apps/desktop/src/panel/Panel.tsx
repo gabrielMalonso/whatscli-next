@@ -19,6 +19,7 @@ import type { Brief } from '../list/previews.ts';
 import { ownJid } from '../list/pictures.ts';
 import { foundKey } from '../list/results.ts';
 import { unnamed } from '../list/text.ts';
+import type { Savable } from '../saving/SavingContact.tsx';
 import { Details } from './Details.tsx';
 import { Author, Frame, Hint } from './Frame.tsx';
 import { Person } from './Person.tsx';
@@ -26,7 +27,6 @@ import { someoneOf } from './someone.ts';
 import { Shared } from './Shared.tsx';
 import type { SharedKind } from './shared.ts';
 import { ChatSearch } from './search.ts';
-import type { SavingOf } from './Who.tsx';
 import './panel.css';
 
 /** Or who wrote a message. */
@@ -51,8 +51,8 @@ type Props = {
   onOpen: (messageId: string) => void;
   /** Goes to another chat of the account. */
   onChat: (jid: string) => void;
-  /** Saves who the chat is with, or changes them. */
-  saving: SavingOf | null;
+  /** Opens the window that saves someone in the contacts, or changes them. */
+  onSave: (person: Savable) => void;
 };
 
 /** Beside the conversation, or over it when there is no room. Only the buttons of its details act. */
