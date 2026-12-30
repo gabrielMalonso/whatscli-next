@@ -48,7 +48,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
     mentions: item.quote.mentions,
     contentType: item.quote.contentType,
   },
-  cards: [],
+  contacts: [],
   card: null,
   media: item.file ? mediaOf(item.file) : null,
   viewOnce: false,

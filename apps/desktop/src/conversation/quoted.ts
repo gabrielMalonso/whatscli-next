@@ -1,5 +1,6 @@
 import { oneLine } from '../list/text.ts';
 import { duration } from '../media/look.ts';
+import { namesOf } from './contacts.ts';
 import { mediaKind } from './message.ts';
 import type { Message, Quote } from './message.ts';
 
@@ -29,7 +30,7 @@ export function quotedOf(
   const timed = icon === 'audio' || icon === 'video';
   const said =
     (icon === 'file' && oneLine(fileName ?? '')) ||
-    (icon === 'person' && names(known?.cards ?? [])) ||
+    (icon === 'person' && namesOf(known?.contacts ?? [])) ||
     (icon === 'video' && animated && 'GIF') ||
     (timed && seconds && kind && `${duration(seconds)} ${kind}`) ||
     kind;
@@ -55,11 +56,3 @@ export const unquotable = ({ text }: Message) =>
   text
     ? 'esta mensagem não pode ser citada'
     : 'esta mensagem não pode ser citada: ela pode ter sido apagada, ou o runtime desta conta é antigo e só cita texto';
-
-function names(cards: readonly string[]): string {
-  const [first, ...others] = cards;
-  if (!first) return '';
-  return others.length
-    ? `${oneLine(first)} e mais ${others.length}`
-    : oneLine(first);
-}
