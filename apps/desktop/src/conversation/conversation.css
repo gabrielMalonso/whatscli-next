@@ -66,14 +66,12 @@
     border: 0;
     border-radius: var(--radius-small);
     background: none;
-    font-weight: inherit;
     text-overflow: ellipsis;
     color: inherit;
   }
 
   > header .find {
     display: grid;
-    flex: none;
     place-items: center;
     width: var(--avatar-small);
     height: var(--avatar-small);
@@ -210,7 +208,6 @@
   }
 
   .top {
-    grid-row: messages;
     padding: var(--space-large);
   }
 
@@ -301,7 +298,6 @@
     border: 0;
     border-radius: var(--radius-full);
     background: none;
-    font: inherit;
     user-select: none;
     cursor: pointer;
     transition: scale var(--time-over);
@@ -618,38 +614,27 @@
     white-space: normal;
   }
 
-  /* Beside the bubble, on the side with room. */
-  .more {
+  /* Beside the bubble, on the side with room. The heart is below the menu, and as it. */
+  .more,
+  .bubble > .heart {
     position: absolute;
-    top: 0;
     left: 100%;
     margin-left: calc(var(--space) / 2);
-    display: flex;
     padding: var(--space);
+  }
+
+  .more {
+    top: 0;
+    display: flex;
     opacity: 0;
   }
 
-  .own .more,
-  .agent .more {
-    right: 100%;
-    left: auto;
-    margin: 0 calc(var(--space) / 2) 0 0;
-  }
-
-  .entry:hover .more,
-  .more:is(:focus-visible, [aria-expanded='true']) {
-    opacity: 1;
-  }
-
-  /* Below the menu, and as it. */
   .bubble > .heart {
-    position: absolute;
     top: calc(var(--icon) + 2 * var(--space));
-    left: 100%;
-    margin-left: calc(var(--space) / 2);
-    padding: var(--space);
   }
 
+  .own .more,
+  .agent .more,
   .own .bubble > .heart,
   .agent .bubble > .heart {
     right: 100%;
@@ -657,7 +642,9 @@
     margin: 0 calc(var(--space) / 2) 0 0;
   }
 
-  .entry:hover .bubble > .heart {
+  .entry:hover .more,
+  .entry:hover .bubble > .heart,
+  .more:is(:focus-visible, [aria-expanded='true']) {
     opacity: 1;
   }
 
@@ -699,7 +686,6 @@
     border: 0;
     background: none;
     color: inherit;
-    font: inherit;
   }
 
   .own .reactions,

@@ -162,7 +162,6 @@
     /* What scrolls inside it, and its bar, scroll away together. */
     position: relative;
     flex: 1;
-    min-height: 0;
     overflow: hidden auto;
     overflow-wrap: anywhere;
   }
@@ -271,12 +270,6 @@
     display: flex;
     gap: var(--space);
     justify-content: space-between;
-  }
-
-  .author bdi {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .author time {

@@ -198,7 +198,6 @@
 
 .rows {
   flex: 1;
-  min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
   /* The list itself keeps its place when rows change. */
@@ -545,11 +544,6 @@
     margin-right: calc(var(--space) / 2);
     vertical-align: text-bottom;
   }
-
-  bdi {
-    overflow: visible;
-    white-space: inherit;
-  }
 }
 
 /* The second of its rows has two lines. */
@@ -576,14 +570,7 @@
   color: var(--text-soft);
 }
 
-.fact {
-  display: flex;
-  gap: calc(var(--space) / 2);
-  align-items: center;
-  font-size: var(--font-size-small);
-  font-variant-numeric: tabular-nums;
-}
-
+.fact,
 .wait {
   display: flex;
   gap: calc(var(--space) / 2);
@@ -598,8 +585,6 @@
 
 /* Unread: a number as in WhatsApp, or only a mark when the runtime does not know how many. */
 .mark {
-  align-self: center;
-  justify-self: end;
   width: var(--mark);
   height: var(--mark);
   border-radius: var(--radius-mark);
