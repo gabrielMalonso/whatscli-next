@@ -14,6 +14,7 @@ import type { Member } from './group.ts';
 import { Person } from './Person.tsx';
 import type { SharedKind } from './shared.ts';
 import { Said, Who } from './Who.tsx';
+import type { SavingOf } from './Who.tsx';
 import './details.css';
 
 export const detailsName = (jid: string): string =>
@@ -39,6 +40,7 @@ export function Details({
   onClose,
   onOpen,
   onChat,
+  saving,
 }: {
   part: Part;
   account: AccountView;
@@ -54,6 +56,7 @@ export function Details({
   onClose: () => void;
   onOpen: (messageId: string) => void;
   onChat: (jid: string) => void;
+  saving: SavingOf | null;
 }) {
   const asked = useGroup(account, jid);
   const { description, members } = asked.group ?? {};
@@ -134,6 +137,7 @@ export function Details({
           }}
           account={account.account}
           copying={doing}
+          saving={saving}
         >
           {jid.endsWith('@g.us') && <GroupLine {...asked} />}
         </Who>

@@ -5,14 +5,19 @@ import type { Doing } from '../actions/doing.ts';
 import { isPerson } from '../conversation/people.ts';
 import { Avatar } from '../list/Avatar.tsx';
 import { IconButton } from '../list/IconButton.tsx';
+import { Icon } from '../list/icons.tsx';
 import { unnamed } from '../list/text.ts';
 import type { Someone } from './someone.ts';
+
+/** Opens the window that saves someone in the contacts, or changes who is there. */
+export type SavingOf = { saved: boolean; open: () => void };
 
 /** The picture of a person or a group, the name, and the number. */
 export function Who({
   someone: { jid, name, title, phone, conflict },
   account,
   copying,
+  saving,
   children,
 }: {
   someone: Pick<Someone, 'jid' | 'name' | 'title' | 'conflict'> & {
@@ -22,6 +27,7 @@ export function Who({
   account: string;
   /** Copies the number, from beside it. */
   copying?: Doing | false | undefined;
+  saving?: SavingOf | null;
   children?: ReactNode;
 }) {
   const number = conflict ? null : phone;
@@ -39,6 +45,13 @@ export function Who({
       <h3 className={title === unnamed(jid) ? 'unnamed' : undefined} dir="auto">
         {title}
         {alone && copy}
+        {saving?.saved && (
+          <IconButton
+            name="Editar contato"
+            icon="pencil"
+            onClick={saving.open}
+          />
+        )}
       </h3>
       {conflict ? (
         <p>Número em conflito: há provas diferentes sobre quem é.</p>
@@ -51,6 +64,12 @@ export function Who({
             {copy}
           </p>
         )
+      )}
+      {saving && !saving.saved && (
+        <button type="button" className="save" onClick={saving.open}>
+          <Icon name="newPerson" />
+          Salvar contato
+        </button>
       )}
       {children}
     </div>

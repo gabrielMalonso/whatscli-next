@@ -1,0 +1,43 @@
+/* The window that saves a contact: who it is and in which account, then the names. */
+.saving-contact {
+  display: grid;
+  gap: calc(var(--space) * 1.5);
+
+  > p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--space) / 2) var(--space);
+    align-items: center;
+    margin-top: calc(var(--space) / 2);
+    color: var(--text-soft);
+  }
+
+  .field {
+    display: grid;
+    gap: calc(var(--space) / 2);
+  }
+
+  .field > span {
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+  }
+
+  .field > input {
+    width: 100%;
+    min-height: var(--control);
+    padding: 0 calc(var(--space) * 1.5);
+    border: var(--separator) solid var(--line);
+    border-radius: var(--radius-medium);
+    background: var(--background);
+    color: inherit;
+    font: inherit;
+  }
+
+  .field > input:read-only {
+    color: var(--text-soft);
+  }
+
+  .also {
+    margin-top: var(--space);
+  }
+}

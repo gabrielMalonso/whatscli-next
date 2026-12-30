@@ -90,7 +90,20 @@ export type ReadCommand =
   | { command: 'stickers'; list: 'favorites' | 'recent'; limit: number }
   /** Asks WhatsApp about one number, on a click: a first message only goes to one it confirms. */
   | { command: 'resolve'; phone: string }
+  /** By the number, as WhatsApp has them now. It can take long. An older runtime refuses it. */
+  | { command: 'saved-contact'; jid: string }
   | { command: 'request'; key: string };
+
+/** How a person is in the contacts of the account, as `saved-contact` says it. */
+export type ContactSeen =
+  | { saved: false }
+  | {
+      saved: true;
+      firstName: string;
+      lastName: string;
+      /** Whether it is in the phone's own contacts too. Null when WhatsApp does not say. */
+      onPhone: boolean | null;
+    };
 
 /** How long a message stays pinned. */
 export type PinDuration = '24h' | '7d' | 'forever';
@@ -137,6 +150,14 @@ type ChatCommand = { key: string; jid: string } & (
       quote?: Selector;
       /** Only its picture goes, because the person chose so. */
       withoutSound?: true;
+    }
+  /** By the number. It is refused when the contact is no longer as it `was`. */
+  | {
+      command: 'save-contact';
+      firstName: string;
+      lastName: string;
+      onPhone: boolean | null;
+      was: ContactSeen;
     }
   /**
    * This and the marks below are answered once they are saved, before WhatsApp has them, with

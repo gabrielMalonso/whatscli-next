@@ -112,6 +112,12 @@ pub enum ReadCommand {
     Resolve {
         phone: String,
     },
+    /// A person in the contacts of the account, by the number, as WhatsApp has them now. An older
+    /// runtime refuses it as wrong.
+    #[serde(rename = "saved-contact")]
+    SavedContact {
+        jid: String,
+    },
     Request {
         key: String,
     },
@@ -239,6 +245,8 @@ pub enum Fault {
     NoCode,
     /// Too many requests wait for an event there: this one must not wait.
     TooManyWaits,
+    /// The runtime cannot tell how a contact is, or it cannot be changed from here: its reason.
+    Contact(&'static str),
     /// The runtime refused; a code of the CLI, or `UNKNOWN`.
     Refused(&'static str),
 }
@@ -283,7 +291,7 @@ impl Fault {
             Self::NotStarted => "NOT_STARTED",
             Self::NotAPhone => "NOT_A_PHONE",
             Self::NoCode => "NO_CODE",
-            Self::Refused(code) => code,
+            Self::Refused(code) | Self::Contact(code) => code,
         }
     }
 
@@ -332,7 +340,9 @@ impl Fault {
             Self::NotStarted => "Não foi possível ligar a conta nova.",
             Self::NotAPhone => "Use o número com o código do país.",
             Self::NoCode => "O WhatsApp não deu um código para esse número.",
-            Self::TooManyWaits | Self::Refused(_) => "O runtime recusou o pedido.",
+            Self::TooManyWaits | Self::Refused(_) | Self::Contact(_) => {
+                "O runtime recusou o pedido."
+            }
         }
     }
 }
@@ -350,6 +360,14 @@ pub fn known_code(code: Option<&str>) -> &'static str {
     .find(|known| Some(*known) == code)
     .unwrap_or("UNKNOWN")
 }
+
+/// Why `saved-contact` does not say how a contact is.
+const CONTACT_REASONS: [&str; 4] = [
+    "contacts-not-read",
+    "unknown-contact-fields",
+    "saved-without-number",
+    "mapping-conflict",
+];
 
 #[derive(Debug)]
 pub struct Answer {
@@ -415,7 +433,10 @@ impl Response {
             (Some("ACCOUNT_MISMATCH"), _) => Fault::WrongAccount,
             (_, Some("too-many-event-waits")) => Fault::TooManyWaits,
             (_, Some("runtime-stopping")) => Fault::NotRunning,
-            (code, _) => Fault::Refused(known_code(code)),
+            (code, reason) => CONTACT_REASONS
+                .into_iter()
+                .find(|known| Some(*known) == reason)
+                .map_or_else(|| Fault::Refused(known_code(code)), Fault::Contact),
         }
     }
 }

@@ -52,7 +52,9 @@ export function Asking({
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     dialog.current!.showModal();
-    const chosen = dialog.current!.querySelector<HTMLElement>('input:checked');
+    const chosen = dialog.current!.querySelector<HTMLElement>(
+      'input[type="radio"]:checked',
+    );
     (careful ? cancel.current : chosen)?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Only as it opens.
   }, []);

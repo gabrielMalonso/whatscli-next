@@ -9,6 +9,10 @@
     vertical-align: middle;
   }
 
+  .card > .save {
+    margin-top: var(--space);
+  }
+
   /* Over the conversation the panel can be wide, and these stay together. */
   :is(.acts, .boxes) {
     max-width: calc(var(--panel-width) * 1.25);

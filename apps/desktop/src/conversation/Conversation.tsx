@@ -25,6 +25,9 @@ import { ContactCard } from '../panel/Contact.tsx';
 import { growSearch } from '../panel/moves.ts';
 import { Panel } from '../panel/Panel.tsx';
 import type { PanelKind } from '../panel/Panel.tsx';
+import { savableOf } from '../panel/someone.ts';
+import { SavingContact } from '../saving/SavingContact.tsx';
+import type { Savable } from '../saving/SavingContact.tsx';
 import { useActing } from './acting.ts';
 import { Composer } from './Composer.tsx';
 import { MediaScene } from '../media/Media.tsx';
@@ -214,6 +217,9 @@ function Open({
     [account, onChat, onAuthor],
   );
   const closeAuthor = useCallback(() => setAuthor(null), []);
+  /** Who is being saved in the contacts. */
+  const [saving, setSaving] = useState<Savable | null>(null);
+  const closeSaving = useCallback(() => setSaving(null), []);
   const { changing, pinned } = acting;
   // Also when it is chosen again, from a message under one address alone.
   useEffect(() => {
@@ -415,6 +421,8 @@ function Open({
     view.loaded && people.answered(jid)
       ? people.name(jid, view.chat?.name)
       : listed;
+  const savable = savableOf(people, jid);
+  const onSave = savable && (() => setSaving(savable));
   const closePanel = useCallback(() => {
     // The conversation is on screen again before its box gets the keyboard.
     flushSync(() => onPanel(null));
@@ -472,6 +480,7 @@ function Open({
           people={people}
           view={view}
           onDetails={() => onPanel('details')}
+          onSave={savable?.name === null ? onSave : null}
           onSearch={() => {
             const button = section
               .current!.querySelector('.find')!
@@ -623,12 +632,21 @@ function Open({
           shown={shown}
           onKind={onPanel}
           onChat={onChat}
+          saving={onSave && { saved: savable!.name !== null, open: onSave }}
           onClose={closePanel}
           onOpen={(messageId) => {
             // Over the conversation, it would hide the message.
             if (covered()) closePanel();
             history.go(messageId);
           }}
+        />
+      )}
+      {saving && (
+        <SavingContact
+          person={saving}
+          part={part}
+          onSaved={() => jids.forEach((one) => people.reread(one))}
+          onClose={closeSaving}
         />
       )}
     </div>

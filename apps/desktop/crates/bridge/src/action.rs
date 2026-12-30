@@ -10,6 +10,7 @@ const KEY: &str = "whatscli-desktop-";
 /// The CLI's own limits (`src/protocol.ts`).
 pub(crate) const MAX_TEXT: usize = 64 * 1024;
 const MAX_ID: usize = 200;
+const MAX_NAME: usize = 256;
 const MAX_WAIT_MS: u32 = 30_000;
 /// One emoji can join many characters. The runtime checks that it is exactly one.
 const MAX_EMOJI: usize = 128;
@@ -112,6 +113,19 @@ pub enum ActionCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         duration: Option<PinDuration>,
         wait_ack_ms: u32,
+    },
+    /// Puts a person in the contacts of the account, or changes one who is there: in WhatsApp,
+    /// and in the phone too when it says so.
+    SaveContact {
+        key: String,
+        /// Of the number, never a LID.
+        jid: String,
+        first_name: String,
+        last_name: String,
+        /// Null only when nobody knew it before either.
+        #[serde(deserialize_with = "required")]
+        on_phone: Option<bool>,
+        was: Seen,
     },
     Archive {
         key: String,
@@ -219,8 +233,44 @@ pub struct Source {
     participant: Option<String>,
 }
 
-/// Null is an answer, "there is no incoming message", but leaving the guard out is not.
-fn required<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
+/// What `saved-contact` said of a contact, which must still be so when it is changed.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Seen {
+    Saved(Saved),
+    Not(NotSaved),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Saved {
+    saved: bool,
+    first_name: String,
+    last_name: String,
+    #[serde(deserialize_with = "required")]
+    on_phone: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotSaved {
+    saved: bool,
+}
+
+impl Seen {
+    /// Whether it says what it is, and lets the switch of the phone be left as it is.
+    fn valid(&self, on_phone: Option<bool>) -> bool {
+        match self {
+            Self::Saved(was) => was.saved && (on_phone.is_some() || was.on_phone.is_none()),
+            Self::Not(was) => !was.saved && on_phone.is_some(),
+        }
+    }
+}
+
+/// Null is an answer, as in "there is no incoming message", but leaving the field out is not.
+fn required<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    value: D,
+) -> Result<Option<T>, D::Error> {
     Option::deserialize(value)
 }
 
@@ -337,6 +387,21 @@ impl ActionCommand {
                 jid,
                 target.valid() && *value == duration.is_some() && *wait_ack_ms <= MAX_WAIT_MS,
             ),
+            Self::SaveContact {
+                key,
+                jid,
+                first_name,
+                last_name,
+                on_phone,
+                was,
+            } => (
+                key,
+                jid,
+                jid.ends_with("@s.whatsapp.net")
+                    && valid_name(first_name)
+                    && (last_name.is_empty() || valid_name(last_name))
+                    && was.valid(*on_phone),
+            ),
             Self::Archive {
                 key,
                 jid,
@@ -382,6 +447,15 @@ impl Source {
 
 fn valid_text(text: &str) -> bool {
     !text.trim().is_empty() && text.len() <= MAX_TEXT
+}
+
+/// Of a person, on one line, as the CLI takes it.
+fn valid_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name.len() <= MAX_NAME
+        && !name
+            .chars()
+            .any(|one| one.is_control() || matches!(one, '\u{2028}' | '\u{2029}'))
 }
 
 fn valid_id(id: &str) -> bool {
@@ -455,6 +529,14 @@ impl Failed {
         }
     }
 
+    /// It was recorded, and the runtime proved that a contact was not changed.
+    pub(crate) fn contact(reason: &'static str) -> Self {
+        Self {
+            reason: Some(reason),
+            ..Self::unsent(Fault::Refused("PRECONDITION_FAILED"))
+        }
+    }
+
     pub fn unknown(fault: Fault) -> Self {
         Self {
             fault,
@@ -482,7 +564,7 @@ impl Failed {
 }
 
 /// `details.reason` of the CLI's refusals. Anything else is not passed on.
-const REASONS: [&str; 49] = [
+const REASONS: [&str; 54] = [
     "connection-not-open",
     "recipient-not-allowed",
     "recipient-not-observed",
@@ -532,4 +614,9 @@ const REASONS: [&str; 49] = [
     "same-text",
     "edited-later",
     "too-old-to-edit",
+    "contact-changed",
+    "contacts-busy",
+    "contacts-not-read",
+    "unknown-contact-fields",
+    "saved-without-number",
 ];

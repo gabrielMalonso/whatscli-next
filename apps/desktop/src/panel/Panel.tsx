@@ -26,6 +26,7 @@ import { someoneOf } from './someone.ts';
 import { Shared } from './Shared.tsx';
 import type { SharedKind } from './shared.ts';
 import { ChatSearch } from './search.ts';
+import type { SavingOf } from './Who.tsx';
 import './panel.css';
 
 /** Or who wrote a message. */
@@ -50,6 +51,8 @@ type Props = {
   onOpen: (messageId: string) => void;
   /** Goes to another chat of the account. */
   onChat: (jid: string) => void;
+  /** Saves who the chat is with, or changes them. */
+  saving: SavingOf | null;
 };
 
 /** Beside the conversation, or over it when there is no room. Only the buttons of its details act. */
