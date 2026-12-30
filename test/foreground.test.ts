@@ -1,34 +1,17 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { promisify } from 'node:util';
 import { CommandError, runtimeExitCode } from '../src/errors.js';
 import { Store } from '../src/store.js';
-import { temporary } from './helpers.js';
+import { runCli, temporary } from './helpers.js';
 
-const runFile = promisify(execFile);
-
-async function invoke(
-  directory: string,
-  ...args: string[]
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  try {
-    const { stdout, stderr } = await runFile(
-      process.execPath,
-      ['dist/src/cli.js', '--data-dir', directory, ...args],
-      { timeout: 8000 },
-    );
-    return { code: 0, stdout, stderr };
-  } catch (error) {
-    const failed = error as { code: number; stdout: string; stderr: string };
-    return { code: failed.code, stdout: failed.stdout, stderr: failed.stderr };
-  }
-}
+const invoke = (directory: string, ...args: string[]) =>
+  runCli(directory, args);
 
 /** Exactly one JSON object on stdout, as for every other command. */
 function single(stdout: string): Record<string, unknown> {
@@ -111,13 +94,13 @@ test(
       );
       assert.equal(output.stdout, '', 'stdout stays empty while running');
       // systemd's main PID is the process that serves the control socket.
-      const status = single((await invoke(directory, 'status')).stdout);
+      const status = (await invoke(directory, 'status')).result;
       assert.equal(status.running, true);
       assert.equal(status.pid, child.pid);
 
       const second = await invoke(directory, 'start', '--foreground');
       assert.equal(second.code, 69, second.stderr);
-      assert.deepEqual(single(second.stdout), {
+      assert.deepEqual(second.result, {
         ok: false,
         error:
           'Data directory is locked by another runtime; stop it before starting a new one',
@@ -130,7 +113,7 @@ test(
       assert.match(second.stderr, /"code":"PRECONDITION_FAILED"/);
 
       // The detached start still returns the running process unchanged.
-      const background = single((await invoke(directory, 'start')).stdout);
+      const background = (await invoke(directory, 'start')).result;
       assert.equal(background.alreadyRunning, true);
       assert.equal(background.pid, child.pid);
 
@@ -149,7 +132,7 @@ test(
         () => output.stderr.includes('"signal":"SIGINT"'),
         'the repeated signal line',
       );
-      const stopping = single((await invoke(directory, 'status')).stdout);
+      const stopping = (await invoke(directory, 'status')).result;
       assert.equal(stopping.running, true, 'status stays reachable');
       assert.equal((stopping.recovery as { state: string }).state, 'stopping');
       release();
@@ -207,7 +190,7 @@ test('start --foreground exits 0 after the stop command', async () => {
   );
   const stop = await invoke(directory, 'stop');
   assert.equal(stop.code, 0, stop.stderr);
-  assert.equal(single(stop.stdout).running, false);
+  assert.equal(stop.result.running, false);
   const [code] = await exited;
   assert.equal(code, 0, output.stderr);
   assert.deepEqual(single(output.stdout), {
@@ -232,7 +215,7 @@ test('start --foreground exit statuses tell a supervisor when not to restart', a
   ]) {
     const result = await invoke(usage, ...args);
     assert.equal(result.code, 64, args.join(' '));
-    assert.equal(single(result.stdout).code, 'INVALID_ARGUMENT');
+    assert.equal(result.result.code, 'INVALID_ARGUMENT');
   }
   const long = await invoke(
     join(usage, 'x'.repeat(100)),
@@ -248,7 +231,7 @@ test('start --foreground exit statuses tell a supervisor when not to restart', a
   writeFileSync(join(foreign, 'control.sock'), '');
   const blocked = await invoke(foreign, 'start', '--foreground', '--offline');
   assert.equal(blocked.code, 77, blocked.stderr);
-  assert.deepEqual(single(blocked.stdout), {
+  assert.deepEqual(blocked.result, {
     ok: false,
     error:
       'Existing control path is not an owned private socket; preserving it',

@@ -33,7 +33,7 @@ import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { appStateSeam, patchIntent, patchReply } from './fixtures/app-state.js';
 import { formatResponse } from '../src/response.js';
-import { temporary } from './helpers.js';
+import { runCli, temporary } from './helpers.js';
 
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';
@@ -772,24 +772,20 @@ test('a crash inside the only invocation retains the pinned route and uncertain 
   } finally {
     reopened.close();
   }
-  const cli = (...args: string[]) => {
-    const result = spawnSync(
-      process.execPath,
-      ['dist/src/cli.js', '--data-dir', directory, ...args],
-      { encoding: 'utf8', timeout: 5000 },
-    );
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    return JSON.parse(result.stdout) as { data: RequestRecord };
+  const cli = async (...args: string[]) => {
+    const { code, result, stderr } = await runCli(directory, args);
+    assert.equal(code, 0, JSON.stringify(result) + stderr);
+    return result as { data: RequestRecord };
   };
   try {
-    cli('start', '--offline');
-    const record = cli('request', '--key', 'k').data;
+    await cli('start', '--offline');
+    const record = (await cli('request', '--key', 'k')).data;
     assert.deepEqual(record.route, prior.route);
     assert.equal(record.messageId, prior.messageId);
     assert.equal(record.operation.jid, pn);
     assert.equal(record.read, 'read');
   } finally {
-    cli('stop');
+    await cli('stop');
   }
 });
 
