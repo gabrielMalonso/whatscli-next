@@ -16,6 +16,7 @@ import { ShipmentBody } from '../sending/Shipment.tsx';
 import type { Look } from '../stickers/favoring.ts';
 import { Heart } from '../stickers/Heart.tsx';
 import { MessageCard } from './Card.tsx';
+import { Contacts } from './Contacts.tsx';
 import { parseInline } from './format.ts';
 import { tellsMore } from './menu.ts';
 import {
@@ -49,7 +50,7 @@ function Attachment({ message }: { message: Message }) {
   if (onItsWay(message)) return <ShipmentBody message={message} />;
   if (inPlace(message)) return <Media message={message} />;
   const [icon, label] = kind;
-  const name = oneLine(message.media?.fileName ?? message.cards.join(', '));
+  const name = oneLine(message.media?.fileName ?? '');
   const bytes = size(message.media?.bytes ?? null);
   return (
     <div className={message.text ? 'attachment' : 'attachment alone'}>
@@ -175,7 +176,7 @@ function Once({ message }: { message: Message }) {
   );
 }
 
-function Body({ message }: { message: Message }) {
+function Body({ message, account }: { message: Message; account: string }) {
   if (message.deletion)
     return (
       <span className="aside selectable">
@@ -195,6 +196,8 @@ function Body({ message }: { message: Message }) {
     <>
       {message.card ? (
         <MessageCard card={message.card} mentions={message.mentions} />
+      ) : message.contacts.length > 0 ? (
+        <Contacts contacts={message.contacts} account={account} />
       ) : (
         <Attachment message={message} />
       )}
@@ -375,7 +378,7 @@ export const Row = memo(function Row(props: RowProps) {
               onOpen={() => props.onQuote(message.quote!)}
             />
           )}
-          <Body message={message} />
+          <Body message={message} account={props.account} />
           <span className="meta">
             {message.edited && <span>Editada</span>}
             {sender === 'agent' && (

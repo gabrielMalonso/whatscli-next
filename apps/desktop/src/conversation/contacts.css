@@ -1,0 +1,80 @@
+.entry > .bubble:has(> .contacts) {
+  /* No more than a bubble can have, which leaves room for its menu. */
+  width: min(var(--photo-size), 86% - var(--faces));
+}
+
+.bubble > .contacts {
+  /* Closer to the edge than the text, as other cards. */
+  margin: 0 calc(var(--bubble-top) - var(--bubble-side)) calc(var(--space) / 2);
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--shade);
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    padding: var(--space);
+  }
+
+  li + li,
+  .others {
+    border-top: var(--separator) solid var(--line);
+  }
+
+  li > div {
+    display: grid;
+    justify-items: start;
+    min-width: 0;
+  }
+
+  .size {
+    color: var(--message-soft);
+    font-size: var(--font-size-small);
+  }
+
+  .phone,
+  .others {
+    border-width: 0;
+    background: none;
+  }
+
+  .phone {
+    padding: 0;
+    border-radius: 0;
+    color: var(--message-soft);
+    font-size: var(--font-size-small);
+    font-variant-numeric: tabular-nums;
+    text-align: start;
+
+    > .icon {
+      opacity: 0;
+    }
+
+    &:is(:hover, :focus-visible) {
+      color: var(--text);
+
+      > .icon {
+        opacity: 1;
+      }
+    }
+  }
+
+  .others {
+    width: 100%;
+    border-top-width: var(--separator);
+    border-radius: 0;
+    color: var(--main-text);
+    font-weight: var(--font-weight-strong);
+
+    &:hover {
+      background: var(--hover);
+    }
+  }
+}
