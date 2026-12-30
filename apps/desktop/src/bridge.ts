@@ -352,8 +352,11 @@ export function saveMedia(
   account: string,
   ticket: string,
   request: Omit<MediaRequest, 'show'>,
-  /** The name is a suggestion. With `ask`, or if the settings say so, the system asks for the place. */
-  place: { name: string; ask: boolean },
+  /**
+   * The name is a suggestion. With `ask`, or if the settings say so, the system asks for the place.
+   * `folder` is the ticket of one that `placeForSeveral` asked for, and then nothing is asked.
+   */
+  place: { name: string; ask: boolean; folder: string | null },
   /** Hears 0 once the place is known, how many bytes are here, and null when it is written. */
   onArrived: (bytes: number | null) => void,
 ): Promise<boolean> {
@@ -369,6 +372,15 @@ export const downloadsFolder = (): Promise<string | null> =>
 /** Asks the person for another. Its name, or null when they chose none. */
 export const chooseDownloads = (): Promise<string | null> =>
   invoke('choose_downloads');
+
+/**
+ * Asks once for the folder of several files, with `ask` or if the settings say so. True when `ticket`
+ * now names it, false when they go to the downloads, and null when the person gave up.
+ */
+export const placeForSeveral = (
+  ticket: string,
+  ask: boolean,
+): Promise<boolean | null> => invoke('place_for_several', { ticket, ask });
 
 /** Shows in their folder the files that these tickets saved. It opens none. */
 export const showDownloads = (tickets: readonly string[]): Promise<void> =>

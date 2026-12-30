@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { mac } from '../conversation/typing.ts';
 import { mediaKind } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { IconButton } from '../list/IconButton.tsx';
@@ -59,15 +60,27 @@ export type SelectAction = {
   run: () => void;
 };
 
+/** What is said in words, in the color of the app, and has a key: Cmd or Ctrl with S. */
+export type MainAction = {
+  label: string;
+  /** Its whole name. */
+  full: string;
+  icon: IconName;
+  disabled: boolean;
+  run: (event: { altKey: boolean }) => void;
+};
+
 /** In place of the text box while messages are being chosen. */
 export function SelectBar({
   count,
   actions,
+  main,
   onWalk,
   onCancel,
 }: {
   count: number;
   actions: readonly SelectAction[];
+  main: MainAction;
   /** The keyboard went to another message with Shift: both are chosen. */
   onWalk: (keys: readonly string[]) => void;
   onCancel: () => void;
@@ -109,6 +122,24 @@ export function SelectBar({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onCancel, onWalk]);
+  const latestMain = useRef(main);
+  useLayoutEffect(() => {
+    latestMain.current = main;
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const { key, ctrlKey, metaKey, altKey, shiftKey, repeat } = event;
+      const wanted = mac ? metaKey && !ctrlKey : ctrlKey && !metaKey;
+      if (key !== 's' || !wanted || altKey || shiftKey) return;
+      if (event.defaultPrevented || repeat) return;
+      if (document.querySelector('dialog[open], .menu')) return;
+      event.preventDefault();
+      const { disabled, run } = latestMain.current;
+      if (!disabled) run(event);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const problem = actions.find((action) => action.problem)?.problem;
   return (
     <footer
@@ -139,6 +170,17 @@ export function SelectBar({
           onClick={run}
         />
       ))}
+      <button
+        type="button"
+        className="main"
+        aria-label={main.full}
+        title={main.full}
+        disabled={main.disabled}
+        onClick={main.run}
+      >
+        <Icon name={main.icon} />
+        {main.label}
+      </button>
     </footer>
   );
 }

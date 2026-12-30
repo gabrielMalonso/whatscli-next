@@ -17,6 +17,19 @@ use crate::saved;
 const MAX_BYTES: u64 = 16 * 1024;
 /// Files that can still be shown in their folder.
 const MAX_KEPT: usize = 500;
+/// Folders chosen for several files, of which only the last ones can still be in use.
+const MAX_ASKED: usize = 20;
+
+/// By the ticket that the page knows each one by, the last one last.
+type Kept = Mutex<VecDeque<(String, PathBuf)>>;
+
+fn keep(kept: &Kept, most: usize, ticket: String, path: PathBuf) {
+    let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+    if kept.len() == most {
+        kept.pop_front();
+    }
+    kept.push_back((ticket, path));
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,8 +42,10 @@ pub struct Downloads {
     file: PathBuf,
     usual: Option<PathBuf>,
     chosen: Mutex<Option<PathBuf>>,
-    /// Where each file of this run went, by the ticket that the page knows it by.
-    places: Mutex<VecDeque<(String, PathBuf)>>,
+    /// Where each file of this run went.
+    places: Kept,
+    /// The folders chosen for several files at once.
+    asked: Kept,
 }
 
 impl Downloads {
@@ -47,6 +62,7 @@ impl Downloads {
             usual,
             chosen: Mutex::new(chosen),
             places: Mutex::default(),
+            asked: Mutex::default(),
         }
     }
 
@@ -75,11 +91,19 @@ impl Downloads {
 
     /// A file is there. Its page only has the ticket.
     pub fn wrote(&self, ticket: String, path: PathBuf) {
-        let mut places = self.places.lock().unwrap_or_else(PoisonError::into_inner);
-        if places.len() == MAX_KEPT {
-            places.pop_front();
-        }
-        places.push_back((ticket, path));
+        keep(&self.places, MAX_KEPT, ticket, path);
+    }
+
+    /// The person chose this folder for the files that come with this ticket, and for no other.
+    pub fn ask(&self, ticket: String, folder: PathBuf) {
+        keep(&self.asked, MAX_ASKED, ticket, folder);
+    }
+
+    #[must_use]
+    pub fn asked(&self, ticket: &str) -> Option<PathBuf> {
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let one = asked.iter().find(|(name, _)| name == ticket);
+        one.map(|(_, folder)| folder.clone())
     }
 
     /// Where the files of these tickets went, without those that are gone.
@@ -161,5 +185,22 @@ mod tests {
             downloads.wrote(number.to_string(), root.join("um.pdf"));
         }
         assert!(downloads.places(&asked).is_empty());
+    }
+
+    #[test]
+    fn a_folder_chosen_for_several_files_is_only_of_them() {
+        let directory = TemporaryDirectory::new().unwrap();
+        let usual = Some(PathBuf::from("/casa/Downloads"));
+        let downloads = Downloads::open(directory.path().join("downloads.json"), usual.clone());
+        let folder = PathBuf::from("/casa/Fotos do Clube");
+        downloads.ask("a".to_owned(), folder.clone());
+        assert_eq!(downloads.asked("a"), Some(folder));
+        assert_eq!(downloads.asked("b"), None);
+        assert_eq!(downloads.folder(), usual);
+        assert!(downloads.places(&["a".to_owned()]).is_empty());
+        for number in 0..MAX_ASKED {
+            downloads.ask(number.to_string(), PathBuf::from("/x"));
+        }
+        assert_eq!(downloads.asked("a"), None);
     }
 }

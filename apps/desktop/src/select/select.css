@@ -27,6 +27,21 @@
   button .icon {
     display: block;
   }
+
+  &[role] .main {
+    display: flex;
+    flex: none;
+    gap: var(--space);
+    align-items: center;
+    padding: var(--space) calc(var(--space) * 1.5);
+    background: var(--main);
+    color: var(--on-main);
+    font-weight: var(--font-weight-strong);
+  }
+
+  .main:enabled:hover {
+    background: var(--main-over);
+  }
 }
 
 .choosing {
