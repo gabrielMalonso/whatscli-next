@@ -160,7 +160,7 @@ export function Contacts({ contacts }: { contacts: readonly SharedContact[] }) {
                   </strong>
                 )}
                 {phones.map((phone) => (
-                  <div key={phone} className="number">
+                  <div key={phone} className="dial">
                     <Phone phone={phone} />
                     <Saved phone={phone} name={name} />
                     {!alone && (

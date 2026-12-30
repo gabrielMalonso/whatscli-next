@@ -7,6 +7,7 @@ import {
   wordsOf,
   goTo,
   openChat,
+  position,
   seesLast,
 } from './support/conversation.ts';
 import { choose } from './support/files.ts';
@@ -354,6 +355,8 @@ scenario(
     await toCards();
     await page.click('button', 'Ver mais 2');
     await page.click('button', 'Conversar: +1 202 555 0196');
+    await page.gone('region', showcase);
+    await until('its messages', () => position(page));
     await seesLast(page, 'Oi, capitã');
     assert.equal(account.actions.length, 4);
   },

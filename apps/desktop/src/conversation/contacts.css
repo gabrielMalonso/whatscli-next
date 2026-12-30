@@ -40,7 +40,7 @@
     font-size: var(--font-size-small);
   }
 
-  .number {
+  .dial {
     display: flex;
     flex-wrap: wrap;
     gap: 0 var(--space);
