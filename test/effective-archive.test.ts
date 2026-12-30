@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { generateWAMessage, initAuthCreds } from 'baileys';
 import type { AuthenticationCreds, WAMessage } from 'baileys';
@@ -14,6 +11,7 @@ import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { patchReply } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
+import { temporary } from './helpers.js';
 
 const group = '120363000000000001@g.us';
 const member = '12025550101@s.whatsapp.net';
@@ -28,7 +26,7 @@ function creds(unarchiveChats: boolean): AuthenticationCreds {
 }
 
 function fixture(unarchiveChats: boolean, matched = true) {
-  const directory = mkdtempSync(join(tmpdir(), 'effective-archive-'));
+  const directory = temporary();
   const seed = new Store(directory);
   seed.set('auth', 'creds', creds(unarchiveChats));
   seed.observeChat({ id: group, archived: false, unreadCount: 0 });
@@ -280,7 +278,7 @@ for (const fromMe of [false, true]) {
 }
 
 function storeFixture(unarchiveChats = true) {
-  const directory = mkdtempSync(join(tmpdir(), 'effective-archive-store-'));
+  const directory = temporary();
   const store = new Store(directory);
   store.set('auth', 'creds', creds(unarchiveChats));
   store.observeChat({ id: group, archived: false, unreadCount: 0 });

@@ -662,8 +662,10 @@ fn follow(
 ) -> JoinSet<()> {
     let mut work = JoinSet::new();
     if let Some(newsroom) = newsroom {
-        let (account, newsroom) = (account.clone(), newsroom.clone());
-        work.spawn(async move { match news::follow(account, newsroom).await {} });
+        // Before the account can connect.
+        let beats = account.beats.subscribe();
+        let news = news::follow(account.clone(), newsroom.clone(), beats);
+        work.spawn(async move { match news.await {} });
     }
     let (account, power) = (account.clone(), power.cloned());
     work.spawn(async move {

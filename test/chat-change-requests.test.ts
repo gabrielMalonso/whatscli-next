@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   chatModificationToAppPatch,
@@ -15,6 +12,7 @@ import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { appStateServer } from './sdk-shapes/fixtures.js';
 import { jids, offlineSdk, T0 } from './sdk-shapes/harness.js';
+import { temporary } from './helpers.js';
 
 const chats = Array.from(
   { length: 60 },
@@ -65,7 +63,7 @@ async function fixture() {
     return undefined;
   });
   const server = await appStateServer(sdk);
-  const directory = mkdtempSync(join(tmpdir(), 'whatscli-requests-'));
+  const directory = temporary();
   const store = new Store(directory);
   store.set('auth', 'creds', {
     ...initAuthCreds(),

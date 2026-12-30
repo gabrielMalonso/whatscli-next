@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { generateWAMessage, generateWAMessageFromContent } from 'baileys';
 import type { BaileysEventMap, WASocket } from 'baileys';
@@ -14,9 +13,8 @@ import type { RecoveryClock } from '../src/health.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { publicResponse, uncertain } from './fixtures/responses.js';
-import { fakeDaemon, runCli } from './helpers.js';
+import { fakeDaemon, runCli, temporary } from './helpers.js';
 
-const temporary = () => mkdtempSync(join(tmpdir(), 'wait-ack-'));
 const group = '120363000000000001@g.us';
 const me = '12025550199@s.whatsapp.net';
 type Waited = RequestRecord & { wait: AckWait };

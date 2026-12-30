@@ -10,13 +10,12 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { stampBuild } from '../scripts/stamp-build.js';
-import { tempDir } from './helpers.js';
+import { tempDir, temporary } from './helpers.js';
 
 const runFile = promisify(execFile);
 mkdirSync('.tmp', { recursive: true });
@@ -93,7 +92,7 @@ test(
     await compile();
     const output = join(root, 'dist');
     const cliPath = join(output, 'cli.js');
-    const directory = mkdtempSync(join(tmpdir(), 'whatscli-build-'));
+    const directory = temporary();
     const cli = async (...args: string[]): Promise<Record<string, unknown>> => {
       const { stdout } = await runFile(
         process.execPath,
@@ -187,11 +186,7 @@ test(
 
     const probe = spawnSync(
       process.execPath,
-      [
-        join(output, 'probe.js'),
-        '--data-dir',
-        mkdtempSync(join(tmpdir(), 'whatscli-build-probe-')),
-      ],
+      [join(output, 'probe.js'), '--data-dir', temporary()],
       {
         // Probe defaults offline and closes normally at EOF; it never receives --connect.
         input: '{"id":"fictional-build","command":"status"}\n',

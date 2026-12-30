@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { proto } from 'baileys';
 import { CommandError } from '../src/errors.js';
@@ -20,6 +17,7 @@ import {
   webRange,
 } from './fixtures/message-range.js';
 import type { Entry, Range } from './fixtures/message-range.js';
+import { temporary } from './helpers.js';
 
 // read/unread cite the range WhatsApp Web sends (constructMessageRange), and
 // archive one that encloses it, or WhatsApp Web discards the change. All chats,
@@ -226,7 +224,7 @@ test('without incoming messages the newest own message sets the boundary', async
 });
 
 test('a range lists the newest first, and what a read leaves out past 1000 is the oldest of our own', () => {
-  const store = new Store(mkdtempSync(join(tmpdir(), 'whatscli-range-')));
+  const store = new Store(temporary());
   const listed = (
     range: proto.SyncActionValue.ISyncActionMessageRange | null,
   ) => (range?.messages ?? []).map(({ key }) => key?.id);

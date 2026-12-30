@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { mock, test } from 'node:test';
 import { initAuthCreds } from 'baileys';
 import type { UserFacingSocketConfig, WASocket } from 'baileys';
@@ -19,6 +17,7 @@ import {
   offlineSdk,
   T0,
 } from './sdk-shapes/harness.js';
+import { temporary } from './helpers.js';
 
 type Members = NonNullable<UserFacingSocketConfig['cachedGroupMetadata']>;
 
@@ -55,7 +54,7 @@ async function group(members: () => Members) {
 async function runtimeOver() {
   let members: Members = async () => undefined;
   const { sdk, queries } = await group(() => members);
-  const dataDir = mkdtempSync(join(tmpdir(), 'whatscli-group-'));
+  const dataDir = temporary();
   const store = new Store(dataDir);
   store.set('auth', 'creds', {
     ...initAuthCreds(),

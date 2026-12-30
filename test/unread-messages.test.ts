@@ -1,17 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { proto } from 'baileys';
 import type { WAMessage } from 'baileys';
 import { Store } from '../src/store.js';
 import type { UnreadBase } from '../src/store-types.js';
 import { connected } from './fixtures/connected.js';
+import { temporary } from './helpers.js';
 
 // How many unread messages a chat has: docs/internals/read-unread.md.
-
-const temporary = () => mkdtempSync(join(tmpdir(), 'unread-messages-'));
 
 // Fictional identities only.
 const pn = '12025550101@s.whatsapp.net';

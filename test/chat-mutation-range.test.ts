@@ -1,19 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { proto, toNumber } from 'baileys';
 import { object } from '../src/protocol.js';
 import { Store } from '../src/store.js';
 import { mutation, patchIntent } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
+import { temporary } from './helpers.js';
 
 const jid = '12025550101@s.whatsapp.net';
 const timestamp = 1700000100;
 
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'mutation-range-'));
+  const directory = temporary();
   const seed = new Store(directory);
   seed.observeChat({ id: jid, unreadCount: 0, archived: true });
   for (const [id, time] of [

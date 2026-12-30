@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { proto } from 'baileys';
@@ -13,6 +12,7 @@ import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { appStateSeam } from './fixtures/app-state.js';
 import { CommandError } from '../src/errors.js';
+import { temporary } from './helpers.js';
 
 /** A refusal whose details carry the stable reason and, when there is one, the next command. */
 const refusedWith =
@@ -24,7 +24,6 @@ const refusedWith =
     return true;
   };
 
-const temporary = (): string => mkdtempSync(join(tmpdir(), 'identity-'));
 const phone = '+12025550101';
 const pn = '12025550101@s.whatsapp.net';
 const otherPn = '12025550102@s.whatsapp.net';

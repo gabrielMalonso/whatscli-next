@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { contactCard } from '../src/contact-card.js';
@@ -13,9 +12,14 @@ import { formatResponse } from '../src/response.js';
 import { rpc, RpcError } from '../src/rpc.js';
 import { Store } from '../src/store.js';
 import type { Operation } from '../src/store.js';
-import { fakeDaemon, runCli, runProbe, spawnDaemon } from './helpers.js';
+import {
+  fakeDaemon,
+  runCli,
+  runProbe,
+  spawnDaemon,
+  temporary,
+} from './helpers.js';
 
-const temporary = () => mkdtempSync(join(tmpdir(), 'wcn-errors-'));
 const jid = '123450001@lid';
 
 async function cli(directory: string, ...args: string[]) {

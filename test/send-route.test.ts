@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import {
@@ -34,8 +33,8 @@ import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { appStateSeam, patchIntent, patchReply } from './fixtures/app-state.js';
 import { formatResponse } from '../src/response.js';
+import { temporary } from './helpers.js';
 
-const temporary = () => mkdtempSync(join(tmpdir(), 'send-route-'));
 const pn = '12025550101@s.whatsapp.net';
 const lid = '123450001@lid';
 const otherPn = '12025550102@s.whatsapp.net';

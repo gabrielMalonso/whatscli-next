@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { initAuthCreds, makeEventBuffer, processSyncAction } from 'baileys';
 import type { AuthenticationCreds, WAMessage, WASocket } from 'baileys';
@@ -9,6 +6,7 @@ import processMessage from 'baileys/lib/Utils/process-message.js';
 import { pino } from 'pino';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
+import { temporary } from './helpers.js';
 
 const jid = '12025550101@s.whatsapp.net';
 const lid = '900000000000101@lid';
@@ -18,7 +16,7 @@ for (const remoteJid of [jid, lid]) {
   for (const existing of [false, true]) {
     for (const unarchiveChats of [true, false]) {
       test(`incoming notify respects unarchiveChats=${unarchiveChats} for ${existing ? 'an archived' : 'a new'} ${remoteJid.endsWith('@lid') ? 'LID' : 'PN'} chat`, async () => {
-        const directory = mkdtempSync(join(tmpdir(), 'receive-archive-'));
+        const directory = temporary();
         const seed = new Store(directory);
         const initial = initAuthCreds();
         initial.me = {

@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { proto } from 'baileys';
 import { Store } from '../src/store.js';
@@ -19,7 +16,7 @@ import {
   webRange,
 } from './fixtures/message-range.js';
 import type { Seed } from './fixtures/message-range.js';
-import { revocation } from './helpers.js';
+import { revocation, temporary } from './helpers.js';
 
 // WhatsApp Web has a deleted message under the ID of its deletion, at the time
 // of the original, and an own encrypted edit as one more message. The CLI cites
@@ -172,7 +169,7 @@ for (const [name, chat, participant] of [
   ['a group', group, ana],
 ] as const)
   test(`what the SDK derives from a deletion in the chat of ${name} keeps the boundary there`, () => {
-    const store = new Store(mkdtempSync(join(tmpdir(), 'range-envelopes-')));
+    const store = new Store(temporary());
     const seen = (seed: Seed) =>
       store.observeMessage({
         ...seed,

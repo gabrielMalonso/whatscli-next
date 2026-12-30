@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
 import { makeEventBuffer } from 'baileys';
 import type { WASocket } from 'baileys';
 import { pino } from 'pino';
 import { createRuntime } from '../src/runtime.js';
+import { temporary } from './helpers.js';
 
 type Answer = Record<string, string> | Error;
 
@@ -18,7 +16,7 @@ test('status says whether the account shows read receipts, and null when it was 
   const ws = Object.assign(new EventEmitter(), { isClosed: true });
   const runtime = createRuntime(
     {
-      dataDir: mkdtempSync(join(tmpdir(), 'read-receipts-setting-')),
+      dataDir: temporary(),
       connect: true,
     },
     () =>

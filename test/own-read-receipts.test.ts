@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { initAuthCreds, proto } from 'baileys';
 import type { WAMessage, WAMessageKey } from 'baileys';
@@ -12,6 +9,7 @@ import { object } from '../src/protocol.js';
 import { Store } from '../src/store.js';
 import { mutation } from './fixtures/app-state.js';
 import { connected } from './fixtures/connected.js';
+import { temporary } from './helpers.js';
 
 // Own-device read receipts follow WhatsApp Web: reading the newest incoming
 // message reads the conversation; a manual unread marker leaves only through
@@ -44,7 +42,7 @@ const seedChat =
   };
 
 function fixture(seed: Seed | null = seedChat()) {
-  const directory = mkdtempSync(join(tmpdir(), 'own-read-'));
+  const directory = temporary();
   const store = new Store(directory);
   store.set('auth', 'creds', {
     ...initAuthCreds(),
@@ -631,7 +629,7 @@ test('own messages and reactions are neutral: they neither count nor block a rec
 });
 
 test('a reaction stored after its own deletion neither reopens a read chat nor proves a read', () => {
-  const store = new Store(mkdtempSync(join(tmpdir(), 'own-read-')));
+  const store = new Store(temporary());
   try {
     const reaction = (id: string): WAMessage => ({
       key: { remoteJid: jid, id, fromMe: false },

@@ -3,11 +3,9 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { proto, WAMessage } from 'baileys';
 import { socketPath } from '../../src/paths.js';
@@ -16,8 +14,8 @@ import { Store } from '../../src/store.js';
 import type { RequestRecord } from '../../src/store.js';
 import { image } from './media-files.js';
 import type { Orders, Uploads } from './media-runtime.js';
+import { temporary } from '../helpers.js';
 
-export const temporary = () => mkdtempSync(join(tmpdir(), 'stream-'));
 export const jid = '12025550101@s.whatsapp.net';
 export const group = '120363000000000001@g.us';
 /** As the SDK writes them: with this device. */

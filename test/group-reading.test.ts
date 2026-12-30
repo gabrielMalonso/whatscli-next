@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import type { WAMessage } from 'baileys';
 import { latestReactions, messageOutput } from '../src/output.js';
@@ -12,9 +9,8 @@ import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { REACTION_TARGET } from '../src/store-schema.js';
-import { fakeDaemon, runCli } from './helpers.js';
+import { fakeDaemon, runCli, temporary } from './helpers.js';
 
-const temporary = (): string => mkdtempSync(join(tmpdir(), 'group-reading-'));
 // Fictional identities only.
 const group = '120363000000000077@g.us';
 const pn = '12025550101@s.whatsapp.net';

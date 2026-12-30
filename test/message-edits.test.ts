@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
 import { createCipheriv, hkdfSync } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   cleanMessage,
@@ -23,6 +20,7 @@ import { createRuntime } from '../src/runtime.js';
 import { messageOutput } from '../src/output.js';
 import { Store } from '../src/store.js';
 import type { CommandError } from '../src/errors.js';
+import { temporary } from './helpers.js';
 
 const peer = '900000000000101@lid';
 const me = '12025550199@s.whatsapp.net';
@@ -112,7 +110,7 @@ function edit(
 }
 
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'message-edits-'));
+  const directory = temporary();
   const store = new Store(directory);
   store.set('auth', 'creds', {
     ...initAuthCreds(),
