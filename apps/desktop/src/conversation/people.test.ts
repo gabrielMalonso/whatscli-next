@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Call, ReadCommand } from '../bridge.ts';
 import { readPage } from '../list/rows.ts';
-import { Everyone, People, reactorsOf, tickOf } from './people.ts';
+import type { Item } from './message.ts';
+import { Everyone, People, peopleOf, reactorsOf, tickOf } from './people.ts';
 
 const pn = '12025550101@s.whatsapp.net';
 const lid = '900000001@lid';
@@ -279,4 +280,41 @@ test('the account comes first, and nobody is named when the runtime does not kno
     { emoji: '🎉', own: false, sender: jid },
   ]);
   assert.equal(who('3@g.us')[2]!.sender, null);
+});
+
+test('the names of the newest messages of a group are read first, two at a time, each once', async () => {
+  const person = (index: number) => `90000000${index}@lid`;
+  const written = (index: number, more = {}) =>
+    ({
+      message: { participant: person(index), fromMe: false, ...more },
+    }) as unknown as Item;
+  const group = '120363000000000001@g.us';
+  const asked: string[] = [];
+  const answers: (() => void)[] = [];
+  const people = new People((_account, command) => {
+    asked.push((command as { jid: string }).jid);
+    return new Promise((done) => answers.push(() => done(contact({}))));
+  }, '12025550100');
+  // Oldest first, as the rows are on screen.
+  people.want(
+    peopleOf(group, [
+      written(1),
+      written(2, {
+        mentions: [person(7)],
+        quote: { participant: person(6), mentions: [person(8)] },
+      }),
+      written(9, { fromMe: true }),
+      { pin: { participant: person(3), fromMe: false } } as unknown as Item,
+      written(4),
+      written(5),
+      written(4),
+    ]),
+  );
+  assert.deepEqual(asked, [4, 5].map(person));
+  while (answers.length) {
+    assert.ok(answers.length <= 2);
+    answers.shift()!();
+    await settle();
+  }
+  assert.deepEqual(asked, [4, 5, 3, 2, 6, 7, 8, 1].map(person));
 });

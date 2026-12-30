@@ -13,7 +13,7 @@ import {
 } from '../list/text.ts';
 import type { Label } from '../list/text.ts';
 import { isLid } from './address.ts';
-import type { Message } from './message.ts';
+import type { Item, Message } from './message.ts';
 
 /** Contacts read at once, so the messages keep their turn at the bridge. */
 const readsAtOnce = 2;
@@ -34,6 +34,24 @@ type Person = {
 
 export const isPerson = (jid: string): boolean =>
   jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid');
+
+/**
+ * Whose names a chat shows in these rows, which are oldest first. Those of the newest come first:
+ * they are the ones on screen as the chat opens, and only two are read at once.
+ */
+export function peopleOf(jid: string, rows: readonly Item[]): string[] {
+  const group = jid.endsWith('@g.us');
+  const people = rows.toReversed().flatMap(({ message, pin }) => {
+    const { participant, fromMe } = message ?? pin ?? {};
+    return [
+      ...(group && participant && !fromMe ? [participant] : []),
+      ...(message?.quote?.participant ? [message.quote.participant] : []),
+      ...(message?.mentions ?? []),
+      ...(message?.quote?.mentions ?? []),
+    ];
+  });
+  return [jid, ...people];
+}
 
 /** The status that the ticks show: an account without read receipts sees none in a direct chat. */
 export const tickOf = (
