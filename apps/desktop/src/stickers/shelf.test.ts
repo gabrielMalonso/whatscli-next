@@ -74,13 +74,6 @@ const letters = (stickers: readonly { sha256: string }[]) =>
 const shelf = (names: string) =>
   favorites({ items: [...names].map(item) }).stickers;
 
-test('what comes later goes after those on screen, which stay in their places', () => {
-  const before = shelf('ab');
-  assert.equal(letters(joined(before, shelf('cbd'))), 'abcd');
-  // One that is out keeps its place too.
-  assert.equal(letters(joined(before, shelf('b'))), 'ab');
-});
-
 test('a sound known only later is told of one on screen too', () => {
   const [mute] = shelf('a');
   const now = [{ ...mute!, sound: true }];

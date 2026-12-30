@@ -195,6 +195,12 @@ scenario(
       const { dataset, style } = document.documentElement;
       // So slow that it is listed on the way.
       style.setProperty('--time-photo', '60s');
+      // On a slow machine it would be listed before the first frame, and nothing would move.
+      const real = window.fetch;
+      const moving = new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      );
+      window.fetch = (...asked) => moving.then(() => real(...asked));
       (cell as unknown as HTMLElement).click();
       const look = () => {
         const last = document.querySelector<HTMLElement>('.entry:last-child')!;

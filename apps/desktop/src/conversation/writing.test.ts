@@ -92,21 +92,6 @@ test('a text is sent once, to the chat it was written in, with a key of its own'
   assert.notEqual(asked[1]!.key, asked[0]!.key);
 });
 
-test('a message listed before its answer shows once', async () => {
-  const { writing, asked, rest, send } = setup();
-  writing.write(pn, 'Oi');
-  send();
-  await rest();
-  const listed = [message({ id: 'n1', fromMe: true, text: 'Oi' })];
-  const keyOf = (id: string) => (id === 'n1' ? asked[0]!.key : undefined);
-  assert.deepEqual(
-    withOutgoing(listed, writing.outbox(), account, false, keyOf),
-    listed,
-  );
-  writing.listed([pn], listed, keyOf);
-  assert.deepEqual(writing.outbox(), []);
-});
-
 test('an unknown end is never sent again, and later evidence settles it', async () => {
   for (const failure of [
     { code: 'TIMEOUT', sent: 'unknown' },

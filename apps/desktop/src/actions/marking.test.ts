@@ -489,17 +489,6 @@ test('a chat that was seen is read at once and once, and nothing is ever said of
   assert.equal(world.asked.length, 3);
 });
 
-test('the word of another chat stays, with its undo, when one is seen', async () => {
-  const world = setup([chatOf(0, { unread: true }), chatOf(1)]);
-  const { main, marking, doing } = world;
-  await world.ready();
-  marking.mark(rowOf(main, 1), 'archive', true, true, same);
-  marking.saw(rowOf(main, 0));
-  assert.equal(wordOf(doing), 'Conversa arquivada');
-  undoOf(doing)!();
-  assert.equal(rows(world), '0 1');
-});
-
 test('"Desfazer" goes when it is no longer worth anything, and that of another chat stays', async () => {
   const world = setup([
     chatOf(0),

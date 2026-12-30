@@ -77,12 +77,7 @@ test('with one account turned off, the list of all of them is the one of the oth
   assert.equal(lists.all([two]).opened?.jid, jid);
   const before = choices.snapshot();
   choices.open(one, jid);
-  assert.equal(choices.snapshot(), before);
-});
-
-test('a click for an account that is no longer there changes nothing', () => {
-  const { choices } = setup();
-  const before = choices.snapshot();
+  // Nor for one that is no longer there: a notification can be older than the accounts.
   choices.open('12025550199', jid);
   assert.equal(choices.snapshot(), before);
 });

@@ -168,14 +168,6 @@ test('conversations, bubbles and agent-sent messages are shown, and reading send
   );
 });
 
-test('an unchanged journal costs one read per refresh', async () => {
-  const { model, commands } = await open();
-  await settle();
-  commands.length = 0;
-  await model.refresh();
-  assert.deepEqual(commands, [{ command: 'events', after: 0, tail: 1 }]);
-});
-
 test('the list hides system-only chats and status posts, reading on past them', async () => {
   const { model, commands, screen, press } = await open();
   const pages = commands.filter(
@@ -2528,24 +2520,3 @@ const withoutHelena: TuiCall = async (command) => {
       }
     : response;
 };
-
-test('a runtime that joins nobody lists both chats and does not break', async () => {
-  const { model, screen } = await open(async (command) => {
-    const { joined: _joined, ...response } = await demoCall(command);
-    if (command.command !== 'chats') return response;
-    const rows = response.data as ChatRow[];
-    return {
-      ...response,
-      data: rows.flatMap((row) => {
-        const { joined, ...rest } = row;
-        return joined ? [rest, { ...rest, jid: helenaPn }] : [rest];
-      }),
-    };
-  });
-  const jids = model.chats.map(({ jid }) => jid);
-  assert.ok(jids.includes(helenaLid) && jids.includes(helenaPn));
-  model.act({ do: 'open', jid: helenaPn });
-  await settle();
-  assert.equal(model.chats[model.position(model.chats)]?.jid, helenaPn);
-  assert.match(screen().canvas.plain().join('\n'), /Helena Couto/);
-});

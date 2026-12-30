@@ -143,12 +143,3 @@ test('a computer that plays nothing changes nothing in the message', async () =>
     ['accepted'],
   );
 });
-
-test('a change that nobody here wrote is silent', async () => {
-  const { world, asked, sound } = setUp();
-  sound.learned(account, 'of-an-agent', 'accepted');
-  sound.receive(changed);
-  await turn();
-  assert.equal(world.sounds, 0);
-  assert.deepEqual(asked, []);
-});

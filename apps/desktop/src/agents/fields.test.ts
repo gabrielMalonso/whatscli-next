@@ -50,7 +50,14 @@ test('what is done in one conversation is one field, until a pause of more than 
   assert.equal(fieldsOf('1', more, same)[0]!.key, fields[0]!.key);
 });
 
-test('a field past midnight is of the day it ended in, and each act of its own', () => {
+test('a field past midnight is of the day it ended in, and each act of its own', (t) => {
+  // In UTC, as in CI, a day of the wrong zone would be the right one.
+  const { TZ } = process.env;
+  process.env.TZ = 'America/Sao_Paulo';
+  t.after(() => {
+    if (TZ === undefined) delete process.env.TZ;
+    else process.env.TZ = TZ;
+  });
   const acts = [act(ana, '2026-12-28T23:50'), act(ana, '2026-12-29T00:10')];
   const [field] = fieldsOf('1', acts, same);
   assert.equal(dayOf(field!.at), today);
