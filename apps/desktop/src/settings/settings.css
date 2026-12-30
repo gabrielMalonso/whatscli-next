@@ -4,14 +4,7 @@
 
   display: grid;
   grid-template-columns: var(--sections-width) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
-  height: 100%;
-
-  > .now-playing {
-    --background: var(--surface);
-
-    grid-area: 2 / 1 / auto / -1;
-  }
+  grid-template-rows: minmax(0, 1fr);
 
   header {
     display: flex;

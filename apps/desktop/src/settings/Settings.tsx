@@ -8,13 +8,12 @@ import {
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { AccountView } from '../accounts.ts';
+import { LargeWindow } from '../LargeWindow.tsx';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import type { Lists } from '../list/lists.ts';
 import type { Way } from '../list/way.ts';
-import { leave } from '../motion.ts';
 import type { Mutes } from '../muting/mutes.ts';
-import { isBar } from '../titlebar.ts';
 import { usePreferences } from './context.ts';
 import type { Use } from './controls.tsx';
 import { Accounts } from '../managing/Accounts.tsx';
@@ -57,7 +56,6 @@ export function Settings({
 }: Props & {
   /** The section to start at, when something needs an answer from it. */
   section: string | null;
-  /** The audio that plays on, at the foot: nothing behind the window can be reached. */
   playing: ReactNode;
 }) {
   const { onClose } = props;
@@ -76,37 +74,14 @@ export function Settings({
   /** Until the person goes to a section themselves. */
   const [asked, setAsked] = useState(start !== null);
   const onAsked = useCallback(() => setAsked(false), []);
-  const dialog = useRef<HTMLDialogElement>(null);
   const chosen = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
     chosen.current!.focus();
-    return () => leave(element, element.className, () => true);
   }, []);
   const { name, Content } = section;
   return (
-    <dialog
-      ref={dialog}
-      className="large"
-      aria-label="Configurações"
-      // Esc. The window goes when React takes it away.
-      onCancel={(event) => {
-        if (event.target !== event.currentTarget) return;
-        event.preventDefault();
-        onClose();
-      }}
-      // Around it, where only what is behind the window is.
-      onMouseDown={(event) => {
-        if (event.target !== event.currentTarget) return;
-        if (isBar(event.nativeEvent)) return;
-        event.preventDefault();
-        // What is being written is kept as the person leaves it.
-        (document.activeElement as HTMLElement | null)?.blur();
-        onClose();
-      }}
-    >
+    <LargeWindow label="Configurações" playing={playing} onClose={onClose}>
       <div className={reading ? 'settings reading' : 'settings'}>
         <div className="sections">
           <header>
@@ -171,16 +146,7 @@ export function Settings({
             />
           </div>
         </section>
-        {playing}
       </div>
-      <button
-        type="button"
-        className="shut only-icon"
-        aria-label="Fechar"
-        onClick={onClose}
-      >
-        <Icon name="close" />
-      </button>
-    </dialog>
+    </LargeWindow>
   );
 }

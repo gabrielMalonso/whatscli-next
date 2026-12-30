@@ -6,11 +6,13 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import type { ReactNode } from 'react';
 import { describe, Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
 import { isOn } from '../accounts.ts';
 import { dayLabel } from '../conversation/message.ts';
 import { IconButton } from '../list/IconButton.tsx';
+import { LargeWindow } from '../LargeWindow.tsx';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import { missing, rowsAtOnce } from './agents.ts';
@@ -100,10 +102,12 @@ function Nothing({
 export function Page({
   agents,
   parts,
+  playing,
   onOpen,
   onClose,
 }: {
   agents: Agents;
+  playing: ReactNode;
   /** Every account, also the ones that are off. */
   parts: readonly Named[];
   onOpen: (field: Field, act: Act | null) => void;
@@ -217,17 +221,14 @@ export function Page({
         const { near: known, heights, reach } = agents.place;
         const next = new Set(known);
         let more = false;
-        for (const {
-          target,
-          isIntersecting,
-          boundingClientRect: { height },
-        } of entries) {
-          const { key } = (target as HTMLElement).dataset;
+        for (const { target, isIntersecting } of entries) {
+          const { dataset, offsetHeight } = target as HTMLElement;
+          const { key } = dataset;
           if (!key) more ||= isIntersecting;
           else if (isIntersecting) next.add(key);
           else {
             if (target.isConnected && !target.classList.contains('far'))
-              heights.set(key, height);
+              heights.set(key, offsetHeight);
             next.delete(key);
           }
         }
@@ -246,17 +247,6 @@ export function Page({
     for (const row of list.current!.children) sight.current!.observe(row);
   });
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (document.querySelector('dialog:modal')) return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   const choose = (some: Pick<Partial<Place>, 'filter' | 'hour'>) => {
     setViewed(null);
     change({ anchor: null, onTop: null, reach: rowsAtOnce, ...some });
@@ -269,108 +259,102 @@ export function Page({
   };
 
   return (
-    <dialog open className="agents" aria-label="Agentes">
-      <header>
-        <button
-          type="button"
-          className="only-icon"
-          aria-label="Voltar às conversas"
-          onClick={onClose}
-        >
-          <Icon name="back" />
-        </button>
-        <h1>Agentes</h1>
-        <div role="group" aria-label="Mostrar">
-          {filters.map(([one, icon, label]) => (
-            <IconButton
-              key={one}
-              name={label}
-              icon={icon}
-              aria-pressed={one === filter}
-              onClick={() => choose({ filter: one, hour: null })}
-            />
-          ))}
-        </div>
-      </header>
-      {filter !== 'needs' && rows.length > 0 && (
-        <Day
-          day={day}
-          name={name}
-          tally={agents.days.get(day)}
-          partial={agents.isPartial(day)}
-          messagesOnly={filter === 'messages'}
-          hour={hour}
-          onHour={chooseHour}
-        />
-      )}
-      <div className="area" ref={box} tabIndex={-1} onScroll={look}>
-        <Missing parts={parts} agents={agents} />
-        <ol ref={list}>
-          {drawn.map((row, index) => {
-            if (row.type === 'title')
+    <LargeWindow label="Agentes" playing={playing} onClose={onClose}>
+      <div className="agents">
+        <header>
+          <h1>Agentes</h1>
+          <div role="group" aria-label="Mostrar">
+            {filters.map(([one, icon, label]) => (
+              <IconButton
+                key={one}
+                name={label}
+                icon={icon}
+                aria-pressed={one === filter}
+                onClick={() => choose({ filter: one, hour: null })}
+              />
+            ))}
+          </div>
+        </header>
+        {filter !== 'needs' && rows.length > 0 && (
+          <Day
+            day={day}
+            name={name}
+            tally={agents.days.get(day)}
+            partial={agents.isPartial(day)}
+            messagesOnly={filter === 'messages'}
+            hour={hour}
+            onHour={chooseHour}
+          />
+        )}
+        <div className="area" ref={box} tabIndex={-1} onScroll={look}>
+          <Missing parts={parts} agents={agents} />
+          <ol ref={list}>
+            {drawn.map((row, index) => {
+              if (row.type === 'title')
+                return (
+                  <li key={row.key} data-key={row.key} className="of-day">
+                    <h2>
+                      {row.day === null
+                        ? 'Precisa de você'
+                        : dayLabel(dateOf(row.day), now)}
+                    </h2>
+                  </li>
+                );
+              const { field, reasons } = row;
+              const part = parts.find(
+                ({ account }) => account.account === field.account,
+              );
+              const desk = agents.of(field.account);
+              if (!part || !desk || !isNear(field.key, index))
+                return (
+                  <li
+                    key={field.key}
+                    data-key={field.key}
+                    className="far"
+                    style={{ height: place.heights.get(field.key) }}
+                  />
+                );
               return (
-                <li key={row.key} data-key={row.key} className="of-day">
-                  <h2>
-                    {row.day === null
-                      ? 'Precisa de você'
-                      : dayLabel(dateOf(row.day), now)}
-                  </h2>
+                <li key={field.key} data-key={field.key}>
+                  <Card
+                    field={field}
+                    why={reasons}
+                    desk={desk}
+                    part={part}
+                    several={accounts.length > 1}
+                    dated={above.has(field.key)}
+                    now={now}
+                    unfolded={place.unfolded.has(field.key)}
+                    onUnfold={() =>
+                      change({
+                        unfolded: new Set([...place.unfolded, field.key]),
+                      })
+                    }
+                    onOpen={(act) => {
+                      agents.leaveFor(field, above.has(field.key));
+                      onOpen(field, act);
+                    }}
+                  />
                 </li>
               );
-            const { field, reasons } = row;
-            const part = parts.find(
-              ({ account }) => account.account === field.account,
-            );
-            const desk = agents.of(field.account);
-            if (!part || !desk || !isNear(field.key, index))
-              return (
-                <li
-                  key={field.key}
-                  data-key={field.key}
-                  className="far"
-                  style={{ height: place.heights.get(field.key) }}
-                />
-              );
-            return (
-              <li key={field.key} data-key={field.key}>
-                <Card
-                  field={field}
-                  why={reasons}
-                  desk={desk}
-                  part={part}
-                  several={accounts.length > 1}
-                  dated={above.has(field.key)}
-                  now={now}
-                  unfolded={place.unfolded.has(field.key)}
-                  onUnfold={() =>
-                    change({
-                      unfolded: new Set([...place.unfolded, field.key]),
-                    })
-                  }
-                  onOpen={(act) => {
-                    agents.leaveFor(field, above.has(field.key));
-                    onOpen(field, act);
-                  }}
-                />
-              </li>
-            );
-          })}
-          {drawn.length < rows.length && <li key={`more ${drawn.length}`} />}
-        </ol>
-        {rows.length === 0 ? (
-          reading ? (
-            <Nothing icon="agent" words="Lendo…" busy />
-          ) : filter === 'needs' ? (
-            <Nothing icon="sent" words="Nada precisa de você" />
+            })}
+            {drawn.length < rows.length && <li key={`more ${drawn.length}`} />}
+          </ol>
+          {rows.length === 0 ? (
+            reading ? (
+              <Nothing icon="agent" words="Lendo…" busy />
+            ) : filter === 'needs' ? (
+              <Nothing icon="sent" words="Nada precisa de você" />
+            ) : (
+              <Nothing icon="agent" words="Nenhum agente passou por aqui" />
+            )
           ) : (
-            <Nothing icon="agent" words="Nenhum agente passou por aqui" />
-          )
-        ) : (
-          reading &&
-          drawn.length === rows.length && <p className="reading">Lendo…</p>
-        )}
+            reading &&
+            drawn.length === rows.length && <p className="reading">Lendo…</p>
+          )}
+        </div>
       </div>
-    </dialog>
+    </LargeWindow>
   );
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { history } from './support/conversation.ts';
+import { history, openChat } from './support/conversation.ts';
 import type { Page } from './support/page.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -58,6 +58,15 @@ scenario(
       return bubble.querySelector('.wrote')!.textContent!;
     }, before.key);
     await page.click('button', 'escolhida');
+    // In its place, with the list beside it.
+    assert.ok(
+      await page.run(() => {
+        const [list, pane] = ['.list', '.reading-pane'].map((part) =>
+          document.querySelector(part)!.getBoundingClientRect(),
+        );
+        return list!.width > 0 && list!.right <= pane!.left;
+      }),
+    );
     const messages = await history(page);
     await page.see(text, messages);
 
@@ -91,6 +100,8 @@ scenario(
     await until('what is read, still where it was', same);
 
     await wheel(-20_000);
+    // Below what needs the person, which can fill the window: a row far from there is not drawn.
+    await wheel(600);
     await page.see('E outra, agora');
     await page.press('Escape');
     await page.gone('dialog', 'Agentes');
@@ -130,5 +141,16 @@ scenario(
     await page.click('button', 'Precisa de você');
     await page.see('Respondeu');
     assert.ok(!(await page.sees('Não confirmada')));
+
+    // Another chat of the list leads back nowhere.
+    await page.run(() =>
+      document
+        .querySelector('.agents .bubble')!
+        .setAttribute('aria-label', 'outra'),
+    );
+    await page.click('button', 'outra');
+    await page.find('button', 'Voltar aos agentes');
+    await openChat(page, 'Clube do Balão');
+    await page.gone('button', 'Voltar aos agentes');
   },
 );

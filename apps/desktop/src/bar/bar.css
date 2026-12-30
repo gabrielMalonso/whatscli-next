@@ -11,13 +11,8 @@
   width: var(--column);
   padding: 0 calc(var(--column-edge) + var(--space) / 2);
 
-  .alone > & {
+  .layout.reading > & {
     visibility: hidden;
-  }
-
-  /* As the list, until what covers them is drawn. */
-  .under-page:not(.reading) > & {
-    animation: place-stays calc(var(--time-page) * 0.4);
   }
 }
 

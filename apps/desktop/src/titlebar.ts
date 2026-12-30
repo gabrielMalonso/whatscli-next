@@ -1,9 +1,9 @@
 import { dragWindow, zoomWindow } from './bridge.ts';
 
 /** Where nothing is but the window itself. */
-const bare = '#root, .layout, .place, .without, .reading-pane, .agents';
+const bare = '#root, .layout, .place, .without, .reading-pane';
 const bars =
-  '.list > header, .conversation > header, .panel > header, .agents > header, .viewer > header';
+  '.list > header, .conversation > header, .panel > header, .viewer > header';
 /** What the mouse does something else with, in those bars. */
 const taken = 'button, input, .conversation > header :is(h2, .detail)';
 /** Over the settings the strip is of their window, which begins below it. */

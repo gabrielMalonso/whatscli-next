@@ -333,6 +333,7 @@
   /* The settings: the window, their sections, and what is in one. */
   --large-width: 868px;
   --sections-width: 212px;
+  --agents-width: 700px;
   --page-width: 604px;
   --panel-width: 360px;
   --conversation-width: 880px;

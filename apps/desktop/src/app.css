@@ -141,8 +141,8 @@ textarea + scroll-bar > i {
     --accounts-room: var(--accounts-height);
   }
 
-  /* The conversation, or the page of the agents, has all of the window. */
-  &.alone {
+  /* The conversation has all of the window. */
+  &.reading {
     --line-from: 0px;
   }
 }
@@ -283,7 +283,6 @@ textarea + scroll-bar > i {
   --tone: var(--bad);
 }
 
-/* What the page of the agents covers keeps its place and size, so its scrolling stays. */
 .place {
   display: grid;
   grid-area: 1 / 1;
@@ -291,36 +290,6 @@ textarea + scroll-bar > i {
   min-height: 0;
 }
 
-.under-page > .place {
-  visibility: hidden;
-  /* Until the page is drawn over it, or the window would be empty for a moment. */
-  animation: place-stays calc(var(--time-page) * 0.4);
-}
-
-@keyframes place-stays {
-  from,
-  to {
-    visibility: visible;
-  }
-}
-
-/* Over the list and the conversation, and over what is placed in them. */
-.agents {
-  position: relative;
-  z-index: 1;
-  grid-area: 1 / 1;
-  width: auto;
-  max-width: none;
-  height: auto;
-  max-height: none;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: var(--background);
-  color: var(--text);
-}
-
-.agents > header,
 .panel > header {
   display: flex;
   flex: none;
@@ -329,18 +298,6 @@ textarea + scroll-bar > i {
   height: var(--strip);
   margin-bottom: var(--separator);
   padding: 0 var(--space-large);
-}
-
-/* In the corner of the window, clear of its buttons. */
-.agents > header {
-  padding-left: var(--beside-buttons);
-}
-
-.agents > header button {
-  display: flex;
-  padding: var(--space);
-  border: 0;
-  border-radius: var(--radius-small);
 }
 
 .chats {
@@ -489,14 +446,26 @@ textarea + scroll-bar > i {
     visibility: hidden;
   }
 
-  .back {
-    display: grid;
-  }
-
   .conversation > header {
     padding-left: calc(
       var(--avatar-small) + 2 * var(--space) + var(--buttons-width)
     );
+  }
+}
+
+/* With a way back: to the list, or to the agents, that the chat came from. */
+.chats:is(.one-pane, .leads-back) .back {
+  display: grid;
+}
+
+/* Beside the list, the arrow is far from the buttons of the window. */
+.chats.leads-back:not(.one-pane) {
+  .back {
+    left: var(--space);
+  }
+
+  .conversation > header {
+    padding-left: calc(var(--avatar-small) + 2 * var(--space));
   }
 }
 
@@ -604,6 +573,22 @@ dialog:modal:not(.viewer, .finder) {
   animation:
     large-grow var(--time-page) var(--ease),
     motion-show var(--time-page) ease-out;
+
+  &:is([open], .leaving) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  > :first-child {
+    flex: 1;
+    min-height: 0;
+  }
+
+  > .now-playing {
+    --background: var(--surface);
+
+    flex: none;
+  }
 
   /* A picture of the closed one, with the shade that was behind it: see src/motion.ts. */
   &.leaving {
