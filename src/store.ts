@@ -329,6 +329,7 @@ export class Store {
       // SQLite already rolled back on a full disk, for one; a second ROLLBACK
       // would throw and hide the original error.
       if (this.db.isTransaction) this.db.exec('ROLLBACK');
+      this.stored.forgetEdits();
       throw error;
     }
   }
@@ -1801,9 +1802,7 @@ export class Store {
     at: number,
   ): void {
     if ('keys' in event) {
-      for (const named of event.keys)
-        for (const key of this.stored.asStored(named))
-          this.stored.deleteStored(key, 'messages.delete', at);
+      this.stored.deleteNamed(event.keys, at);
       return;
     }
     this.set(
