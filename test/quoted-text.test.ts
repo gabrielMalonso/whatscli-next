@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { mkdtempSync, realpathSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -19,7 +18,7 @@ import { rpc, RpcError } from '../src/rpc.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
-import { revocation, runCli, runProbe } from './helpers.js';
+import { fakeDaemon, revocation, runCli, runProbe } from './helpers.js';
 
 const temporary = () => realpathSync(mkdtempSync(join(tmpdir(), 'wcn-quote-')));
 const pn = '12025550101@s.whatsapp.net';
@@ -1135,7 +1134,7 @@ test('quote intent rollback prevents invocation; completion failure keeps origin
   }
 });
 
-test('CLI/socket and JSONL preserve quote intent and safe classified errors offline', async () => {
+test('CLI/socket and JSONL preserve quote intent and safe classified errors offline', async (t) => {
   const f = fixture([
     original({
       remoteJid: lid,
@@ -1150,23 +1149,10 @@ test('CLI/socket and JSONL preserve quote intent and safe classified errors offl
   } finally {
     await f.runtime.close();
   }
-  const server = createServer((socket) => {
-    socket.setEncoding('utf8');
-    let buffer = '';
-    socket.on('data', (chunk) => {
-      buffer += chunk;
-      if (!buffer.includes('\n')) return;
-      const request = parseRequest(buffer.slice(0, buffer.indexOf('\n')));
-      assert.notEqual(request.id, 'original');
-      assert.deepEqual(request.command, command);
-      socket.end(
-        JSON.stringify({ id: request.id, ok: true, data: intent! }) + '\n',
-      );
-    });
-  });
-  await new Promise<void>((resolve) =>
-    server.listen(join(f.directory, 'control.sock'), resolve),
-  );
+  const { requests: received } = await fakeDaemon(t, f.directory, () => ({
+    ok: true,
+    data: intent!,
+  }));
   const send = (...quote: string[]) =>
     runCli(f.directory, [
       'send',
@@ -1178,27 +1164,22 @@ test('CLI/socket and JSONL preserve quote intent and safe classified errors offl
       command.text,
       ...quote,
     ]);
-  try {
-    const sent = await send(
-      '--quote-id',
-      'original',
-      '--quote-from-me',
-      'false',
-    );
-    assert.equal(sent.code, 0);
-    assert.deepEqual(sent.result.data, intent!);
-    for (const args of [
-      ['--quote-id', 'original'],
-      ['--quote-from-me', 'false'],
-      ['--quote-id', 'original', '--quote-from-me', '0'],
-    ]) {
-      const refused = await send(...args);
-      assert.equal(refused.code, 1);
-      assert.equal(refused.result.code, 'INVALID_ARGUMENT');
-    }
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+  const sent = await send('--quote-id', 'original', '--quote-from-me', 'false');
+  assert.equal(sent.code, 0);
+  assert.deepEqual(sent.result.data, intent!);
+  const request = parseRequest(JSON.stringify(received[0]));
+  assert.notEqual(request.id, 'original');
+  assert.deepEqual(request.command, command);
+  for (const args of [
+    ['--quote-id', 'original'],
+    ['--quote-from-me', 'false'],
+    ['--quote-id', 'original', '--quote-from-me', '0'],
+  ]) {
+    const refused = await send(...args);
+    assert.equal(refused.code, 1);
+    assert.equal(refused.result.code, 'INVALID_ARGUMENT');
   }
+  assert.equal(received.length, 1, 'a refused command reached the daemon');
   const requests: Record<string, unknown>[] = [
     { id: 'replay', ...command },
     { id: 'inspect', command: 'request', key: 'reply' },

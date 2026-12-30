@@ -1,47 +1,28 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import { parseRequest, RequestError } from '../src/protocol.js';
-import { temporary } from './helpers.js';
+import { fakeDaemon, runCli, temporary } from './helpers.js';
 
-const runFile = promisify(execFile);
 const group = '120363000000000001@g.us';
 
 test('CLI/RPC download preserves the exact message identity through parsing', async (t) => {
   const directory = temporary();
   const parsed: ReturnType<typeof parseRequest>[] = [];
   // Selecting the stored message is the runtime's job, tested in context.test.ts.
-  const server = createServer((socket) => {
-    socket.setEncoding('utf8');
-    let buffer = '';
-    socket.on('data', (chunk) => {
-      buffer += chunk;
-      if (!buffer.includes('\n')) return;
-      const request = parseRequest(buffer.slice(0, buffer.indexOf('\n')));
-      parsed.push(request);
-      socket.end(JSON.stringify({ id: request.id, ok: true, data: {} }) + '\n');
-    });
+  await fakeDaemon(t, directory, (request) => {
+    parsed.push(parseRequest(JSON.stringify(request)));
+    return { ok: true, data: {} };
   });
-  await new Promise<void>((resolve) =>
-    server.listen(join(directory, 'control.sock'), resolve),
-  );
-  t.after(() => server.close());
   const invoke = (...args: string[]) =>
-    runFile(
-      process.execPath,
-      ['dist/src/cli.js', '--data-dir', directory, 'download', ...args],
-      { timeout: 5000 },
-    );
+    runCli(directory, ['download', ...args]);
   const path = join(directory, 'download.bin');
   for (const key of [
     {},
     { fromMe: true },
     { fromMe: false, participant: '123450001@lid' },
   ]) {
-    await invoke(
+    const { code, result, stderr } = await invoke(
       '--jid',
       group,
       '--id',
@@ -51,6 +32,7 @@ test('CLI/RPC download preserves the exact message identity through parsing', as
       ...(key.fromMe === undefined ? [] : ['--from-me', String(key.fromMe)]),
       ...(key.participant ? ['--participant', key.participant] : []),
     );
+    assert.equal(code, 0, JSON.stringify(result) + stderr);
     assert.deepEqual(parsed.at(-1)?.command, {
       command: 'download',
       jid: group,
@@ -64,9 +46,13 @@ test('CLI/RPC download preserves the exact message identity through parsing', as
     parsed.length,
   );
   const before = parsed.length;
-  await assert.rejects(
-    invoke('--jid', group, '--out', join(directory, 'missing-id.bin')),
+  const refused = await invoke(
+    '--jid',
+    group,
+    '--out',
+    join(directory, 'missing-id.bin'),
   );
+  assert.equal(refused.code, 1);
   assert.equal(
     parsed.length,
     before,
