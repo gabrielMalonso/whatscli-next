@@ -15,18 +15,17 @@ import type { Lists } from '../list/lists.ts';
 import type { Way } from '../list/way.ts';
 import { leave } from '../motion.ts';
 import type { Mutes } from '../muting/mutes.ts';
+import { usePreferences } from './context.ts';
 import type { Use } from './controls.tsx';
 import { Accounts } from '../managing/Accounts.tsx';
 import { Look } from './Look.tsx';
 import { Notifying } from './Notifying.tsx';
-import type { Preferences } from './preferences.ts';
 import { Shortcuts } from './Shortcuts.tsx';
 import { Sounds, sounding } from './Sounds.tsx';
 import { Writing } from './Writing.tsx';
 import './settings.css';
 
 type Props = {
-  preferences: Preferences;
   mutes: Mutes;
   views: readonly AccountView[];
   lists: Lists;
@@ -61,11 +60,8 @@ export function Settings({
   /** The section to start at, when something needs an answer from it. */
   section: string | null;
 }) {
-  const { preferences, onClose } = props;
-  const values = useSyncExternalStore(
-    preferences.subscribe,
-    preferences.snapshot,
-  );
+  const { onClose } = props;
+  const { preferences, values } = usePreferences();
   const failed = useSyncExternalStore(
     preferences.subscribe,
     preferences.problem,

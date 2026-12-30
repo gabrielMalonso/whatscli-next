@@ -8,9 +8,8 @@ import { unreadText } from '../unread.ts';
 import type { Unread } from '../unread.ts';
 import { Avatar } from './Avatar.tsx';
 import { Found, Spans } from './Found.tsx';
-import { Files, Sign } from './Signs.tsx';
+import { Files, Sign, Tick } from './Signs.tsx';
 import { Icon } from './icons.tsx';
-import type { IconName } from './icons.tsx';
 import type { Opened } from './opened.ts';
 import type { Found as FoundRow } from './results.ts';
 import { isOpen } from './opened.ts';
@@ -35,23 +34,6 @@ function Title({
       {title}
     </bdi>
   );
-}
-
-/** One is sent, two are delivered, two in color are read. */
-function Tick({ status }: { status: number | null }) {
-  const known: Record<number, [IconName, string, string?]> = {
-    0: ['alert', 'Não enviada', 'bad'],
-    1: ['clock', 'Enviando'],
-    2: ['sent', 'Enviada'],
-    3: ['delivered', 'Entregue'],
-  };
-  if (status === null || status < 0) return null;
-  const [name, label, tone = ''] = known[status] ?? [
-    'delivered',
-    'Lida',
-    'read',
-  ];
-  return <Icon name={name} label={label} tone={tone} />;
 }
 
 /** How many messages are unread, or only that some are. */

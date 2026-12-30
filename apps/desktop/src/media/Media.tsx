@@ -15,6 +15,7 @@ import { whenLabel } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { PeopleContext, Text } from '../conversation/Text.tsx';
 import { Avatar } from '../list/Avatar.tsx';
+import { IconButton } from '../list/IconButton.tsx';
 import { Icon } from '../list/icons.tsx';
 import { ownJid } from '../list/pictures.ts';
 import { recordings } from '../recording/all.ts';
@@ -212,22 +213,14 @@ function Sticker({ message }: { message: Message }) {
   const box = useRef<HTMLDivElement>(null);
   const near = useNear(box);
   const { url, onError, pending } = useImage(message, near);
-  if (message.media!.sound)
-    return (
-      <div ref={box} className="sticker">
-        {url ? (
-          <Sounding message={message} url={url} onError={onError} box={box} />
-        ) : (
-          pending
-        )}
-      </div>
-    );
   return (
     <div ref={box} className="sticker">
-      {url ? (
-        <img src={url} alt="Figurinha" draggable={false} onError={onError} />
-      ) : (
+      {!url ? (
         pending
+      ) : message.media!.sound ? (
+        <Sounding message={message} url={url} onError={onError} box={box} />
+      ) : (
+        <img src={url} alt="Figurinha" draggable={false} onError={onError} />
       )}
     </div>
   );
@@ -388,36 +381,28 @@ function Viewer({ first, onClose }: { first: string; onClose: () => void }) {
         {message && (
           <>
             <From message={message} />
-            <button
-              type="button"
-              className="only-icon"
-              aria-label="Ver na conversa"
-              title="Ver na conversa"
+            <IconButton
+              name="Ver na conversa"
+              icon="chat"
               onClick={(event) => {
                 // The conversation moves to the message, so there is nowhere to go back to.
                 goBack(dialog.current!, undefined, apart);
                 closeOver(event);
                 go(message.id!);
               }}
-            >
-              <Icon name="chat" />
-            </button>
+            />
             <SaveFile message={message} />
           </>
         )}
-        <button
+        <IconButton
           ref={close}
-          type="button"
-          className="only-icon"
-          aria-label="Fechar"
-          title="Fechar"
+          name="Fechar"
+          icon="close"
           onClick={(event) => {
             leave();
             closeOver(event);
           }}
-        >
-          <Icon name="close" />
-        </button>
+        />
       </header>
       <button
         type="button"

@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect } from 'react';
 import type { Named } from '../account.tsx';
 import type { AccountView } from '../accounts.ts';
 import type { Doing } from '../actions/doing.ts';
@@ -29,7 +29,6 @@ export function Person({
   onBack?: (() => void) | undefined;
   onClose: () => void;
 }) {
-  useSyncExternalStore(people.subscribe, people.snapshot);
   const { addresses } = someone;
   const named = addresses.join(' ');
   useEffect(() => people.want(named.split(' ')), [people, named]);

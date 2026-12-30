@@ -1,7 +1,7 @@
 import type { BridgeEvent, Lasts, Mute } from '../bridge.ts';
 import type { Doing } from '../actions/doing.ts';
-import { record } from '../json.ts';
 import { Listeners } from '../listeners.ts';
+import { failureOf } from '../media/files.ts';
 
 type Ask = (
   account: string,
@@ -50,9 +50,8 @@ export class Mutes extends Listeners {
       this.show(await this.ask(account, jids, lasts));
       doing.confirm(lasts ? 'Conversa silenciada' : 'Som reativado');
     } catch (error) {
-      const why = record(error)?.message;
       doing.fail(
-        `Não deu para ${lasts ? 'silenciar' : 'reativar o som'}: ${typeof why === 'string' ? why : 'tente de novo.'}`,
+        `Não deu para ${lasts ? 'silenciar' : 'reativar o som'}: ${failureOf(error).reason || 'tente de novo.'}`,
       );
     }
   }

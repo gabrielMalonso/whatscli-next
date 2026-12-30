@@ -66,7 +66,7 @@ export class Marking {
   constructor(
     account: string,
     { act, call, doings, pendings, reread }: Around,
-    onWaiting: () => void = () => {},
+    onWaiting: () => void,
   ) {
     this.account = account;
     this.act = act;

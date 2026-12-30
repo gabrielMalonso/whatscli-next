@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { mediaKind } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
+import { IconButton } from '../list/IconButton.tsx';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import { oneLine } from '../list/text.ts';
@@ -94,17 +95,13 @@ export function SelectBar({
         {problem && <span> {problem}</span>}
       </p>
       {actions.map(({ label, icon, problem, run }) => (
-        <button
+        <IconButton
           key={label}
-          type="button"
-          className="only-icon"
-          aria-label={label}
-          title={label}
+          name={label}
+          icon={icon}
           disabled={!count || problem !== null}
           onClick={run}
-        >
-          <Icon name={icon} />
-        </button>
+        />
       ))}
     </footer>
   );

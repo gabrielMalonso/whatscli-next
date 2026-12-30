@@ -16,10 +16,12 @@ import {
   stopPairing,
 } from '../bridge.ts';
 import type { PairingStep } from '../bridge.ts';
+import { IconButton } from '../list/IconButton.tsx';
 import { Icon } from '../list/icons.tsx';
 import { formatPhone } from '../list/text.ts';
 import { failureOf } from '../media/files.ts';
 import { usePreferences } from '../settings/context.ts';
+import { Trouble } from '../settings/controls.tsx';
 import { colorOf } from '../settings/preferences.ts';
 import { tinted } from '../tint.tsx';
 import { useChanging } from './changing.ts';
@@ -112,15 +114,12 @@ function Adding({
     >
       <div className="step">
         {!linked && (failure || step.step !== 'linking') && (
-          <button
-            type="button"
+          <IconButton
             className="leave only-icon"
-            aria-label="Fechar"
-            title="Fechar"
+            name="Fechar"
+            icon="close"
             onClick={() => void close()}
-          >
-            <Icon name="close" />
-          </button>
+          />
         )}
         {step.step === 'linked' ? (
           <Naming number={step.number} onAdded={show} />
@@ -208,11 +207,7 @@ function ByNumber({ ready }: { ready: boolean }) {
         autoFocus
         required
       />
-      {problem && (
-        <p className="problem" role="alert">
-          {problem}
-        </p>
-      )}
+      <Trouble said={problem} />
       <button type="submit" className="go" disabled={busy || !ready}>
         Continuar
       </button>
@@ -250,11 +245,7 @@ function Naming({
         autoFocus
         required
       />
-      {problem && (
-        <p className="problem" role="alert">
-          {problem}
-        </p>
-      )}
+      <Trouble said={problem} />
       <button type="submit" className="go" disabled={busy}>
         Pronto
       </button>

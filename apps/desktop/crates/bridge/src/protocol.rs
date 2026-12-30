@@ -159,7 +159,6 @@ pub enum StateFilter {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum OtherState {
-    Unknown,
     NotTrue,
 }
 

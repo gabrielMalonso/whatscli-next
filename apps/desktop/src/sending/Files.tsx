@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { size } from '../conversation/message.ts';
+import { IconButton } from '../list/IconButton.tsx';
 import { Icon } from '../list/icons.tsx';
 import { Paper } from '../media/Card.tsx';
 import { duration, paperOf } from '../media/look.ts';
@@ -167,19 +168,16 @@ export function Files({
         )}
         {items.length > 3 && (
           <li>
-            <button
-              type="button"
+            <IconButton
               className="one only-icon"
-              aria-label="Tirar todos"
-              title="Tirar todos"
+              name="Tirar todos"
+              icon="trash"
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 shipping.empty(jid);
                 onRemoved();
               }}
-            >
-              <Icon name="trash" />
-            </button>
+            />
           </li>
         )}
       </ul>

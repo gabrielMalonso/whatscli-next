@@ -17,6 +17,7 @@ import { Found } from '../list/Found.tsx';
 import { Icon } from '../list/icons.tsx';
 import type { Brief } from '../list/previews.ts';
 import { ownJid } from '../list/pictures.ts';
+import { foundKey } from '../list/results.ts';
 import { unnamed } from '../list/text.ts';
 import { Details } from './Details.tsx';
 import { Author, Frame, Hint } from './Frame.tsx';
@@ -102,7 +103,6 @@ function Search({
   onClose,
   onOpen,
 }: Props) {
-  useSyncExternalStore(people.subscribe, people.snapshot);
   const [search] = useState(() => new ChatSearch(call, account.account, jid));
   const { typed, query, hits, state, problem } = useSyncExternalStore(
     search.subscribe,
@@ -169,27 +169,22 @@ function Search({
         }}
       >
         <ol className="found">
-          {hits.map(({ key, brief, text }) => (
-            <li key={key}>
+          {hits.map((found) => (
+            <li key={foundKey(found)}>
               <button
                 type="button"
                 className="hit"
-                onClick={() => onOpen(brief.id)}
+                onClick={() => onOpen(found.brief.id)}
               >
-                <Avatar {...pictureOf(brief)} account={account.account} />
+                <Avatar {...pictureOf(found.brief)} account={account.account} />
                 <span className="who">
                   <Author
-                    message={brief}
+                    message={found.brief}
                     people={people}
                     title={title}
                     now={now}
                   />
-                  <Found
-                    brief={brief}
-                    text={text}
-                    query={query}
-                    name={people.mentioned}
-                  />
+                  <Found {...found} name={people.mentioned} />
                 </span>
               </button>
             </li>

@@ -56,7 +56,7 @@ export function useReading({
     (message: Message): Sender =>
       !message.fromMe
         ? 'other'
-        : message.id !== null && people.isAgent(message.id)
+        : message.id !== null && people.journal.isAgent(message.id)
           ? 'agent'
           : 'own',
     // eslint-disable-next-line react-hooks/exhaustive-deps -- The answers of `people` change with each version.
@@ -88,7 +88,7 @@ export function useReading({
   );
   const { messages, hasOlder, loaded } = view;
   const keyOf = useCallback(
-    (messageId: string) => people.keyOf(messageId),
+    (messageId: string) => people.journal.keyOf(messageId),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- The answers of `people` change with each version.
     [people, version],
   );

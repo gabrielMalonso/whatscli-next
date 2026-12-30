@@ -150,7 +150,7 @@ test('a message of an agent has its mark from the moment it shows', async (t) =>
   const unmarked: unknown[] = [];
   t.after(
     history.subscribe(() => {
-      unmarked.push(...ids().filter((id) => !people.isAgent(id!)));
+      unmarked.push(...ids().filter((id) => !people.journal.isAgent(id!)));
     }),
   );
   world.held = true;

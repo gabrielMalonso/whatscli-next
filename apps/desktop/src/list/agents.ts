@@ -21,13 +21,10 @@ export function byAgents(
   let settled = people.agentsKnown;
   let unknown = false;
   for (const chat of settled ? chats : []) {
-    const { jids, phone, conflict, last } = chat;
-    // One sent to the number can be stored under the LID, in a row that names only that.
-    const number = conflict ? null : phone?.replace(/\D/g, '');
+    const { jids, last } = chat;
     if (
       isAway(chat) ||
-      (!people.agentsWroteTo([...jids, `${number}@s.whatsapp.net`]) &&
-        !people.isAgent(last.id))
+      (!people.journal.agentsWroteTo(jids) && !people.journal.isAgent(last.id))
     )
       continue;
     const needs = answers.needs(chat, 'own');
@@ -36,7 +33,7 @@ export function byAgents(
     if (own === undefined) {
       if (needs) settled = false;
       else unknown = true;
-    } else if (own !== null && people.isAgent(own)) rows.push(chat);
+    } else if (own !== null && people.journal.isAgent(own)) rows.push(chat);
   }
   return { rows, reads, settled, unknown };
 }

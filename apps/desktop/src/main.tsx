@@ -205,7 +205,6 @@ subscribe(
                   forwardings={forwardings}
                   mutes={mutes}
                   snoozes={snoozes}
-                  preferences={preferences}
                   toasts={toasts}
                   order={order}
                   onAdd={add}

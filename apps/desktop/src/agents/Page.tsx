@@ -10,6 +10,7 @@ import { describe, Whose } from '../account.tsx';
 import type { Named } from '../account.tsx';
 import { isOn } from '../accounts.ts';
 import { dayLabel } from '../conversation/message.ts';
+import { IconButton } from '../list/IconButton.tsx';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import { missing, rowsAtOnce } from './agents.ts';
@@ -236,7 +237,6 @@ export function Page({
       { root: element, rootMargin: '100% 0%' },
     );
     sight.current = observer;
-    for (const row of list.current!.children) observer.observe(row);
     return () => {
       steady.disconnect();
       observer.disconnect();
@@ -274,17 +274,13 @@ export function Page({
         <h1>Agentes</h1>
         <div role="group" aria-label="Mostrar">
           {filters.map(([one, icon, label]) => (
-            <button
+            <IconButton
               key={one}
-              type="button"
-              className="only-icon"
-              aria-label={label}
-              title={label}
+              name={label}
+              icon={icon}
               aria-pressed={one === filter}
               onClick={() => choose({ filter: one, hour: null })}
-            >
-              <Icon name={icon} />
-            </button>
+            />
           ))}
         </div>
       </header>

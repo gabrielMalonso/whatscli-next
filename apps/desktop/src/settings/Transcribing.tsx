@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SubmitEvent } from 'react';
 import { hasGroqKey, openAddress, setGroqKey } from '../bridge.ts';
-import { Icon } from '../list/icons.tsx';
-import type { IconName } from '../list/icons.tsx';
+import { IconButton } from '../list/IconButton.tsx';
 import { failureOf } from '../media/files.ts';
 import { transcripts } from '../media/Transcript.tsx';
-import { Option } from './controls.tsx';
+import { Option, Trouble } from './controls.tsx';
 
 const newKey = 'https://console.groq.com/keys';
 
@@ -59,11 +58,7 @@ export function Transcribing({
   };
   return (
     <>
-      {problem && (
-        <p className="problem" role="alert">
-          {problem}
-        </p>
-      )}
+      <Trouble said={problem} />
       <div className="keyed">
         {asks ? (
           <form className="key" onSubmit={keep}>
@@ -80,9 +75,13 @@ export function Transcribing({
               <button type="submit" className="main">
                 Guardar
               </button>
-              <Act name="Criar uma chave na Groq" icon="out" onClick={create} />
+              <IconButton
+                name="Criar uma chave na Groq"
+                icon="out"
+                onClick={create}
+              />
               {kept && (
-                <Act
+                <IconButton
                   name="Cancelar"
                   icon="close"
                   onClick={() => setTyping(false)}
@@ -101,12 +100,12 @@ export function Transcribing({
               <span role="img" aria-label="Guardada" className="secret">
                 ••••••••
               </span>
-              <Act
+              <IconButton
                 name="Trocar a chave"
                 icon="edit"
                 onClick={() => setTyping(true)}
               />
-              <Act
+              <IconButton
                 name="Apagar a chave"
                 icon="trash"
                 onClick={() => void change(null)}
@@ -116,27 +115,5 @@ export function Transcribing({
         )}
       </div>
     </>
-  );
-}
-
-function Act({
-  name,
-  icon,
-  onClick,
-}: {
-  name: string;
-  icon: IconName;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="only-icon"
-      aria-label={name}
-      title={name}
-      onClick={onClick}
-    >
-      <Icon name={icon} />
-    </button>
   );
 }

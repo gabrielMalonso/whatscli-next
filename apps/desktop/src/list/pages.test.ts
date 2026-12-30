@@ -46,7 +46,7 @@ function setup(count = 290) {
       held.push({
         offset,
         reply: () => resolve(now ?? answer()),
-        fail: () => reject(new Error('Demorou.')),
+        fail: () => reject({ code: 'TIMEOUT', message: 'Demorou.' }),
       }),
     );
   };

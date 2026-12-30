@@ -49,7 +49,7 @@ test('recent chats come first, and a search also finds the archived ones', async
 test('a failure is said, and trying again reads', async () => {
   let fails = true;
   const recipients = new Recipients(async () => {
-    if (fails) throw { message: 'Sem resposta.' };
+    if (fails) throw { code: 'TIMEOUT', message: 'Sem resposta.' };
     return [row('12025550101@s.whatsapp.net', 'Capitão')];
   });
   await settle();

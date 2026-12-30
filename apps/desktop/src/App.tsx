@@ -17,8 +17,8 @@ import type { Field } from './agents/fields.ts';
 import type { Act } from './agents/journal.ts';
 import { Page as AgentsPage } from './agents/Page.tsx';
 import type { Doing, Doings } from './actions/doing.ts';
-import { Full } from './actions/Full.tsx';
 import type { Markings } from './actions/marking.ts';
+import { Asking } from './asking/Asking.tsx';
 import { BarAccounts } from './bar/BarAccounts.tsx';
 import type { Order } from './bar/order.ts';
 import type { Color } from './bridge.ts';
@@ -31,6 +31,7 @@ import type { Action } from './finder/finding.ts';
 import type { Forwardings } from './forward/forwarding.ts';
 import { Fix, Off } from './managing/Off.tsx';
 import type { Mutes } from './muting/mutes.ts';
+import { usePreferences } from './settings/context.ts';
 import type { Snoozes } from './snoozing/snoozes.ts';
 import type { Shippings } from './sending/shipping.ts';
 import { covered as isCovered } from './keyboard.ts';
@@ -47,7 +48,6 @@ import type { PanelKind } from './panel/Panel.tsx';
 import { Settings } from './settings/Settings.tsx';
 import { colorOf } from './settings/preferences.ts';
 import { sounding } from './settings/Sounds.tsx';
-import type { Preferences } from './settings/preferences.ts';
 import { Tint, tinted } from './tint.tsx';
 import { Toaster } from './toasts/Toaster.tsx';
 import type { Toasts } from './toasts/toasts.ts';
@@ -361,7 +361,6 @@ function Chats({
           <Tint color={part.color}>
             <Conversation
               part={part}
-              account={part.account}
               whose={signed ? part : null}
               jid={opened.jid}
               title={opened.title}
@@ -370,13 +369,6 @@ function Chats({
               way={seen.way}
               shown={shown}
               left={onePane && !reading}
-              list={part.model}
-              people={part.model.people}
-              writing={part.writing}
-              shipping={part.shipping}
-              doing={part.doing}
-              marking={part.marking}
-              forwarding={part.forwarding}
               box={box}
               panel={panel}
               onPanel={setPanel}
@@ -412,11 +404,23 @@ function Chats({
   );
 }
 
-/** Why a chat was not pinned, with the name of the account when there are others. */
+/**
+ * Why a chat was not pinned, as WhatsApp says it, with the name of the account when there are
+ * others. Nothing was unpinned to make room.
+ */
 function NoRoom({ doing, name }: { doing: Doing; name: string | null }) {
   const full = useSyncExternalStore(doing.subscribe, doing.full);
-  const said = (text: string) => (name === null ? text : `${name}: ${text}`);
-  return full && <Full said={said} onClose={doing.closeFull} />;
+  const text = 'Você pode fixar até 3 conversas';
+  return (
+    full && (
+      <Asking
+        title={name === null ? text : `${name}: ${text}`}
+        cancel="OK"
+        careful
+        onClose={doing.closeFull}
+      />
+    )
+  );
 }
 
 /**
@@ -487,7 +491,6 @@ export function App({
   markings,
   forwardings,
   mutes,
-  preferences,
   snoozes,
   toasts,
   order,
@@ -503,7 +506,6 @@ export function App({
   markings: Markings;
   forwardings: Forwardings;
   mutes: Mutes;
-  preferences: Preferences;
   snoozes: Snoozes;
   toasts: Toasts;
   order: Order;
@@ -512,10 +514,7 @@ export function App({
   const views = useSyncExternalStore(accounts.subscribe, accounts.snapshot);
   const choice = useSyncExternalStore(choices.subscribe, choices.snapshot);
   const [visits] = useState(() => new Visits());
-  const values = useSyncExternalStore(
-    preferences.subscribe,
-    preferences.snapshot,
-  );
+  const { values } = usePreferences();
   const { settings } = choice;
   /** The page of the agents, or a chat that was opened from it. */
   const amongAgents = choice.agents !== null;
@@ -713,7 +712,6 @@ export function App({
       )}
       {settings && (
         <Settings
-          preferences={preferences}
           mutes={mutes}
           views={views}
           lists={lists}

@@ -13,7 +13,7 @@ import {
 } from '../list/text.ts';
 import type { Label } from '../list/text.ts';
 import { Listeners } from '../listeners.ts';
-import { isLid } from './address.ts';
+import { isLid, isPn } from './address.ts';
 import type { Item, Message } from './message.ts';
 
 /** Contacts read at once, so the messages keep their turn at the bridge. */
@@ -33,8 +33,7 @@ type Person = {
   answered: boolean;
 };
 
-export const isPerson = (jid: string): boolean =>
-  jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid');
+export const isPerson = (jid: string): boolean => isPn(jid) || isLid(jid);
 
 /**
  * Whose names a chat shows in these rows, which are oldest first. Those of the newest come first:
@@ -129,21 +128,6 @@ export class People extends Listeners {
   /** Whether it is still finding out. If not, and they are not known, a read failed. */
   get findingAgents(): boolean {
     return this.work !== undefined;
-  }
-
-  /** The key a message was sent under, when the runtime recorded one. */
-  keyOf(id: string): string | undefined {
-    return this.journal.keyOf(id);
-  }
-
-  /** Whether an agent sent this message of the account. */
-  isAgent(id: string): boolean {
-    return this.journal.isAgent(id);
-  }
-
-  /** Whether an agent ever sent a message to one of these addresses. */
-  agentsWroteTo(jids: readonly string[]): boolean {
-    return this.journal.agentsWroteTo(jids);
   }
 
   isSelf(jid: string): boolean {

@@ -81,7 +81,7 @@ export class Lines {
   of(chat: ChatRow): Preview {
     const known = this.previews.get(chat.jid);
     return preview(chat, known?.latest, this.people.mentioned, (id) =>
-      this.people.isAgent(id),
+      this.people.journal.isAgent(id),
     );
   }
 

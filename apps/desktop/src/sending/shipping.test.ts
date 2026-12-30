@@ -534,7 +534,7 @@ test('nothing about a photo stays in it but its colors', () => {
     ...image,
   ];
   assert.deepEqual(
-    [...bare(Uint8Array.from(photo))],
+    [...Buffer.concat(bare(Uint8Array.from(photo)))],
     [...start, ...colors, ...image],
   );
   for (const broken of [[], start, [1, 2, 3, 4, 5, 6]])

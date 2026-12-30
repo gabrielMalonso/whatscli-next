@@ -8,7 +8,7 @@ import type { AccountChange } from '../bridge.ts';
 import { Icon } from '../list/icons.tsx';
 import { formatPhone } from '../list/text.ts';
 import { AccountColor } from '../settings/Colors.tsx';
-import { Option } from '../settings/controls.tsx';
+import { Option, Trouble } from '../settings/controls.tsx';
 import type { Use } from '../settings/controls.tsx';
 import { colorOf } from '../settings/preferences.ts';
 import { tinted } from '../tint.tsx';
@@ -114,11 +114,7 @@ function Managed({
         {formatPhone(`+${account.account}`)}
         {tone !== 'good' && ` · ${state}`}
       </p>
-      {problem && (
-        <p className="problem" role="alert">
-          {problem}
-        </p>
-      )}
+      <Trouble said={problem} />
       {views.length > 1 && (
         <>
           <h3>Cor</h3>

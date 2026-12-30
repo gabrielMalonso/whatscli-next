@@ -5,11 +5,10 @@ import { addressOf } from '../conversation/link.ts';
 import { place, readMessages, reuse } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { record } from '../json.ts';
-import { text as string } from '../list/rows.ts';
+import { reasonOf, text as string } from '../list/rows.ts';
 import { safeText } from '../list/text.ts';
 import { Listeners } from '../listeners.ts';
 import { inPlace } from '../media/look.ts';
-import { reasonOf } from './search.ts';
 
 export type SharedKind = 'media' | 'documents' | 'links';
 

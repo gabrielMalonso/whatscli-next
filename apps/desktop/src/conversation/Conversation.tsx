@@ -10,21 +10,16 @@ import {
 import type { CSSProperties, RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import type { Named, Part } from '../account.tsx';
-import type { AccountView } from '../accounts.ts';
 import { call } from '../bridge.ts';
 import { hue, noticeText } from '../list/text.ts';
-import type { ListModel } from '../list/model.ts';
 import type { Way } from '../list/way.ts';
 import { copyText } from '../actions/copy.ts';
 import { sameEmoji } from '../actions/doing.ts';
-import type { Doing } from '../actions/doing.ts';
 import type { MenuPlace } from '../actions/Floating.tsx';
-import type { Marking } from '../actions/marking.ts';
 import { lookIn } from '../stickers/favoring.ts';
 import { favoringOf } from '../stickers/favorites.ts';
 import { ChoiceBar, Windows } from './Windows.tsx';
 import { Editing } from '../editing/Editing.tsx';
-import type { Forwarding } from '../forward/forwarding.ts';
 import { PinnedBar } from '../pinning/PinnedBar.tsx';
 import { ContactCard } from '../panel/Contact.tsx';
 import { growSearch } from '../panel/moves.ts';
@@ -39,7 +34,6 @@ import type { History, Place } from './history.ts';
 import { pinKey } from './message.ts';
 import type { Item, Message } from './message.ts';
 import { peopleOf } from './people.ts';
-import type { People } from './people.ts';
 import { originals } from './quoted.ts';
 import { useReading } from './reading.ts';
 import { useSeen } from './seen.ts';
@@ -50,7 +44,6 @@ import { writable } from './address.ts';
 import type { ChatAddress } from './address.ts';
 import { clickedAround, giveBack, takeAway } from './typing.ts';
 import { quotable } from './writing.ts';
-import type { Writing } from './writing.ts';
 import { recordings } from '../recording/all.ts';
 import { player } from '../media/scene.tsx';
 import type { OnFiles } from '../sending/Add.tsx';
@@ -59,7 +52,7 @@ import { ShippingContext } from '../sending/Shipment.tsx';
 import { useGiven } from '../sending/given.ts';
 import { takesText } from '../sending/attached.ts';
 import { whyNotNow } from '../sending/shipping.ts';
-import type { Shipping, Tray } from '../sending/shipping.ts';
+import type { Tray } from '../sending/shipping.ts';
 import './conversation.css';
 
 /** The width of each message of the drawing, and whose it is. */
@@ -90,17 +83,8 @@ const Waiting = () => (
 
 type Props = {
   part: Part;
-  account: AccountView;
   /** Says the account in the header and by the text box, when others are in the same list. */
   whose: Named | null;
-  /** The list of its account. */
-  list: ListModel;
-  people: People;
-  writing: Writing;
-  shipping: Shipping;
-  doing: Doing;
-  marking: Marking;
-  forwarding: Forwarding;
   /** The text box, for whoever opens the chat to give it the keyboard. */
   box: RefObject<HTMLTextAreaElement | null>;
   jid: string;
@@ -129,11 +113,12 @@ const histories = new Histories(call);
 
 /** One chat. Seeing it reads it (`Seen`); it sends only what the person writes in it. */
 export function Conversation({ jid, ...props }: Props) {
-  const id = props.account.account;
-  const history = histories.of(props.people, id, jid, props.whose !== null);
+  const { account, model, doing } = props.part;
+  const id = account.account;
+  const history = histories.of(model.people, id, jid, props.whose !== null);
   return (
-    <PeopleContext value={props.people}>
-      <LinkContext value={props.doing}>
+    <PeopleContext value={model.people}>
+      <LinkContext value={doing}>
         <Open key={`${id} ${history.jid}`} {...props} history={history} />
       </LinkContext>
     </PeopleContext>
@@ -142,15 +127,7 @@ export function Conversation({ jid, ...props }: Props) {
 
 function Open({
   part,
-  account,
   whose,
-  list,
-  people,
-  writing,
-  shipping,
-  doing,
-  marking,
-  forwarding,
   box,
   history,
   title: listed,
@@ -164,6 +141,9 @@ function Open({
   onKey,
   onChat,
 }: Omit<Props, 'jid'> & { history: History }) {
+  const { account, writing, shipping, doing, marking, forwarding } = part;
+  const { model: list } = part;
+  const { people } = list;
   const id = account.account;
   const { jid } = history;
   const favoring = favoringOf(id, doing);

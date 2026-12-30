@@ -87,6 +87,12 @@ const strings = (value: unknown): string[] =>
 /** The runtime's answer is not a page: another version, or something else. */
 export const strange = 'O runtime respondeu algo que o aplicativo não entende.';
 
+/** What the bridge or the runtime said, and not an error of this page. */
+export function reasonOf(error: unknown): string {
+  const said = text(record(error)?.code) && record(error)?.message;
+  return text(said) ?? strange;
+}
+
 export function readPage(data: unknown): RawPage {
   if (!Array.isArray(data)) throw new Error(strange);
   const rows: ChatRow[] = [];
