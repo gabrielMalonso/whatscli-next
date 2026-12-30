@@ -71,7 +71,9 @@ export class Journal {
   /** Older attempts, so older messages also show which ones agents sent. */
   async backfill(stopped: () => boolean, changed: () => void): Promise<void> {
     if (this.complete) return;
-    const oldest = this.attempts.at(-1)?.sequence ?? 0;
+    const oldest = this.attempts.at(-1)?.sequence;
+    // The latest ones were not read yet: nothing says where the older ones end.
+    if (oldest === undefined) return;
     try {
       for (let after = 0; after < oldest && !stopped();) {
         const rows = await this.ask<

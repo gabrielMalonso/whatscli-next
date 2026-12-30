@@ -287,6 +287,33 @@ test('what the desktop app sent is the owner’s, not an agent’s', async () =>
   assert.deepEqual(app.model.agentAttempts, []);
 });
 
+test('the page of the agents has the older ones also when it opened before the runtime answered', async () => {
+  let runs = false;
+  const old = { kind: 'send', jid: marina, key: 'agent-old', messageId: 'OLD' };
+  const rows = Array.from({ length: 150 }, (_, index) => ({
+    ...{ sequence: index + 1, at: demoNow, kind: 'operation-attempt' },
+    data: index ? { ...old, key: `agent-${index}`, messageId: null } : old,
+  }));
+  const { model, press } = await open(async (command) => {
+    if (!runs) throw new CommandError('NOT_RUNNING', 'x');
+    if (command.command !== 'events' || command.kind !== 'operation-attempt')
+      return demoCall(command);
+    return liveResponse(
+      rows
+        .filter(({ sequence }) => sequence > command.after)
+        .slice(command.tail ? -command.tail : 0)
+        .slice(0, 100),
+    );
+  });
+  press('\x0f');
+  await settle();
+  runs = true;
+  await model.refresh(true);
+  await settle();
+  assert.equal(model.agentAttempts.length, 150);
+  assert.equal(model.origin({ fromMe: true, id: 'OLD' }), 'agent');
+});
+
 test('a favorite sticker is of no chat, and the page of the agents shows it', async () => {
   const { screen, press } = await open(async (command) => {
     const response = await demoCall(command);
