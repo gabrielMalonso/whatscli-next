@@ -100,6 +100,9 @@ function fixture(options: {
       return {
         ev,
         ws,
+        // WhatsApp answers the ping of silence.ts.
+        generateMessageTag: () => 'ping',
+        query: async () => ws.emit('frame', {}),
         resyncAppState: async () => {
           syncs++;
           see();
@@ -214,7 +217,8 @@ function fixture(options: {
           .filter(({ at }) => at <= end)
           .sort((a, b) => a.at - b.at)[0];
         if (!next) break;
-        assert.ok(++runs < 1000, 'A timer runs again and again with no wait');
+        // A day has some 5,800 timers of silence.ts alone.
+        assert.ok(++runs < 10_000, 'A timer runs again and again with no wait');
         timers.delete(next);
         now = Math.max(now, next.at);
         next.run();
