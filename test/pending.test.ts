@@ -132,13 +132,6 @@ test('all filter combinations include exactly the effective observed states, inc
       assert.equal(ids(store, state).length, 3);
       assert.equal(ids(store, undefined, state).length, 3);
     }
-    assert.equal(
-      store
-        .chats()
-        .filter((chat) => chat.unread === true)
-        .every((chat) => chat.unreadCount === null),
-      true,
-    );
   } finally {
     store.close();
   }

@@ -497,8 +497,6 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
       await cli.close();
     }
   },
-  // The phone's read-self receipt reads the newest message, also in a group,
-  // where the SDK puts the account (the reader) in the key's participant.
   async 'own-reaction'({ returned }) {
     type Sent = {
       type: string;
@@ -605,6 +603,8 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
       }
     }
   },
+  // The phone's read-self receipt reads the newest message, also in a group,
+  // where the SDK puts the account (the reader) in the key's participant.
   async 'own-device-read'({ steps }) {
     const cli = cliRuntime();
     try {

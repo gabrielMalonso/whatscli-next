@@ -667,10 +667,8 @@ test('a message that gets another file or a new link is looked at again', async 
   });
   await live.until({ files: 1, expired: 1 });
   const change = (id: string, path: string) => {
-    const content = picture(path);
-    if (path === 'other') content.imageMessage!.mediaKey = Buffer.alloc(32, 7);
     live.events.emit('messages.update', [
-      { key: message(id).key, update: { message: content } },
+      { key: message(id).key, update: { message: picture(path) } },
     ]);
   };
   change('a', 'other');

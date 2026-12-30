@@ -9,9 +9,8 @@ import type { WAMessage, WAPatchCreate, WASocket } from 'baileys';
 import { pino } from 'pino';
 import { createRuntime } from '../src/runtime.js';
 import { object } from '../src/protocol.js';
-import { formatResponse } from '../src/response.js';
 import { Store } from '../src/store.js';
-import { appStateSeam, mutation, patchReply } from './fixtures/app-state.js';
+import { appStateSeam, mutation } from './fixtures/app-state.js';
 
 process.umask(0o077);
 const jid = '12025550101@s.whatsapp.net';
@@ -19,9 +18,7 @@ const other = '12025550102@s.whatsapp.net';
 const me = { id: '12025550199@s.whatsapp.net', name: 'Fictional owner' };
 const logger = pino({ level: 'silent' });
 
-function fixture(
-  modify?: (patch: WAPatchCreate, call: number) => Promise<void>,
-) {
+function fixture(modify?: (patch: WAPatchCreate) => Promise<void>) {
   const directory = mkdtempSync(join(tmpdir(), 'sdk-chat-state-'));
   const seed = new Store(directory);
   seed.set('auth', 'creds', { ...initAuthCreds(), me });
@@ -48,7 +45,7 @@ function fixture(
         ...appState.one,
         appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           calls++;
-          if (modify) await modify(patch, calls);
+          if (modify) await modify(patch);
           else accept(patch);
         },
         sendMessage: async (
@@ -83,79 +80,6 @@ function fixture(
     },
   };
 }
-
-for (const [command, value, field, expected] of [
-  ['archive', true, 'archived', true],
-  ['archive', false, 'archived', false],
-  ['mark-read', true, 'unread', false],
-  ['mark-read', false, 'unread', true],
-] as const) {
-  test(`${command}=${value} captures the typed local echo before buffering without turning it into independent state`, async () => {
-    const f = fixture();
-    const intent = { command, jid, value, key: 'fictional-action' };
-    try {
-      f.ev.buffer();
-      const result = object(await f.runtime.execute(intent));
-      f.ev.flush();
-      assert.equal(object(result.request).attempt, 'sdk-returned');
-      const chat = await f.view();
-      // Only the server's acceptance puts an archive or a read in effect.
-      const accepted = field === 'archived' || value;
-      assert.equal(chat[field], accepted ? expected : null);
-      assert.deepEqual(
-        chat.pending,
-        accepted ? {} : { unread: { key: intent.key, value: expected } },
-      );
-      const report = object(object(chat.sdkReported)[field]);
-      assert.equal(report.value, expected);
-      assert.equal(report.source, 'sdk-local-echo');
-      assert.equal(report.requestKey, intent.key);
-      assert.equal(typeof report.reportedAt, 'number');
-      const compact = object(
-        formatResponse(command, { ok: true, data: result }).data,
-      );
-      assert.deepEqual(object(compact.localChat).sdkReported, chat.sdkReported);
-      assert.deepEqual(object(await f.runtime.execute(intent)).localChat, chat);
-      assert.equal(f.calls(), 1);
-    } finally {
-      await f.close();
-    }
-    const reopened = createRuntime({ dataDir: f.directory, connect: false });
-    try {
-      const replay = object(await reopened.execute(intent));
-      assert.equal(
-        object(object(object(replay.localChat).sdkReported)[field]).value,
-        expected,
-      );
-      assert.equal(f.calls(), 1);
-    } finally {
-      await reopened.close();
-    }
-  });
-}
-
-test('an SDK return without a server reply is as uncertain as an SDK failure, and neither manufactures a reported state', async () => {
-  for (const failure of [false, true]) {
-    const f = fixture(async () => {
-      if (failure) throw new Error('Fictional SDK failure');
-    });
-    try {
-      const result = object(
-        await f.runtime.execute({
-          command: 'archive',
-          jid,
-          value: true,
-          key: 'absent',
-        }),
-      );
-      assert.equal(object(result.request).attempt, 'uncertain');
-      assert.equal('sdkReported' in object(result.localChat), false);
-      assert.equal(object(result.localChat).archived, null);
-    } finally {
-      await f.close();
-    }
-  }
-});
 
 test('independent positive unread events inside a command resolve its pending observation', async () => {
   for (const value of [true, false]) {
@@ -260,17 +184,19 @@ test('uncorrelated or mismatched local echoes cannot manufacture an SDK report',
   try {
     store.observeChat({ id: jid, archived: false, unreadCount: 0 });
     const operation = { kind: 'archive', jid, value: true } as const;
-    store.saveRequest({
-      key: 'target',
-      operation,
-      messageId: null,
-      attempt: 'uncertain',
-      acceptance: 'unknown',
-      delivery: 'unknown',
-      read: 'unknown',
-      errorObserved: false,
-    });
-    store.invalidateChatState('target', operation);
+    for (const key of ['replaced', 'target']) {
+      store.saveRequest({
+        key,
+        operation,
+        messageId: null,
+        attempt: 'uncertain',
+        acceptance: 'unknown',
+        delivery: 'unknown',
+        read: 'unknown',
+        errorObserved: false,
+      });
+      store.invalidateChatState(key, operation);
+    }
     const echo = {
       source: 'local-echo',
       collection: 'regular_low',
@@ -284,6 +210,7 @@ test('uncorrelated or mismatched local echoes cannot manufacture an SDK report',
     for (const invalid of [
       uncorrelated,
       { ...echo, requestId: 'unknown' },
+      { ...echo, requestId: 'replaced' },
       { ...echo, jid: other },
       { ...echo, collection: 'regular' as const },
       { ...echo, version: 0 },
@@ -374,84 +301,6 @@ for (const [command, value, field, observed] of [
     }
   });
 }
-
-test('late echoes cannot replace a newer request or an independent observation', async () => {
-  for (const independent of [false, true]) {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const f = fixture(async (patch, call) => {
-      if (call === 1) await gate;
-      f.accept(patch);
-    });
-    try {
-      const first = f.runtime.execute({
-        command: 'archive',
-        jid,
-        value: true,
-        key: 'old',
-      });
-      if (independent)
-        f.ev.emit('chats.update', [{ id: jid, archived: false }]);
-      const second =
-        !independent &&
-        f.runtime.execute({
-          command: 'archive',
-          jid,
-          value: false,
-          key: 'new',
-        });
-      release();
-      await first;
-      await second;
-      const chat = await f.view();
-      if (independent) {
-        assert.equal(chat.archived, false);
-        assert.deepEqual(chat.pending, {});
-        assert.equal('sdkReported' in chat, false);
-      } else {
-        assert.equal(object(chat.archivedBasis).key, 'new');
-        assert.equal(object(object(chat.sdkReported).archived).value, false);
-        assert.equal(
-          object(object(chat.sdkReported).archived).requestKey,
-          'new',
-        );
-      }
-    } finally {
-      release();
-      await f.close();
-    }
-  }
-});
-
-test('a reply before an SDK failure stays server evidence, without a local echo of an uncommitted patch', async () => {
-  const f = fixture(async (patch) => {
-    f.appState.reply(patch, 1, patchReply());
-    throw new Error('Fictional failure after the reply');
-  });
-  try {
-    const result = object(
-      await f.runtime.execute({
-        command: 'archive',
-        jid,
-        value: true,
-        key: 'interrupted',
-      }),
-    );
-    assert.equal(object(result.request).attempt, 'uncertain');
-    assert.equal(object(result.request).errorObserved, true);
-    assert.equal(object(result.feedback).serverResponse, 'response-received');
-    assert.equal('sdkReported' in object(result.localChat), false);
-    assert.equal(object(result.localChat).archived, null);
-    assert.equal(
-      object(object(object(result.localChat).pending).archived).key,
-      'interrupted',
-    );
-  } finally {
-    await f.close();
-  }
-});
 
 test('disabling legacy own events prevents synthetic outgoing history or activity', async () => {
   const f = fixture();

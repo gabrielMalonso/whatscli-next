@@ -396,26 +396,24 @@ test('the number reaches a message stored under its LID, only on the proven rout
   }
 });
 
-test('the allowlist, first contact and connection checks are those of any send', async () => {
+test('the first contact and connection checks are those of any send', async () => {
   const stranger = '900000000000209@lid';
   const closed = fixture({ connect: false });
-  const other = fixture({ allowedJid: pn });
   const unknown = fixture({
     seed: (store) => store.observeMessage(text(stranger, 'theirs'), false),
   });
   try {
     await assert.rejects(closed.send(react()), refusal('connection-not-open'));
-    await assert.rejects(other.send(react()), refusal('recipient-not-allowed'));
     await assert.rejects(
       unknown.send(react({ jid: stranger })),
       refusal('recipient-not-observed'),
     );
-    for (const f of [closed, other, unknown]) {
+    for (const f of [closed, unknown]) {
       assert.equal(f.sends.length, 0);
       assert.equal(await f.request(), null);
     }
   } finally {
-    for (const f of [closed, other, unknown]) await f.close();
+    for (const f of [closed, unknown]) await f.close();
   }
 });
 

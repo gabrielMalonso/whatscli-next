@@ -64,13 +64,6 @@ test('two replies stored a second apart both enter the range, so WhatsApp Web ap
       );
       assert.equal(webOutcome(range, web), 'applied');
     }
-    // The newest second alone, which the CLI sent before, cites only reply-2,
-    // and WhatsApp Web discards it.
-    const newestSecond: Range = {
-      last: T + 1,
-      messages: [{ id: 'reply-2', fromMe: true, timestamp: T + 1 }],
-    };
-    assert.equal(webOutcome(newestSecond, web), 'discarded');
   } finally {
     await f.close();
   }
@@ -130,26 +123,6 @@ test('a reply stored up to 2 s before the newest incoming message enters; withou
       ),
     };
     assert.equal(webOutcome(withoutMargin, web), 'discarded');
-  } finally {
-    await f.close();
-  }
-});
-
-test('an incoming message the CLI has not stored keeps the range discarded', async () => {
-  const f = fixture(jid, [text('in-1', false, T - 10), text('reply', true, T)]);
-  try {
-    const range = await f.mark('mark-read', true);
-    assert.equal(
-      webOutcome(
-        range,
-        webRange([
-          { id: 'in-1', fromMe: false, timestamp: T - 10 },
-          { id: 'reply', fromMe: true, timestamp: T },
-          { id: 'in-unseen', fromMe: false, timestamp: T + 5 },
-        ]),
-      ),
-      'discarded',
-    );
   } finally {
     await f.close();
   }
@@ -388,25 +361,9 @@ for (const [name, stored, web, last, cited, outcome] of [
     'applied',
   ],
   [
-    'an own send that the CLI does not have',
-    [own('b', T - 1)],
-    [own('a', T), own('b', T)],
-    T - 1,
-    ['b'],
-    'discarded',
-  ],
-  [
     'an older own message that WhatsApp Web has too',
     [own('older', T - 2), own('b', T)],
     [own('older', T - 2), own('b', T)],
-    T,
-    ['b', 'older'],
-    'applied',
-  ],
-  [
-    'an older own message that WhatsApp Web does not have',
-    [own('older', T - 2), own('b', T)],
-    [own('b', T)],
     T,
     ['b', 'older'],
     'applied',

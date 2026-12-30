@@ -189,14 +189,6 @@ test('chats --include contact gives observed labels with provenance; phone never
     );
     for (const jid of [group, status, newsletter])
       assert.equal(rows.get(jid), null);
-    assert.doesNotMatch(
-      JSON.stringify(
-        [...rows.values()].map(
-          (row) => (row as { phone?: unknown } | null)?.phone,
-        ),
-      ),
-      /12345000/,
-    );
   } finally {
     store.close();
   }

@@ -56,10 +56,7 @@ function fake(scenario: Scenario = {}) {
   const issues = [...(scenario.issues ?? [])];
   const io: LandIo = {
     pullRequests: () => scenario.prs ?? [pull],
-    compare: (sha) => {
-      calls.push(`compare ${sha}`);
-      return scenario.comparison ?? clean;
-    },
+    compare: () => scenario.comparison ?? clean,
     ciRun: (sha) => (scenario.runs ?? { [head]: green })[sha],
     reportChecks: (sha, checks) =>
       calls.push(`status ${sha} ${checks.map((c) => c.name).join(',')}`),
@@ -79,13 +76,10 @@ function fake(scenario: Scenario = {}) {
   return { io, calls };
 }
 
-const writes = (calls: string[]) =>
-  calls.filter((call) => !call.startsWith('compare'));
-
 test('a green bot PR is merged at its exact head after reporting required checks', () => {
   const { io, calls } = fake();
   assert.match(land(io), /^Merged/);
-  assert.deepEqual(writes(calls), [
+  assert.deepEqual(calls, [
     `status ${head} ${requiredChecks.join(',')}`,
     `merge #7 ${head}`,
   ]);
@@ -99,7 +93,7 @@ test('a merge closes the attention issue left by an earlier failure', () => {
     ],
   });
   land(io);
-  assert.deepEqual(writes(calls).slice(-1), ['close #5']);
+  assert.deepEqual(calls.slice(-1), ['close #5']);
 });
 
 test('no PR, pending CI or no CI on the head waits without writing', () => {
@@ -110,7 +104,7 @@ test('no PR, pending CI or no CI on the head waits without writing', () => {
   ]) {
     const { io, calls } = fake(scenario);
     land(io);
-    assert.deepEqual(writes(calls), []);
+    assert.deepEqual(calls, []);
   }
 });
 
@@ -122,24 +116,28 @@ test('the attention issue is edited, never duplicated, across runs', () => {
     checks: [],
   };
   const first = fake({ runs: { [head]: red } });
-  land(first.io);
+  assert.match(land(first.io), /Not merging/);
   const issues = first.io.issues();
   const again = fake({ runs: { [head]: red }, issues });
   land(again.io);
-  assert.deepEqual(writes(again.calls), []);
+  assert.deepEqual(again.calls, []);
   const other = fake({
     runs: { [head]: { ...red, url: 'https://github.example/runs/3' } },
     issues,
   });
   land(other.io);
-  assert.deepEqual(writes(other.calls), ['edit #99']);
+  assert.deepEqual(other.calls, ['edit #99']);
   assert.equal(issues.length, 1);
 });
 
 test('out-of-date, conflicting, foreign or wider PRs are never merged', () => {
   const human = { sha: 'e'.repeat(40), author: 'someone', committer: bot };
   const cases: [Scenario, RegExp][] = [
-    [{ comparison: { ...clean, behindBy: 2 } }, /behind main/],
+    [{ comparison: { ...clean, behindBy: 2 } }, /is 2 commit\(s\) behind main/],
+    [
+      { comparison: { ...clean, behindBy: 1 } },
+      /rebuilds it on main, unless main already pins the newest SDK release\. In that case close the PR/,
+    ],
     [
       { comparison: { ...clean, commits: [...clean.commits, human] } },
       /not made by/,
@@ -182,16 +180,8 @@ test('out-of-date, conflicting, foreign or wider PRs are never merged', () => {
   for (const [scenario, reason] of cases) {
     const { io, calls } = fake(scenario);
     assert.match(land(io), reason);
-    assert.deepEqual(writes(calls), [`open ${attentionTitle}`]);
+    assert.deepEqual(calls, [`open ${attentionTitle}`]);
   }
-});
-
-test('a PR behind main is told to be closed when no update run will rebuild it', () => {
-  const { io } = fake({ comparison: { ...clean, behindBy: 1 } });
-  assert.match(
-    land(io),
-    /rebuilds it on main, unless main already pins the newest SDK release\. In that case close the PR/,
-  );
 });
 
 test('more than one open update PR is refused', () => {
@@ -226,7 +216,7 @@ test('a dry run reads real state but changes nothing', () => {
   const { io, calls } = fake();
   const log: string[] = [];
   assert.match(land(dryRunLand(io, (line) => log.push(line))), /^Merged/);
-  assert.deepEqual(writes(calls), []);
+  assert.deepEqual(calls, []);
   assert.equal(log.length, 2);
 });
 
