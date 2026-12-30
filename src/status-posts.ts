@@ -94,7 +94,7 @@ function mayCarryStatus({ message }: WAMessage): boolean {
       const { key } = proto.WebMessageInfo.decode(again.webMessageInfoBytes);
       return isStatus(key?.remoteJid);
     } catch {
-      return false; // The SDK cannot open it either.
+      return true; // No one can open it, the SDK included, so nothing is lost.
     }
   });
 }
