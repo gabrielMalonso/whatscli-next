@@ -76,6 +76,7 @@ const ACTIONS = new Set([
   'request',
   'events',
   'group',
+  'saved-contact',
   'reconnect',
   'resync',
   'drop-connection',

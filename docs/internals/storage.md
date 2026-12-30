@@ -114,6 +114,19 @@ The name of a favorite is not always the hash of its file. `favorite_sticker_fil
 - **A record that points to a newer file**: the file proven before stays while it is here, and the new link is not tried. The sticker is still the one that the account chose, in the form that it had.
 - **Given up by an older build**: once, every link of those with a whole link in the record is tried again. The phone is not asked again.
 
+## The account's contacts
+
+The names that the SDK tells of are kept as [contact metadata](../user/identity.md#inspect-identity-and-mappings-contact). The records of the contacts are not stored: `saved-contacts.ts` reads them from WhatsApp when a client asks for one.
+
+- **Why they are read**: a change of a contact writes its whole record again. The core of the SDK gives each record back without the fields that it does not know, and today `nonE2EeType` is one, so what the SDK tells of is not enough to write from.
+- **How**: `readCollection` (`app-state-read.ts`) asks for `critical_unblock_low` in the same way as for [the favorites](#favorite-stickers), without a patch. The place that the SDK follows in the collection is neither read nor written. The first request reads all of it, and the next ones go on from there.
+- **In memory only**, for 10 minutes after the last request: the records as they came, encrypted, by the MAC of their index. Only the record of the person asked for is opened. A restart, a failure half way or another linked account begins again from nothing.
+- **Whole or nothing**: every MAC passes, the hash of the collection agreed once, and there is a record for each entry of that hash. Otherwise it is refused.
+- **What is not known**: the record is decoded and encoded again, and a different length means that the decoder left something out. That is refused too.
+- **Two records of one contact**: the index is signed with a key of the account, so after another key came the same contact can be there twice, until somebody takes the old one out. The one with the newest time counts, and two of the same time are refused.
+- **Cost**, with fictional contacts on a fast computer. The first reading is one stretch in which the runtime does nothing else: up to 0.27 s for 5,000 and for 10,000, and 0.31 s for 20,000. What stays in memory grows with the contacts, 6, 12 and 23 MB, and the peak goes up to 75, 53 and 121 MB above the rest. A later one takes about 10 ms. Each change since adds 1, 2 and 6 ms, and between two of them the runtime goes on (the longest stretch was 26 ms).
+- **Not seen yet**: a real record. The fields and the index are those that the pinned SDK writes.
+
 ## Sounds of stickers
 
 `sticker_sounds` has one row for each sound that was seen, by the SHA-256 that its sender declares: `queued`, `gone` (no known link gives it) or `deleted`. Whether it is here, `media_files` alone says. Which sticker has it, the messages and the favorites say each time (`sticker-sounds.ts`), with an index of the few messages that have both.
