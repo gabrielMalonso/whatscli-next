@@ -22,7 +22,7 @@ It is not part of the CLI, which neither installs nor builds it. It uses some of
 ## Colors and marks
 
 - **Gray**: received. **Green**: sent by you, here or on another device. **Blue, `agente`**: the runtime recorded the send under a `--key` that came neither from this program nor from the [desktop app](../desktop/README.md), where the owner types too.
-- Ticks: one is sent, two are delivered, two in blue are read. "Não confirmada" means the result is unknown: check on the phone, because it is never sent again automatically.
+- Ticks: one is sent, two are delivered, two in blue are read. "Não confirmada" means the result is unknown: check on the phone, because it is never sent again automatically. The mark goes away by itself once the runtime lists that message.
 - The "Agentes" panel lists what agents sent, archived or marked, newest first, with the evidence so far. Agents that only read leave no entry, and refused commands are not recorded.
 
 ## The chat list
