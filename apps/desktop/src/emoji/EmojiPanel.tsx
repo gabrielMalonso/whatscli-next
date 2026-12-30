@@ -222,6 +222,8 @@ export function EmojiPanel({
   const [skinned, setSkinned] = useState<{
     cell: Cell;
     over: HTMLElement;
+    /** How far down the emoji were. */
+    top: number;
   } | null>(null);
   /** The section that was gone to comes from its side. */
   const [turn, setTurn] = useState<{ count: number; way?: 'up' | 'down' }>({
@@ -381,7 +383,8 @@ export function EmojiPanel({
   };
   const showSkins = (at: Cursor, over: HTMLElement) => {
     const cell = parts[at.section]!.cells[at.index]!;
-    if (cell.emoji.skins) setSkinned({ cell, over });
+    if (cell.emoji.skins)
+      setSkinned({ cell, over, top: area.current!.scrollTop });
     say(null);
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -511,7 +514,8 @@ export function EmojiPanel({
           aria-label="Emojis"
           onScroll={() => {
             onScroll();
-            if (skinned) {
+            // The scroll that brought the emoji back can be told after they opened.
+            if (skinned && area.current!.scrollTop !== skinned.top) {
               setSkinned(null);
               input.current!.focus();
             }
