@@ -58,6 +58,8 @@ export class AllChats extends Listeners {
   starred = false;
   opened: Opened | null = null;
   /** As in the list of each account. */
+  aside = false;
+  /** As in the list of each account. */
   unfolded = false;
   cursor: string | null = null;
   scroll = 0;
@@ -121,6 +123,11 @@ export class AllChats extends Listeners {
     this.scroll = scroll;
     this.place++;
     this.emit();
+  }
+
+  setAside(aside: boolean): void {
+    this.aside = aside;
+    this.each((model) => model.setAside(aside));
   }
 
   unfold(open: boolean): void {

@@ -104,8 +104,8 @@ export function Chat({
   const refused = useSyncExternalStore(shipping.subscribe, () =>
     shipping.refusedVoice(chat.jids),
   );
-  // The open chat shows its own text box.
-  const open = isOpen(chat, opened);
+  // The open chat shows its own text box, unless the list is in its place.
+  const open = isOpen(chat, opened) && !model.aside;
   const draft = open ? null : left;
   const unread = chat.unread === true;
   const archived = stays && chat.archived === true;

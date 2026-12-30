@@ -138,13 +138,24 @@ function useTheme(whose: boolean): Theme {
   return theme;
 }
 
-type Drawn = { moves: Moves; layout: Layout; place: number };
+type Drawn = {
+  moves: Moves;
+  layout: Layout;
+  place: number;
+  aside: boolean;
+};
 
 /** Before a change of the list is in the document, which only a class component is told. */
 class BeforeChange extends Component<Drawn> {
-  override getSnapshotBeforeUpdate({ layout, place }: Drawn): null {
+  override getSnapshotBeforeUpdate({ layout, place, aside }: Drawn): null {
     const { props } = this;
-    if (layout !== props.layout && place === props.place)
+    // What changes as the list takes the place of a chat, or gives it back, is there at once: a row
+    // that slides then could go from under a finger.
+    if (
+      layout !== props.layout &&
+      place === props.place &&
+      aside === props.aside
+    )
       props.moves.look(layout, props.layout);
     return null;
   }
@@ -552,7 +563,12 @@ export function List({
           setTop(floor(event.currentTarget.scrollTop));
         }}
       >
-        <BeforeChange moves={moves} layout={layout} place={place} />
+        <BeforeChange
+          moves={moves}
+          layout={layout}
+          place={place}
+          aside={model.aside}
+        />
         <div className="all" style={{ height: layout.tops.at(-1) }}>
           {items.slice(first, end).map((item, offset) =>
             item !== bare &&

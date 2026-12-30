@@ -278,6 +278,9 @@ function Chats({
   const [panel, setPanel] = useState<PanelKind | null>(null);
   const isNarrow = useSyncExternalStore(onNarrow, () => narrow.matches);
   const onePane = isNarrow || onBack !== null;
+  // Before the list is drawn in the place of the chat, so that nothing moves once it is there.
+  const aside = onePane && !reading && onBack === null;
+  useLayoutEffect(() => model.setAside(aside), [model, aside]);
   const rows = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
