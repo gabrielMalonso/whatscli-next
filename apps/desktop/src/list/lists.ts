@@ -1,7 +1,8 @@
 import { isChange } from '../bridge.ts';
-import type { BridgeEvent, Call } from '../bridge.ts';
+import type { BridgeEvent, Call, ReadCommand } from '../bridge.ts';
 import type { Everyone } from '../conversation/people.ts';
 import { AllChats } from './all.ts';
+import { EveryChat } from './every.ts';
 import { ListModel } from './model.ts';
 import type { Snoozes } from '../snoozing/snoozes.ts';
 import { Pendings } from './pending.ts';
@@ -17,6 +18,8 @@ export class Lists {
   private mixed: { accounts: string; list: AllChats } | null = null;
   /** What the search window reads from, by its accounts. */
   private readonly finders = new Map<string, AllChats>();
+  /** Every chat of each account, which all its lists share. */
+  private readonly every = new Map<string, EveryChat>();
   private readonly call: Call;
   private readonly everyone: Everyone;
 
@@ -45,12 +48,20 @@ export class Lists {
   }
 
   private create(account: string): ListModel {
+    const call = (command: ReadCommand) => this.call(account, command);
+    const pending = this.pendings.of(account);
+    let every = this.every.get(account);
+    if (!every) {
+      every = new EveryChat(call, pending);
+      this.every.set(account, every);
+    }
     return new ListModel(
-      (command) => this.call(account, command),
+      call,
       this.everyone.of(account),
       undefined,
       this.snoozes?.of(account),
-      this.pendings.of(account),
+      pending,
+      every,
     );
   }
 
@@ -80,8 +91,12 @@ export class Lists {
   }
 
   readonly receive = (event: BridgeEvent): void => {
+    // One that is removed is turned off first.
+    if (event.type === 'state' && event.status === 'inactive')
+      this.every.get(event.account)?.drop();
     // The list can stay on screen while its account is down, and missed what changed.
     if (!isChange(event)) return;
+    this.every.get(event.account)?.touch();
     this.models.get(event.account)?.change();
     this.mixed?.list.of(event.account)?.change();
     for (const finder of this.finders.values())

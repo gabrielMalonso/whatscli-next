@@ -4,8 +4,10 @@ import type { TestContext } from 'node:test';
 import * as fc from 'fast-check';
 import type { ReadCommand } from '../bridge.ts';
 import { People } from '../conversation/people.ts';
+import { EveryChat } from './every.ts';
 import { ListModel, searchDelayMs, searchMinimum } from './model.ts';
 import type { Filter } from './model.ts';
+import { Pending } from './pending.ts';
 
 /**
  * Random orders of chats that change, filters, searches, scrolling, leaving the screen and
@@ -254,9 +256,13 @@ async function play(
     );
   };
   const people = new People((_account, command) => call(command), '1');
-  const model = new ListModel(call, people, () => 5_000_000);
+  const pending = new Pending();
+  const every = new EveryChat(call, pending);
+  const now = () => 5_000_000;
+  const model = new ListModel(call, people, now, undefined, pending, every);
   const change = () => {
     people.change();
+    every.touch();
     model.change();
   };
   const answer = async (count: number) => {
@@ -501,6 +507,21 @@ async function play(
       compare('after a search');
     }
   }
+  // What changed since the last search is found without scrolling to it.
+  model.search('pessoa');
+  await quiet();
+  model.search('');
+  chats = chats
+    .map((chat, index) =>
+      index % 90 === 7 ? { ...chat, archived: !chat.archived } : chat,
+    )
+    .filter((_, index) => index % 110 !== 30);
+  change();
+  model.search('pessoa');
+  t.mock.timers.tick(searchDelayMs);
+  look(0, screen);
+  await quiet();
+  compare('after what changed between two searches');
   hide();
 }
 

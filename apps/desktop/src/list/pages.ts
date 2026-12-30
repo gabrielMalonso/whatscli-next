@@ -10,6 +10,8 @@ type Page = TurnedPage & {
   stale: boolean;
   /** The page before it now ends elsewhere, so its rows moved. */
   moved: boolean;
+  /** Kept from before, and something changed since: it is read again wherever it is. */
+  old: boolean;
 };
 
 /** What a rejected call says, for the owner. */
@@ -34,6 +36,8 @@ export class Pages {
   private reach = 1;
   private reading = false;
   private asks = 0;
+  /** One more for each time that the list is looked at again. */
+  private returns = 0;
   private readonly call: (command: ReadCommand) => ReturnType<Call>;
   readonly query: Query;
   /** Whether anyone still looks at this list. */
@@ -75,9 +79,16 @@ export class Pages {
     return this.pages.length > 0;
   }
 
-  /** Every chat was read. */
+  /** Every chat was read, and none is as it was before. */
   get complete(): boolean {
-    return this.known && this.pages.at(-1)!.size < pageSize;
+    return (
+      this.known && this.pages.at(-1)!.size < pageSize && !this.isReturning
+    );
+  }
+
+  /** Some rows are still from before. They are to be seen: nothing is done by what they say. */
+  get isReturning(): boolean {
+    return this.pages.some(({ old }) => old);
   }
 
   look(visible: ReadonlySet<string>, reach: number): void {
@@ -102,6 +113,19 @@ export class Pages {
     this.retry();
   }
 
+  /**
+   * Someone looks again after a while. The first page is read again, and so is, in order, every
+   * page that something changed since.
+   */
+  again(): void {
+    this.returns++;
+    for (const [index, page] of this.pages.entries()) {
+      page.old ||= page.stale;
+      page.stale ||= index === 0;
+    }
+    this.retry();
+  }
+
   retry(): void {
     this.failed = null;
     this.asks++;
@@ -115,7 +139,8 @@ export class Pages {
       const shown = () =>
         (page.size < pageSize && !page.rows.length) ||
         page.rows.some(({ jid }) => this.visible.has(jid));
-      if (page.moved || (page.stale && (index === 0 || shown()))) return index;
+      if (page.moved || page.old || (page.stale && (index === 0 || shown())))
+        return index;
       count += page.rows.length;
       if (count >= this.reach && !((page.until ?? 0) >= this.since()))
         return null;
@@ -131,7 +156,7 @@ export class Pages {
     const before = this.pages[index];
     if (before) before.stale = before.moved = false;
     this.reading = true;
-    const { asks } = this;
+    const { asks, returns } = this;
     const { turn } = this.pending;
     this.call({
       command: 'chats',
@@ -151,6 +176,8 @@ export class Pages {
           // What changed while it was being read may not be in it.
           stale: before?.stale ?? asks !== this.asks,
           moved: before?.moved ?? false,
+          // Asked for before the list was looked at again, it can be from before too.
+          old: returns !== this.returns && (before?.old ?? true),
         };
         if (page.size < pageSize) this.pages.length = index + 1;
         this.joined = null;
