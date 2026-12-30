@@ -116,6 +116,7 @@ export class Shipping {
   private adding = Promise.resolve();
   private running = false;
   private checking = false;
+  private again = false;
 
   constructor(
     ports: {
@@ -534,19 +535,22 @@ export class Shipping {
 
   /** The account changed: a file without an answer may have one now. It only reads. */
   async check(): Promise<void> {
+    this.again = true;
     if (this.checking) return;
     this.checking = true;
-    try {
-      for (const { key, state } of this.shipments)
-        if (state === 'uncertain') {
-          const command = { command: 'request', key } as const;
-          this.learn(key, fields(await this.call(this.account, command)));
-        }
-    } catch {
-      // The next change asks again. Until then it is still not confirmed.
-    } finally {
-      this.checking = false;
+    while (this.again) {
+      this.again = false;
+      try {
+        for (const { key, state } of this.shipments)
+          if (state === 'uncertain') {
+            const command = { command: 'request', key } as const;
+            this.learn(key, fields(await this.call(this.account, command)));
+          }
+      } catch {
+        // The next change asks again. Until then it is still not confirmed.
+      }
     }
+    this.checking = false;
   }
 }
 
