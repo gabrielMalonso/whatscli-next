@@ -14,6 +14,7 @@ import {
 import type { KeyOf, Outgoing } from '../conversation/writing.ts';
 import { record as fields } from '../json.ts';
 import { text as string } from '../list/rows.ts';
+import { Listeners } from '../listeners.ts';
 import type { Voice } from '../recording/recordings.ts';
 import { attach, describe, spoken, stuck, takesText } from './attached.ts';
 import type { Attached, Camera, SentSticker } from './attached.ts';
@@ -99,7 +100,7 @@ const reasonOf = (error: unknown): string | null => {
 };
 
 /** The files of one account: one goes at a time, and texts do not wait for them. */
-export class Shipping {
+export class Shipping extends Listeners {
   private readonly ship: SendMedia;
   private readonly act: Act;
   private readonly stop: (ticket: string) => void;
@@ -110,7 +111,6 @@ export class Shipping {
   private readonly stuck: Stuck | undefined;
   private readonly account: string;
   private readonly now: () => number;
-  private readonly listeners = new Set<() => void>();
   private readonly trays = new Map<string, Tray>();
   private shipments: readonly Shipment[] = [];
   private adding = Promise.resolve();
@@ -134,6 +134,7 @@ export class Shipping {
     account: string,
     now: () => number = Date.now,
   ) {
+    super();
     ({
       ship: this.ship,
       act: this.act,
@@ -146,14 +147,6 @@ export class Shipping {
     } = ports);
     this.account = account;
     this.now = now;
-  }
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
-  private changed(): void {
-    for (const listener of this.listeners) listener();
   }
 
   /** Whether a voice message is only here: it waits its turn, or was refused. */
@@ -181,7 +174,7 @@ export class Shipping {
     if (tray.items.length || tray.preparing || tray.problem)
       this.trays.set(jid, tray);
     else this.trays.delete(jid);
-    this.changed();
+    this.tell();
   }
 
   /** Puts files in the tray of a chat, one after another. Nothing leaves. */
@@ -211,7 +204,7 @@ export class Shipping {
           .join(' ') || null,
       joined: before?.joined ?? joined,
     });
-    this.changed();
+    this.tell();
     // After what was chosen before, which can take longer: the order is the person's.
     this.adding = this.adding.then(() => this.prepare(jid, id, going, as));
     return this.adding;
@@ -263,7 +256,7 @@ export class Shipping {
   empty(jid: string): void {
     for (const file of this.trays.get(jid)?.items ?? []) this.drop(file);
     this.trays.delete(jid);
-    this.changed();
+    this.tell();
   }
 
   private drop({ picture }: Attached): void {
@@ -366,7 +359,7 @@ export class Shipping {
     ];
     for (const { key } of this.shipments.slice(-items.length))
       this.sound?.leaves(key);
-    this.changed();
+    this.tell();
     void this.run();
   }
 
@@ -442,7 +435,7 @@ export class Shipping {
     this.shipments = this.shipments.map((item) =>
       item.key === key ? { ...item, ...change } : item,
     );
-    this.changed();
+    this.tell();
   }
 
   private refuse(
@@ -498,7 +491,7 @@ export class Shipping {
         messageId: null,
       },
     ];
-    this.changed();
+    this.tell();
     void this.run();
   }
 
@@ -514,7 +507,7 @@ export class Shipping {
     if (!gone.length) return;
     for (const { file } of gone) this.drop(file);
     this.shipments = this.shipments.filter((item) => !gone.includes(item));
-    this.changed();
+    this.tell();
   }
 
   /** Forgets what the runtime lists by now, given the messages of a chat, newest first. */

@@ -4,6 +4,7 @@ import type { Message } from '../conversation/message.ts';
 import type { People } from '../conversation/people.ts';
 import { record } from '../json.ts';
 import { list, text } from '../list/rows.ts';
+import { Listeners } from '../listeners.ts';
 import type { Member } from './group.ts';
 import type { Someone } from './someone.ts';
 
@@ -59,9 +60,8 @@ export async function seenBy(
 }
 
 /** The same, kept current while the card is open. What was known stays until there is more. */
-export class Receivers {
+export class Receivers extends Listeners {
   private view: readonly Seen[] = [];
-  private readonly listeners = new Set<() => void>();
   private readonly ask: () => Promise<Seen[] | null>;
   /** Changes when what is on its way no longer counts. */
   private turn = 0;
@@ -71,13 +71,10 @@ export class Receivers {
   private missed = false;
 
   constructor(ask: () => Promise<Seen[] | null>) {
+    super();
     this.ask = ask;
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
   /** Empty while nobody said, and where the runtime does not. */
   readonly snapshot = (): readonly Seen[] => this.view;
 
@@ -115,7 +112,7 @@ export class Receivers {
       this.missed = !seen && !refused;
       if (!seen) continue;
       this.view = seen;
-      for (const listener of this.listeners) listener();
+      this.tell();
     }
     if (turn === this.turn) this.running = false;
   }

@@ -1,3 +1,4 @@
+import { Listeners } from '../listeners.ts';
 import { inBlocks } from './blocks.ts';
 import type { Filter, Item, ListModel } from './model.ts';
 import type { Opened } from './opened.ts';
@@ -49,7 +50,7 @@ const isBefore = (one: Row, other: Row): boolean =>
  * with its own reads, names and failures: here they are only shown in one order, and a chat or
  * person is never joined with one of another account.
  */
-export class AllChats {
+export class AllChats extends Listeners {
   filter: Filter = 'all';
   query = '';
   /** As in the list of each account. */
@@ -62,7 +63,6 @@ export class AllChats {
   place = 0;
 
   private readonly models: ReadonlyMap<string, ListModel>;
-  private readonly listeners = new Set<() => void>();
   private version = 0;
   private viewers = 0;
   private scrollBefore = 0;
@@ -72,6 +72,7 @@ export class AllChats {
   private origins: readonly (Origin | null)[] = [];
 
   constructor(models: ReadonlyMap<string, ListModel>) {
+    super();
     this.models = models;
     for (const model of models.values()) model.subscribe(this.emit);
   }
@@ -81,10 +82,6 @@ export class AllChats {
     return this.models.get(account);
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
   readonly snapshot = (): number => this.version;
   readonly openedSnapshot = (): Opened | null => this.opened;
 
@@ -94,7 +91,7 @@ export class AllChats {
     if (own && own.turn === opened.turn && own.jids !== opened.jids)
       this.opened = { ...opened, jids: own.jids };
     this.version++;
-    for (const listener of this.listeners) listener();
+    this.tell();
   };
 
   private each(run: (model: ListModel) => void): void {

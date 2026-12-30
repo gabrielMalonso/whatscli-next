@@ -5,6 +5,7 @@ import { text as string } from '../list/rows.ts';
 import { newKey } from '../actions/key.ts';
 import { explain, refusalOf } from '../actions/refusals.ts';
 import type { Refusal } from '../actions/refusals.ts';
+import { Listeners } from '../listeners.ts';
 import { isLid, isPn, selectorIn, writable } from './address.ts';
 import type { ChatAddress, Selector } from './address.ts';
 import type { Message } from './message.ts';
@@ -91,13 +92,12 @@ export function quotable(message: Message, chat: ChatAddress): Selector | null {
 }
 
 /** What is written and on its way in one account. It lives in memory only. */
-export class Writing {
+export class Writing extends Listeners {
   private readonly act: Act;
   private readonly call: Call;
   private readonly account: string;
   private readonly now: () => number;
   private readonly sound: SentSound | undefined;
-  private readonly listeners = new Set<() => void>();
 
   /** By the address each was written for. */
   private readonly drafts = new Map<string, Draft>();
@@ -124,19 +124,12 @@ export class Writing {
     now: () => number = Date.now,
     sound?: SentSound,
   ) {
+    super();
     this.act = act;
     this.call = call;
     this.account = account;
     this.now = now;
     this.sound = sound;
-  }
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
-  private changed(): void {
-    for (const listener of this.listeners) listener();
   }
 
   /** Everything on its way, oldest first. The same array until something changes. */
@@ -167,11 +160,11 @@ export class Writing {
   /** Says in a chat why something else did not go. */
   warn(jid: string, notice: string): void {
     this.notices.set(jid, notice);
-    this.changed();
+    this.tell();
   }
 
   dismiss(jid: string): void {
-    if (this.notices.delete(jid)) this.changed();
+    if (this.notices.delete(jid)) this.tell();
   }
 
   /** Stores a draft, or forgets an empty one, whose box is then the chat's own again. */
@@ -184,7 +177,7 @@ export class Writing {
       this.drafts.delete(address);
       this.boxes.delete(jid);
     }
-    this.changed();
+    this.tell();
   }
 
   write(jid: string, text: string): void {
@@ -229,13 +222,13 @@ export class Writing {
     if (!jids.includes(address)) {
       this.boxes.delete(jid);
       this.notices.set(jid, `${separated} O rascunho ficou na outra conversa.`);
-      this.changed();
+      this.tell();
     }
     if (!this.draft(jid)) {
       const other = jids.find((item) => this.drafts.has(item));
       if (other === undefined) return;
       this.boxes.set(jid, other);
-      this.changed();
+      this.tell();
     }
     const draft = this.draft(jid)!;
     const joined = jids.length > 1;
@@ -287,7 +280,7 @@ export class Writing {
           : null;
     if (problem) {
       this.notices.set(jid, problem);
-      this.changed();
+      this.tell();
       return false;
     }
     const item: Outgoing = {
@@ -360,7 +353,7 @@ export class Writing {
     this.outgoing = this.outgoing.map((item) =>
       item.key === key ? { ...item, ...change } : item,
     );
-    this.changed();
+    this.tell();
   }
 
   /** What the runtime recorded for a key. Without a record, nothing more is known. */
@@ -384,7 +377,7 @@ export class Writing {
     // The two addresses can have separated while it was on its way.
     if (this.shown !== null)
       this.settle(this.shown, this.pairs.get(this.shown)!);
-    this.changed();
+    this.tell();
   }
 
   /** Puts messages of one chat back where they were written, in order, before anything newer. */
@@ -421,7 +414,7 @@ export class Writing {
       this.settle(this.shown, this.pairs.get(this.shown)!);
     const warning = this.notices.get(from);
     if (warning !== problem) this.notices.set(from, `${warning} ${problem}`);
-    this.changed();
+    this.tell();
   }
 
   /** Forgets what the runtime lists by now, given the messages of a chat, newest first. */
@@ -443,7 +436,7 @@ export class Writing {
     );
     if (left.length === this.outgoing.length) return;
     this.outgoing = left;
-    this.changed();
+    this.tell();
   }
 
   /** The account changed: a send without an answer may have one now. It only reads. */

@@ -3,6 +3,7 @@ import { record } from './json.ts';
 import { Pendings } from './list/pending.ts';
 import { formatPhone } from './list/text.ts';
 import type { ChatRow } from './list/rows.ts';
+import { Listeners } from './listeners.ts';
 import { unreadChats, unreadIn, unreadInWords, unreadQuery } from './unread.ts';
 import type { Unread } from './unread.ts';
 import type { Snoozes } from './snoozing/snoozes.ts';
@@ -57,9 +58,8 @@ export function allInWords(views: readonly AccountView[]): string {
  * Every account and its unread count, kept apart by account. It reads again only when the
  * bridge says that account changed: no timers.
  */
-export class Accounts {
+export class Accounts extends Listeners {
   private views: readonly AccountView[] = [];
-  private readonly listeners = new Set<() => void>();
   /** Accounts being read, and whether they changed again meanwhile. */
   private readonly reading = new Map<string, boolean>();
   private readonly call: Call;
@@ -75,6 +75,7 @@ export class Accounts {
     snoozes?: Pick<Snoozes, 'until' | 'subscribe'>,
     pendings = new Pendings(),
   ) {
+    super();
     this.call = call;
     this.snoozes = snoozes;
     this.pendings = pendings;
@@ -90,11 +91,6 @@ export class Accounts {
       for (const { account } of this.views) this.read(account);
     });
   }
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
 
   /** The same array until something changes. */
   readonly snapshot = (): readonly AccountView[] => this.views;
@@ -155,7 +151,7 @@ export class Accounts {
 
   private show(views: readonly AccountView[]): void {
     this.views = views;
-    for (const listener of this.listeners) listener();
+    this.tell();
   }
 
   /** The unread chats as last read, the newest first. The same array until they are read again. */

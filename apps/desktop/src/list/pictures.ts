@@ -1,5 +1,6 @@
 import type { BridgeEvent, Call } from '../bridge.ts';
 import { record } from '../json.ts';
+import { Listeners } from '../listeners.ts';
 import { list, text } from './rows.ts';
 
 export type Look = {
@@ -58,10 +59,9 @@ const sizeOf = ({ data }: Entry): number => 256 + data.length * 1.75;
  * The small profile pictures of every account, in memory only. The runtime is asked for those on
  * screen, and asked again while WhatsApp has not answered it.
  */
-export class Pictures {
+export class Pictures extends Listeners {
   /** The one used longest ago first. */
   private readonly entries = new Map<string, Entry>();
-  private readonly listeners = new Set<() => void>();
   private readonly connected = new Set<string>();
   private readonly online = new Set<string>();
   private readonly asking = new Set<string>();
@@ -73,14 +73,10 @@ export class Pictures {
   private hidden = false;
 
   constructor(call: Call, look: Look) {
+    super();
     this.call = call;
     this.look = look;
   }
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
 
   /** Null for no picture, and while nobody knows. */
   readonly url = (account: string, jid: string): string | null =>
@@ -153,10 +149,6 @@ export class Pictures {
     this.hidden = !visible;
     this.pump();
   };
-
-  private tell(): void {
-    for (const listener of this.listeners) listener();
-  }
 
   /** Whether anything changed. */
   private show(entry: Entry, blob: Blob | null, data: string): boolean {

@@ -2,6 +2,7 @@ import type { BridgeEvent, MediaRequest, StickerRequest } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
 import { record } from '../json.ts';
 import { text } from '../list/rows.ts';
+import { Listeners } from '../listeners.ts';
 
 export type Show = MediaRequest['show'];
 export type File =
@@ -65,10 +66,9 @@ const linkCodes = ['NOT_CONNECTED', 'NOT_RUNNING'];
  * The files of one open chat, in memory only. A file comes while something on screen wants
  * it; one nobody wants any more is not brought, and leaves when the memory is needed.
  */
-export class Files {
+export class Files extends Listeners {
   /** The one used longest ago first. */
   private readonly entries = new Map<string, Entry>();
-  private readonly listeners = new Set<() => void>();
   private readonly source: Source;
   readonly account: string;
   private connected = false;
@@ -81,16 +81,12 @@ export class Files {
     connected: boolean,
     limit = most,
   ) {
+    super();
     this.limit = limit;
     this.source = source;
     this.account = account;
     this.connected = connected;
   }
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
 
   /** Null when nothing wanted it so far. */
   readonly get = (key: string): File | null =>
@@ -158,10 +154,6 @@ export class Files {
   close(): void {
     this.closed = true;
     for (const [key, entry] of this.entries) this.drop(key, entry);
-  }
-
-  private tell(): void {
-    for (const listener of this.listeners) listener();
   }
 
   private drop(key: string, entry: Entry): void {

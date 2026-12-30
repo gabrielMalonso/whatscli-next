@@ -1,5 +1,6 @@
 import type { saveMedia } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
+import { Listeners } from '../listeners.ts';
 import { failureOf, requestOf } from './files.ts';
 import type { Failed } from './files.ts';
 import { inPlace, isPdf } from './look.ts';
@@ -56,21 +57,16 @@ export function saveNameOf(message: Message): string {
  * Files on their way to a place the person chose. They go on when the person leaves the chat,
  * unlike the files that are only shown.
  */
-export class Saves {
+export class Saves extends Listeners {
   private readonly entries = new Map<string, Entry>();
-  private readonly listeners = new Set<() => void>();
   private readonly save: typeof saveMedia;
   private readonly stop: (ticket: string) => void;
 
   constructor(save: typeof saveMedia, stop: (ticket: string) => void) {
+    super();
     this.save = save;
     this.stop = stop;
   }
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
 
   readonly get = (account: string, message: Message): Save | null =>
     this.entries.get(keyOf(account, message))?.save ?? null;
@@ -129,7 +125,7 @@ export class Saves {
   private put(key: string, entry: Entry | null): void {
     if (entry) this.entries.set(key, entry);
     else this.entries.delete(key);
-    for (const listener of this.listeners) listener();
+    this.tell();
   }
 }
 

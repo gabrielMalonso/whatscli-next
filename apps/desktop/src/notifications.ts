@@ -2,6 +2,7 @@ import { setOpenChat } from './bridge.ts';
 import { isOn } from './accounts.ts';
 import type { Accounts } from './accounts.ts';
 import type { Lists } from './list/lists.ts';
+import { Listeners } from './listeners.ts';
 
 /** Chosen in place of an account, for the list of all of them. */
 export const everyAccount = 'all';
@@ -22,7 +23,7 @@ export type Choice = {
 };
 
 /** Which account is on screen: the one chosen there, or that of a clicked notification. */
-export class Choices {
+export class Choices extends Listeners {
   private choice: Choice = {
     account: null,
     clicks: 0,
@@ -31,7 +32,6 @@ export class Choices {
     section: null,
     agents: null,
   };
-  private readonly listeners = new Set<() => void>();
   private readonly accounts: Pick<Accounts, 'snapshot'>;
   private readonly lists: Pick<Lists, 'of' | 'all'>;
 
@@ -39,19 +39,16 @@ export class Choices {
     accounts: Pick<Accounts, 'snapshot'>,
     lists: Pick<Lists, 'of' | 'all'>,
   ) {
+    super();
     this.accounts = accounts;
     this.lists = lists;
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
   readonly snapshot = (): Choice => this.choice;
 
   private set(choice: Partial<Choice>): void {
     this.choice = { ...this.choice, ...choice };
-    for (const listener of this.listeners) listener();
+    this.tell();
   }
 
   readonly choose = (account: string): void =>

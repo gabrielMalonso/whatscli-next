@@ -1,4 +1,5 @@
 import type { Call, ReadCommand } from '../bridge.ts';
+import { Listeners } from '../listeners.ts';
 import type { Unread } from '../unread.ts';
 import { awayIn } from '../snoozing/snoozes.ts';
 import type { Away } from '../snoozing/snoozes.ts';
@@ -65,7 +66,7 @@ const ahead = 20;
  * The list of one account. It reads only while shown, only what the screen needs, and again
  * only when the bridge says the account changed: no timers but the typing rest of a search.
  */
-export class ListModel {
+export class ListModel extends Listeners {
   filter: Filter = 'all';
   query = '';
   opened: Opened | null = null;
@@ -84,7 +85,6 @@ export class ListModel {
   private readonly pending: Pending;
   private readonly call: (command: ReadCommand) => ReturnType<Call>;
   private readonly clock: () => number;
-  private readonly listeners = new Set<() => void>();
   private version = 0;
   private built: readonly Item[] | null = null;
   private viewers = 0;
@@ -136,6 +136,7 @@ export class ListModel {
     pending = new Pending(),
     every = new EveryChat(call, pending),
   ) {
+    super();
     this.away = away;
     this.pending = pending;
     this.every = every;
@@ -168,10 +169,6 @@ export class ListModel {
     people.subscribe(() => this.emit(this.filter === 'agent'));
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
   readonly snapshot = (): number => this.version;
   /** The same object until another chat or message is chosen. */
   readonly openedSnapshot = (): Opened | null => this.opened;
@@ -184,7 +181,7 @@ export class ListModel {
       this.built = null;
     this.version++;
     this.now = now;
-    for (const listener of this.listeners) listener();
+    this.tell();
   };
 
   /** Reads from now on. Returns what stops it. */

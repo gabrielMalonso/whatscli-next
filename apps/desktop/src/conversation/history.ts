@@ -7,6 +7,7 @@ import {
   text as string,
   throughOf,
 } from '../list/rows.ts';
+import { Listeners } from '../listeners.ts';
 import {
   kindOf,
   messagesQuery,
@@ -82,7 +83,7 @@ const explain = (error: unknown): string =>
  * The messages of one open chat. One read at a time: the newest ones after each change,
  * then older ones when asked for. It never asks for anything that marks, sends or changes.
  */
-export class History {
+export class History extends Listeners {
   private view: HistoryView = {
     messages: [],
     pinned: [],
@@ -94,7 +95,6 @@ export class History {
     notice: null,
     problem: null,
   };
-  private readonly listeners = new Set<() => void>();
   private readonly call: Call;
   private readonly people: People;
   private readonly account: string;
@@ -116,16 +116,13 @@ export class History {
   place: Place | null = null;
 
   constructor(call: Call, people: People, account: string, jid: string) {
+    super();
     this.call = call;
     this.people = people;
     this.account = account;
     this.jid = jid;
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
   readonly snapshot = (): HistoryView => this.view;
 
   /** Whether that chat is this one, also under the person's other identifier. */
@@ -210,7 +207,7 @@ export class History {
     );
     if (!changed) return;
     this.view = { ...this.view, ...change };
-    for (const listener of this.listeners) listener();
+    this.tell();
   }
 
   /** One at a time: what is asked for meanwhile, the one that runs does too. */

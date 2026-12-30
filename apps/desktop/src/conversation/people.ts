@@ -12,6 +12,7 @@ import {
   unnamed,
 } from '../list/text.ts';
 import type { Label } from '../list/text.ts';
+import { Listeners } from '../listeners.ts';
 import { isLid } from './address.ts';
 import type { Item, Message } from './message.ts';
 
@@ -82,10 +83,9 @@ export function reactorsOf(
  * Who is who in one account: contact names, its own identifiers, and which messages agents
  * sent. It is small, so it stays when a conversation closes.
  */
-export class People {
+export class People extends Listeners {
   private readonly call: Call;
   readonly account: string;
-  private readonly listeners = new Set<() => void>();
   private version = 0;
 
   private readonly people = new Map<string, Person>();
@@ -105,6 +105,7 @@ export class People {
   private readonly numbers = new Map<string, string>();
 
   constructor(call: Call, account: string) {
+    super();
     this.call = call;
     this.account = account;
     this.journal = new Journal(
@@ -113,15 +114,11 @@ export class People {
     );
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
   /** A number that grows with each change. */
   readonly snapshot = (): number => this.version;
   private changed(): void {
     this.version++;
-    for (const listener of this.listeners) listener();
+    this.tell();
   }
 
   /** Whether every recorded send was read, so that an unmarked message is the owner's. */

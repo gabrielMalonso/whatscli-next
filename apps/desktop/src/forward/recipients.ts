@@ -3,32 +3,29 @@ import { writable } from '../conversation/address.ts';
 import { matching } from '../list/matching.ts';
 import { Pages, pageSize } from '../list/pages.ts';
 import type { ChatRow } from '../list/rows.ts';
+import { Listeners } from '../listeners.ts';
 
 /** The chats of one account that a message can be forwarded to, for one opening of the window. */
-export class Recipients {
+export class Recipients extends Listeners {
   query = '';
   private readonly recent: Pages;
   /** Every chat, also the archived ones, once something is searched for. */
   private every: Pages | null = null;
   private readonly call: (command: ReadCommand) => Promise<unknown>;
-  private readonly listeners = new Set<() => void>();
   private version = 0;
 
   constructor(call: (command: ReadCommand) => Promise<unknown>) {
+    super();
     this.call = call;
     this.recent = this.open({ archived: 'not-true' });
     this.recent.look(new Set(), 1);
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
   readonly snapshot = (): number => this.version;
 
   private readonly emit = (): void => {
     this.version++;
-    for (const listener of this.listeners) listener();
+    this.tell();
   };
 
   private open(query: { archived?: 'not-true' }): Pages {

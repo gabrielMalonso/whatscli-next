@@ -1,3 +1,5 @@
+import { Listeners } from '../listeners.ts';
+
 /** How long what was done stays, and longer for whoever wants it undone. */
 const doneMs = 2500;
 export const longMs = 6000;
@@ -46,17 +48,12 @@ type Clock = {
  * What the app says at its foot, of every account, the last one last. What was done passes by
  * itself, and its time stops while `pause` says so. A problem stays until the person closes it.
  */
-export class Toasts {
+export class Toasts extends Listeners {
   private toasts: readonly Toast[] = [];
   private readonly clocks = new Map<number, Clock>();
   private paused = false;
   private count = 0;
-  private readonly listeners = new Set<() => void>();
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
   readonly snapshot = (): readonly Toast[] => this.toasts;
 
   private set(toasts: readonly Toast[]): void {
@@ -69,7 +66,7 @@ export class Toasts {
       clearTimeout(timer);
       this.clocks.delete(id);
     }
-    for (const listener of this.listeners) listener();
+    this.tell();
   }
 
   /**

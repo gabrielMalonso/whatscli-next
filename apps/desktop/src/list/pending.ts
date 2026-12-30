@@ -1,4 +1,5 @@
 import type { ReadCommand } from '../bridge.ts';
+import { Listeners } from '../listeners.ts';
 import type { ChatRow, RawPage } from './rows.ts';
 
 export type Query = Pick<
@@ -87,7 +88,7 @@ const pageOf = (
  * A change stays over each page until that page was asked for after the change was in effect. It
  * then has the change itself, so the row never comes back in between.
  */
-export class Pending {
+export class Pending extends Listeners {
   /** One for each chat and kind, the last one asked for last. */
   private changes: readonly PendingChange[] = [];
   /** One more for each change that was asked for or took effect. A page notes it as it is asked for. */
@@ -95,21 +96,15 @@ export class Pending {
   /** Another number whenever `over` can give something else. */
   version = 0;
   private newestPin = 0;
-  private readonly listeners = new Set<() => void>();
   /** Told once of each change that a message overtook. */
   onOvertaken: (change: PendingChange) => void = () => {};
   /** Told of the chats that any list reads. */
   onRows: (rows: readonly ChatRow[]) => void = () => {};
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
-
   private set(changes: readonly PendingChange[]): void {
     this.changes = changes;
     this.version++;
-    for (const listener of this.listeners) listener();
+    this.tell();
   }
 
   /** On screen from here on. It takes the place of the one before it of the same chat and kind. */

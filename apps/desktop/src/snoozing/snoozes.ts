@@ -2,6 +2,7 @@ import type { Doing } from '../actions/doing.ts';
 import type { BridgeEvent, Snooze } from '../bridge.ts';
 import { record } from '../json.ts';
 import type { ChatRow } from '../list/rows.ts';
+import { Listeners } from '../listeners.ts';
 import { backAt } from './times.ts';
 
 type Ask = (
@@ -54,25 +55,20 @@ const checkMs = 60_000;
  * The chats snoozed in this app, of every account. The Rust side keeps them: here is what they
  * mean for the list, and what it answers is what is.
  */
-export class Snoozes {
+export class Snoozes extends Listeners {
   private snoozes: readonly Snooze[] = [];
   /** How many were away when the listeners last heard. */
   private told = 0;
-  private readonly listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly ask: Ask;
 
   constructor(ask: Ask) {
+    super();
     this.ask = ask;
   }
 
   readonly receive = (event: BridgeEvent): void => {
     if (event.type === 'accounts') this.show(event.snoozed);
-  };
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
   };
 
   /** Any message that comes brings the chat back, and an archived one is not in the list. */
@@ -186,9 +182,9 @@ export class Snoozes {
     this.tell();
   }
 
-  private tell(): void {
+  protected override tell(): void {
     this.told = this.away.length;
-    for (const listener of this.listeners) listener();
+    super.tell();
     this.wait();
   }
 

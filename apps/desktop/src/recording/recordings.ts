@@ -1,3 +1,4 @@
+import { Listeners } from '../listeners.ts';
 import { lengthOf, ogg } from './ogg.ts';
 import type { Close, Open } from './microphone.ts';
 
@@ -222,12 +223,11 @@ export class Recording {
 }
 
 /** Those of every chat of every account, in memory only. */
-export class Recordings {
+export class Recordings extends Listeners {
   private readonly open: Open;
   private readonly cleans: () => boolean;
   private readonly hold: (waits: boolean) => void;
   private readonly all = new Map<string, Recording>();
-  private readonly listeners = new Set<() => void>();
   private kept = false;
 
   constructor(
@@ -235,15 +235,11 @@ export class Recordings {
     hold: (waits: boolean) => void,
     cleans: () => boolean,
   ) {
+    super();
     this.open = open;
     this.cleans = cleans;
     this.hold = hold;
   }
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
 
   /** Whether closing the app would lose one. */
   readonly holds = (): boolean => this.kept;
@@ -284,6 +280,6 @@ export class Recordings {
       (one) => one.snapshot().state !== 'empty',
     );
     if (kept !== this.kept) this.hold((this.kept = kept));
-    for (const listener of this.listeners) listener();
+    this.tell();
   }
 }

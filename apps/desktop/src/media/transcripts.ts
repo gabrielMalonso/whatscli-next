@@ -1,5 +1,6 @@
 import type { Said, transcribe } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
+import { Listeners } from '../listeners.ts';
 import { failureOf, requestOf } from './files.ts';
 import type { Failed } from './files.ts';
 import { keyOf } from './saves.ts';
@@ -40,19 +41,14 @@ export function told(failed: Failed): {
  * The words of voice messages, for as long as the app runs. This is the only place that keeps
  * them, and it writes nothing to the disk.
  */
-export class Transcripts {
+export class Transcripts extends Listeners {
   private readonly entries = new Map<string, Transcript>();
-  private readonly listeners = new Set<() => void>();
   private readonly ask: typeof transcribe;
 
   constructor(ask: typeof transcribe) {
+    super();
     this.ask = ask;
   }
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
 
   readonly get = (account: string, message: Message): Transcript | null =>
     this.entries.get(keyOf(account, message)) ?? null;
@@ -95,6 +91,6 @@ export class Transcripts {
   private put(key: string, transcript: Transcript | null): void {
     if (transcript) this.entries.set(key, transcript);
     else this.entries.delete(key);
-    for (const listener of this.listeners) listener();
+    this.tell();
   }
 }

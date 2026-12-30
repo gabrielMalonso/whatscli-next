@@ -4,6 +4,7 @@ import type { ChatAddress, Selector } from '../conversation/address.ts';
 import { pinKey } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { record as fields } from '../json.ts';
+import { Listeners } from '../listeners.ts';
 import type { Favoring } from '../stickers/favoring.ts';
 import { Toasts } from '../toasts/toasts.ts';
 import type { About, Toast } from '../toasts/toasts.ts';
@@ -154,7 +155,7 @@ const isAccepted = ({ acceptance }: Record<string, unknown>): boolean =>
  * action is asked once, and nothing shows as done before the runtime says so. Only archiving,
  * reading and pinning a chat show at once, by the owner's decision: see marking.ts.
  */
-export class Doing {
+export class Doing extends Listeners {
   private readonly act: Act;
   private readonly account: string;
   private readonly onWaiting: () => void;
@@ -162,7 +163,6 @@ export class Doing {
   waiting = 0;
   /** Its hearts, once something shows them. */
   favoring?: Favoring;
-  private readonly listeners = new Set<() => void>();
   /** What each message is being reacted with, by its key; null removes. */
   private reactions: ReadonlyMap<string, string | null> = new Map();
   /** What is being done to messages, by their key. */
@@ -187,18 +187,11 @@ export class Doing {
     onWaiting = () => {},
     toasts = new Toasts(),
   ) {
+    super();
     this.act = act;
     this.account = account;
     this.onWaiting = onWaiting;
     this.toasts = toasts;
-  }
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
-  private changed(): void {
-    for (const listener of this.listeners) listener();
   }
 
   /** The same map until something changes. */
@@ -214,11 +207,11 @@ export class Doing {
   readonly full = (): boolean => this.noRoom;
   readonly showFull = (): void => {
     this.noRoom = true;
-    this.changed();
+    this.tell();
   };
   readonly closeFull = (): void => {
     this.noRoom = false;
-    this.changed();
+    this.tell();
   };
 
   /** What was refused. It stays until the person closes it, as the next one. */
@@ -307,7 +300,7 @@ export class Doing {
       if (change) changes.set(key, change);
       else changes.delete(key);
     this.changes = changes;
-    this.changed();
+    this.tell();
   }
 
   private setReaction(key: string, emoji: string | null | undefined): void {
@@ -315,7 +308,7 @@ export class Doing {
     if (emoji === undefined) reactions.delete(key);
     else reactions.set(key, emoji);
     this.reactions = reactions;
-    this.changed();
+    this.tell();
   }
 
   /**
