@@ -76,7 +76,12 @@ const agents = new Agents(call, everyone, accounts);
 const lists = new Lists(call, everyone, snoozes, pendings);
 const choices = new Choices(accounts, lists);
 const sentSound = new SentSound(call, chime);
-const writings = new Writings(everyone.reached(act), call, sentSound);
+const writings = new Writings(
+  everyone.reached(act),
+  call,
+  holdClosing('text'),
+  { sound: sentSound },
+);
 refuseStrayFiles();
 followKeyboard();
 beTitleBar();
@@ -126,7 +131,9 @@ const sayWaiting = (): void => {
   const text =
     recordings.holds() || shippings.holds()
       ? 'Há um áudio que não foi enviado. Feche de novo para sair sem ele.'
-      : 'Ainda há uma ação a caminho. Feche de novo para sair assim mesmo.';
+      : writings.waits()
+        ? 'Há uma mensagem que ainda não foi enviada. Feche de novo para sair sem ela.'
+        : 'Ainda há uma ação a caminho. Feche de novo para sair assim mesmo.';
   toasts.say({ account: null, kind: 'warning', text }, longMs);
 };
 const order = new Order(accounts, arrangeAccounts, toasts);
@@ -174,6 +181,7 @@ subscribe(
   choices.open,
   (account) => {
     accounts.remove(account);
+    writings.forget(account);
     markings.forget(account);
     glances.forget(account);
   },

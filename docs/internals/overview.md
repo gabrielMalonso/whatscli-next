@@ -230,6 +230,8 @@ A client of the socket can ask to be answered when something changes, instead of
 - a connection that is not open. The SDK refuses to write to one that it is closing, up to 30 s before it tells anybody that it closed. The runtime looks at that before each command: a new send is then refused with `connection-not-open` and nothing is recorded, and a [queued change](#how-changes-wait) waits for the next connection;
 - a connection that closed while a question waited.
 
+An answer to an own message in a group, a reaction and a pin read the group before anything is recorded. The same errors there refuse the command with `connection-not-open`, and its key stays free.
+
 **What stays in doubt**: a writing that fails or never ends, a broken connection that the SDK reports in the same way for a question and for the message (`ECONNRESET`), and a message that was written to a connection that was already dead. The last one happens to a person who got a message some minutes before, because the SDK then knows the devices and asks nothing: the record is `sdk-returned`, without an acceptance.
 
 **The SDK has no hook at the writing itself**, so there is no direct proof. `connection-lost` › "the SDK asks nothing after it writes a …" fails if a new SDK changes that order. A change of the app state is never judged this way: its question is the change.

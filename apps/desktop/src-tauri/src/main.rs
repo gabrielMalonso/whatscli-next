@@ -79,6 +79,8 @@ struct Shell {
     listener: Arc<Listener>,
     /// The page still has something to send.
     waiting: AtomicBool,
+    /// Some of it would also be lost with its account. A text would not: it goes back to its box.
+    busy: AtomicBool,
     /// When the person heard that closing now means not seeing how an action ends.
     warned: Mutex<Option<Instant>>,
     /// A chat whose notification was clicked before there was a page to open it.
@@ -445,8 +447,9 @@ async fn send_media(
 
 /// What waits its turn in the page is on no socket yet, and closing would lose it unseen.
 #[tauri::command]
-fn set_waiting(shell: State<'_, Shell>, waiting: bool) {
+fn set_waiting(shell: State<'_, Shell>, waiting: bool, busy: bool) {
     shell.waiting.store(waiting, Ordering::Relaxed);
+    shell.busy.store(busy, Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -603,6 +606,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         bridge,
         listener,
         waiting: AtomicBool::new(false),
+        busy: AtomicBool::new(false),
         warned: Mutex::default(),
         #[cfg(target_os = "macos")]
         clicked: Mutex::default(),

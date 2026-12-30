@@ -187,6 +187,10 @@ function Open({
     people,
     section,
     onReply,
+    giveUpOf: ({ key }) =>
+      outgoing.some((item) => item.key === key && item.state === 'waiting')
+        ? () => writing.giveUp(key)
+        : null,
   });
   const { acting, chosen, picks, edited } = acts;
   /** Whose card is open, and where. */
@@ -235,7 +239,7 @@ function Open({
   const latest = (message: Message) =>
     messages.find(({ key }) => key === message.key) ?? message;
   const sendText = () =>
-    writing.send(jid, online, (message) => quotable(latest(message), chat));
+    writing.send(jid, (message) => quotable(latest(message), chat));
   const joinedNow = jids.length > 1;
   const onFiles: OnFiles = (files, as, folders) => {
     void shipping.add(holder, joinedNow, files, as, folders);

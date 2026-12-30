@@ -90,6 +90,33 @@ test(
   }),
 );
 
+for (const [loss, lose] of Object.entries(losses).filter(
+  // The others come after the group was read, as the message is being sent.
+  ([loss]) => !/devices|keys|between/.test(loss),
+))
+  test(
+    `${loss}: an answer to an own message in a group is refused, and its key stays free`,
+    over(async (f) => {
+      lose(f);
+      const quote = { id: 'mine', fromMe: true };
+      const command = { ...text, jid: GROUP, quote };
+      await assert.rejects(f.execute(command), (error) => {
+        assert.partialDeepStrictEqual(
+          { ...(error as object) },
+          {
+            code: 'PRECONDITION_FAILED',
+            details: { reason: 'connection-not-open', next: 'status' },
+          },
+        );
+        return true;
+      });
+      assert.equal(
+        await f.execute({ command: 'request', key: command.key }),
+        null,
+      );
+    }),
+  );
+
 test(
   'a message written to a dead connection stays in doubt',
   over(async (f) => {

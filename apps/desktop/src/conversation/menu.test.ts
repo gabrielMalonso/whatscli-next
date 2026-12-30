@@ -33,6 +33,7 @@ const idle = {
   onPin: nothing,
   onEdit: nothing,
   onDelete: nothing,
+  onGiveUp: null,
 };
 
 function setup() {
