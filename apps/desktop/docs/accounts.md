@@ -78,8 +78,8 @@ There is no field for a password or key: any unknown field is refused, and then 
 ## What the app does with an account
 
 - **Another machine**: it runs the system's `ssh` with your own configuration, without prompts, and forwards only that account's control socket into a private temporary directory. With `account`, it first asks the host for its state directory. It reconnects after a drop. The tunnel ends with the app, even if the app crashes or is killed. Any `LocalForward` in your configuration for that host is opened too, so two accounts on such a host conflict: use a `Host` entry without it.
-- **The number**: before anything else, and again after every reconnection, the app asks the runtime which account it holds. If it is not `expectAccount`, it reads nothing from it. Every later request also names the expected account, so the runtime itself refuses a mismatch.
-- **Closed lists**, once it is in the list: what reads (`ReadCommand` in `crates/bridge/src/protocol.rs`), what acts (`ActionCommand` in `action.rs`), the files, and starting, stopping and pairing the account itself. Any other command is refused before a socket is opened.
+- **The number**: before anything else, and again after every reconnection, the app asks the runtime which account it holds. If it is not `expectAccount`, it reads nothing from it. Every later read and action also names the expected account, so the runtime itself refuses a mismatch.
+- **Closed lists**: what reads (`ReadCommand` in `crates/bridge/src/protocol.rs`), what acts (`ActionCommand` in `action.rs`), the files (`download` and `send-media`), and what stops, pairs or unlinks the account itself (`PowerCommand` in `power.rs`, which the interface cannot reach by name). Any other command is refused before a socket is opened.
 
 ## Hearing of a change
 
