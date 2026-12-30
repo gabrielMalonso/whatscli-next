@@ -8,6 +8,7 @@ import {
   itemsOf,
   kindOf,
   mediaKind,
+  onceNotice,
 } from '../conversation/message.ts';
 import type { Message, Sender } from '../conversation/message.ts';
 import type { People } from '../conversation/people.ts';
@@ -154,6 +155,14 @@ function Carried({ account, message }: { account: string; message: Message }) {
 function Said({ account, message }: { account: string; message: Message }) {
   if (message.deletion)
     return <Line icon="blocked" words={goneText(message.deletion)} />;
+  if (message.viewOnce) {
+    const kind = mediaKind(message.contentType);
+    return kind ? (
+      <Line icon={kind[0]} words={onceNotice} />
+    ) : (
+      <span className="aside">{onceNotice}</span>
+    );
+  }
   if (kindOf(message) === 'waiting')
     return <Line icon="clock" words="Aguardando esta mensagem" />;
   const { text, mentions, card, contentType } = message;

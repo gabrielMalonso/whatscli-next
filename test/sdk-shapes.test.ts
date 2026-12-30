@@ -232,6 +232,24 @@ const ingestion: Record<string, (fixture: Fixture) => Promise<void> | void> = {
   // reads null from its prototype.
   'placeholder-resend-late': (found) =>
     placeholder(found, 'FICTIONAL-PLACEHOLDER-LATE'),
+  async 'view-once-unavailable'({ steps }) {
+    const cli = cliRuntime();
+    try {
+      cli.replay(steps);
+      const [row] = await cli.messages(jids.anaLid);
+      assert.deepEqual(
+        [row?.id, row?.viewOnce, row?.contentType, row?.stubType, row?.media],
+        ['FICTIONAL-ONCE', true, null, null, null],
+      );
+      // Nobody read it here, so it still holds the guarded mutations.
+      assert.equal(
+        (await cli.chat(jids.anaLid))?.latestIncoming?.available,
+        false,
+      );
+    } finally {
+      await cli.close();
+    }
+  },
   // The SDK drops its result, but passes the whole answer on first.
   async 'sticker-reupload'({ steps }) {
     const cli = cliRuntime();
@@ -648,6 +666,8 @@ async function placeholder({ steps }: Fixture, id: string) {
       (await cli.chat(jids.anaLid))?.latestIncoming?.available,
       false,
     );
+    // Missing content alone never says that it is to be seen once.
+    assert.equal((await cli.messages(jids.anaLid))[0]?.viewOnce, undefined);
     cli.replay(resend);
     assert.deepEqual(text(await cli.messages(jids.anaLid)), {
       [id]: 'Reenviada pelo telefone',

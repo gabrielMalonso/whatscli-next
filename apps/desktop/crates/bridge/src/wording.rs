@@ -217,6 +217,8 @@ pub struct Message {
     stub_type: Option<i64>,
     edit_of: Option<IgnoredAny>,
     media: Option<Media>,
+    /// To be seen once, and its content did not come. Else `media` says it.
+    view_once: Option<bool>,
     contacts: Option<Cards>,
 }
 
@@ -229,6 +231,7 @@ struct Deletion {
 #[serde(rename_all = "camelCase")]
 struct Media {
     file_name: Option<String>,
+    view_once: Option<bool>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -243,6 +246,9 @@ struct Card {
     display_name: Option<String>,
     name: Option<String>,
 }
+
+/// What a message to be seen once says, as in the interface (`onceNotice` of `message.ts`).
+const ONCE: &str = "Visualização única · abra no celular";
 
 /// A message that took longer than this to be stored is an old one.
 const OLD_SECONDS: i64 = 300;
@@ -267,18 +273,25 @@ impl Message {
             .is_some_and(|deletion| deletion.source.is_some())
     }
 
+    /// To be seen once, on the phone.
+    fn is_once(&self) -> bool {
+        let media = self.media.as_ref().and_then(|media| media.view_once);
+        self.view_once == Some(true) || media == Some(true)
+    }
+
     /// Something a person wrote just now, readable, and not an edit or a notice. `stored` is
     /// when the runtime journaled it, in milliseconds.
     pub fn is_new(&self, stored: i64) -> bool {
         !self.from_me
             && !self.is_deleted()
             && self.edit_of.is_none()
-            // Any stub is a system notice, or content that did not come yet.
-            && self.stub_type.unwrap_or(0) == 0
-            && self
-                .content_type
-                .as_deref()
-                .is_some_and(|kind| !NOTICES.contains(&kind))
+            // Any stub is a system notice, or content that did not come yet. What is to be seen
+            // once never brings it.
+            && (self.stub_type.unwrap_or(0) == 0 || self.is_once())
+            && match self.content_type.as_deref() {
+                Some(kind) => !NOTICES.contains(&kind),
+                None => self.is_once(),
+            }
             && self
                 .timestamp
                 .is_some_and(|at| stored / 1000 - at <= OLD_SECONDS)
@@ -321,6 +334,10 @@ impl Message {
     }
 
     pub fn body(&self, names: &Names) -> String {
+        if self.is_once() {
+            let kind = self.content_type.as_deref().and_then(media_kind);
+            return kind.map_or_else(|| ONCE.to_owned(), |(icon, _)| format!("{icon} {ONCE}"));
+        }
         let said = self.text.as_deref().map(clean);
         let said = said.and_then(|text| shorten(&names.put_in(&text)));
         let Some((icon, kind)) = self.content_type.as_deref().and_then(media_kind) else {
@@ -519,6 +536,9 @@ mod tests {
         ] {
             assert!(!message(change).is_new(at), "{what}");
         }
+        // Its content never comes.
+        let once = json!({ "contentType": null, "text": null, "viewOnce": true });
+        assert!(message(once).is_new(at));
     }
 
     #[test]
@@ -544,6 +564,10 @@ mod tests {
         assert_eq!(body(file), "📄 a.pdf");
         let card = json!({ "text": null, "contentType": "contactMessage", "contacts": { "cards": [{ "displayName": null, "name": "Bia" }] } });
         assert_eq!(body(card), "👤 Bia");
+        let once = json!({ "text": "Legenda", "contentType": "imageMessage", "media": { "fileName": null, "viewOnce": true } });
+        assert_eq!(body(once), "📷 Visualização única · abra no celular");
+        let bare = json!({ "text": null, "contentType": null, "viewOnce": true });
+        assert_eq!(body(bare), "Visualização única · abra no celular");
         let long = body(json!({ "text": "é".repeat(1000) }));
         assert_eq!(long.chars().count(), KEPT + 1);
     }

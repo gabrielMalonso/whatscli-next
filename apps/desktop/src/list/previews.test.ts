@@ -79,6 +79,34 @@ test('says who, the kind and the text, as text', () => {
   );
 });
 
+test('one to be seen once says the same as in the conversation, before and after it is read', () => {
+  const notice = 'Visualização única · abra no celular';
+  const bare = { contentType: null, text: null, viewOnce: true };
+  const photo = {
+    contentType: 'imageMessage',
+    text: 'Legenda',
+    media: { viewOnce: true },
+  };
+  for (const [said, icon, note] of [
+    [bare, null, true],
+    [photo, 'image', false],
+  ] as const) {
+    const read = line([message(said)]);
+    assert.deepEqual(
+      [read.text, read.icon, read.note],
+      [`Dona: ${notice}`, icon, note],
+    );
+    const row = chat({ lastMessage: { id: 'm', fromMe: false, ...said } });
+    const { text } = preview(
+      row,
+      undefined,
+      () => '',
+      () => false,
+    );
+    assert.deepEqual(text, [{ text: notice }]);
+  }
+});
+
 test('the row of a chat shows no ticks for a deleted message', () => {
   const own = { fromMe: true, status: 3 };
   const status = (extra: object) =>
