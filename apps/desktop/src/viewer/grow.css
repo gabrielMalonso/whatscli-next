@@ -46,7 +46,6 @@
 
   > div {
     height: 100%;
-    background: var(--veil-photo);
     animation: motion-gone var(--time-photo-back) ease-out forwards;
   }
 

@@ -84,7 +84,8 @@ export function goBack(
   picture.ariaHidden = 'true';
   picture.inert = true;
   const shade = document.createElement('div');
-  shade.style.opacity = getComputedStyle(viewer, '::backdrop').opacity;
+  const { opacity, backgroundColor } = getComputedStyle(viewer, '::backdrop');
+  Object.assign(shade.style, { opacity, backgroundColor });
   picture.append(shade);
 
   const large = photoIn(viewer);

@@ -39,7 +39,7 @@
       auto;
   }
 
-  /* In the strip along the top of the window. The name is in its middle, and shrinks first. */
+  /* All of the strip along the top, to its ends: on macOS it drags the window. The name is in its middle, and shrinks first. */
   > header {
     position: relative;
     display: grid;
@@ -49,7 +49,9 @@
     align-items: center;
     justify-self: stretch;
     height: var(--strip);
-    padding-left: max(0px, var(--buttons-width) - var(--space-large));
+    margin: 0 calc(-1 * var(--space-large));
+    padding: 0 var(--space-large) 0
+      max(var(--space-large), var(--buttons-width));
   }
 
   .naming {
