@@ -17,6 +17,7 @@ import {
   fileNameOf,
   inPlace,
   isPdf,
+  isPicture,
   levelsOf,
   paperOf,
   ratioOf,
@@ -539,6 +540,11 @@ test('what the sender declared is only a hint', () => {
     message('x', { contentType: 'documentMessage', media }).media!;
   assert.equal(isPdf(file({ fileName: 'NOTA.PDF' })), true);
   assert.equal(isPdf(file({ fileName: 'nota.pdf.exe' })), false);
+  assert.equal(isPicture(file({ fileName: 'PLANTA.JPG' })), true);
+  assert.equal(isPicture(file({ mimetype: 'image/png' })), true);
+  // No web view of the app draws these, or they are something else.
+  for (const fileName of ['foto.heic', 'desenho.svg', 'foto.jpg.exe'])
+    assert.equal(isPicture(file({ fileName })), false);
   assert.equal(ratioOf({ width: 900, height: 1200 }), 0.75);
   assert.equal(ratioOf({ width: 1, height: 9000 }), 0.5);
   assert.equal(ratioOf({ width: null, height: 100 }), 1);

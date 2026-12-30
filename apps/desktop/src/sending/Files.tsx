@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { size } from '../conversation/message.ts';
 import { IconButton } from '../list/IconButton.tsx';
 import { Icon } from '../list/icons.tsx';
 import { Paper } from '../media/Card.tsx';
 import { duration, paperOf } from '../media/look.ts';
-import { closeOver } from '../media/scene.tsx';
+import { useViewer } from '../viewer/ready.ts';
 import { mediaOf } from './attached.ts';
 import type { Attached } from './attached.ts';
 import type { Shipping, Tray } from './shipping.ts';
@@ -32,38 +32,28 @@ const measures = ({ seconds, blob }: Attached): string =>
     .filter(Boolean)
     .join(' · ');
 
-/** A photo as it goes, or the beginning of a video, over the window. */
+/** A photo as it goes, or the beginning of a video, over the app. */
 function Large({ file, onClose }: { file: Attached; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current!.showModal(), []);
+  const viewer = useViewer();
+  if (!viewer) return null;
   return (
-    <dialog
-      ref={dialog}
-      className="viewer reading"
-      aria-label={file.name}
+    <viewer.Frame
+      name={file.name}
+      className="reading"
+      title={
+        <>
+          <span className="file" dir="auto">
+            {file.name}
+          </span>
+          <span className="size">{measures(file)}</span>
+        </>
+      }
       onClose={onClose}
-      onClick={(event) => {
-        if (!(event.target as Element).closest('img, button')) closeOver(event);
-      }}
     >
-      <header>
-        <span className="file" dir="auto">
-          {file.name}
-        </span>
-        <span className="size">{measures(file)}</span>
-        <button
-          type="button"
-          className="only-icon"
-          aria-label="Fechar"
-          onClick={closeOver}
-        >
-          <Icon name="close" />
-        </button>
-      </header>
       <figure>
         <img draggable={false} src={file.picture!.url} alt={file.name} />
       </figure>
-    </dialog>
+    </viewer.Frame>
   );
 }
 

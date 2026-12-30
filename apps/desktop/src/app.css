@@ -496,16 +496,6 @@ textarea + scroll-bar > i {
   margin-top: calc(var(--strip) + var(--separator));
 }
 
-/* The buttons of an open photo or file, and its date, are in the strip too. */
-.conversation .viewer[open] > header {
-  justify-self: stretch;
-  width: auto;
-  height: var(--strip);
-  margin: calc(-1 * var(--space-large)) calc(-1 * var(--space-large)) 0;
-  padding: 0 var(--space-large) 0
-    calc(var(--space-large) + var(--buttons-width));
-}
-
 .details h1 {
   margin-bottom: var(--space-large);
   font-size: var(--font-size-name);

@@ -249,8 +249,9 @@ pub fn archive() -> Value {
     other("Fotos da feira.zip", "application/zip")
 }
 
+/// A photo that goes as a file.
 pub fn drawing() -> Value {
-    other("Planta do farol.png", "image/png")
+    document("Planta do farol.jpg", "image/jpeg", WIDE, None)
 }
 
 fn is(message: &Value, kind: &str) -> bool {
@@ -347,6 +348,7 @@ fn bytes_of(message: &Value) -> Option<&'static [u8]> {
         ("videoMessage", LARGE.as_slice()),
         ("videoMessage", BROKEN_CLIP),
         ("ptvMessage", NOTE),
+        ("documentMessage", WIDE),
         ("documentMessage", PAPER),
         ("documentMessage", PRETENDER),
         ("documentMessage", SHEET),
