@@ -53,7 +53,14 @@ export class Newcomer {
         if (!line.endsWith('\n')) return;
         const command = JSON.parse(line) as Command;
         this.commands.push(command);
-        void this.answer(line, command).then((answer) => client.end(answer));
+        void this.answer(line, command).then(
+          (answer) => client.end(answer),
+          (error: unknown) => {
+            // Until this one is down, the scenario fails for it.
+            if (this.server === server) throw error;
+            client.destroy();
+          },
+        );
       });
     });
     await new Promise<void>((resolve) => server.listen(socket, resolve));

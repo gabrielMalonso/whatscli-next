@@ -26,8 +26,10 @@ const look = (page: Page, area: string) =>
     };
   }, area);
 
-const seen = (page: Page, area: string) =>
+/** It goes a second after what woke it, which a slow machine can miss: each look wakes it again. */
+const seen = (page: Page, area: string, wake: () => Promise<void>) =>
   until(`the bar of ${area}`, async () => {
+    await wake();
     const { thumb, ...rest } = await look(page, area);
     return thumb && { ...rest, thumb };
   });
@@ -49,8 +51,10 @@ scenario(
     await page.resize(960, 480);
     await filter(page, 'Tudo');
     const list = '#chats';
-    await page.point({ x: 200, y: 300 });
-    const before = await seen(page, list);
+    let x0 = 200;
+    const before = await seen(page, list, () =>
+      page.point({ x: x0++, y: 300 }),
+    );
     assert.equal(before.room, 0);
     assert.equal(before.at, 0);
 
@@ -68,6 +72,8 @@ scenario(
 
     // Below the thumb. It stays while the mouse is there.
     const below = { x, y: before.top + before.view - 12 };
+    await page.point(below);
+    await until('the bar', async () => (await look(page, list)).thumb);
     await page.point(below, 'down');
     await page.point(below, 'up');
     await until('a page lower', async () => (await look(page, list)).at > 40);
@@ -94,10 +100,15 @@ scenario(
     await openChat(page, 'Clube do Balão');
     await page.resize(960, 480);
     const area = '.area';
-    await page.wheel(await history(page), -100);
-    const { thumb, room } = await seen(page, area);
+    const over = await history(page);
+    const { thumb, room } = await seen(page, area, () =>
+      page.wheel(over, -100),
+    );
     assert.equal(room, 0);
     const y = (thumb.top + thumb.end) / 2;
+    // It stays while the mouse is on it.
+    await page.point({ x: thumb.x, y });
+    await until('the thumb thicker', async () => (await look(page, area)).over);
     await page.point({ x: thumb.x, y }, 'down');
     const rows = () =>
       page.run(() => document.querySelectorAll('.area [data-key]').length);
