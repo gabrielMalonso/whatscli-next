@@ -1,6 +1,7 @@
 import { normalizeMessageContent, toNumber } from 'baileys';
 import type { AnyMessageContent, WAMessageKey, proto } from 'baileys';
 import { refuse } from './errors.js';
+import { isWritten } from './mentions.js';
 import { isViewOnce, mentionsOf, messageOutput } from './output.js';
 import type { MessageSelector } from './protocol.js';
 import type { ReactionTarget } from './reaction.js';
@@ -72,7 +73,7 @@ export function editTarget(
     (one) => receiptUserJid(one) ?? [],
   );
   const mentions = [...new Set(mentioned)].filter((jid) =>
-    new RegExp(`@${jid.slice(0, jid.indexOf('@'))}(?!\\d)`).test(text),
+    isWritten(jid, text),
   );
   return {
     target: { jid, id, fromMe, participant: null },

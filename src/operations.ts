@@ -12,6 +12,10 @@ import { sameSelector } from './quoted-text.js';
 import type { QuoteSnapshot } from './quoted-text.js';
 import type { ReactionTarget } from './reaction.js';
 
+type Mentioning = { mentions?: string[] };
+const sameMentions = (a: Mentioning, b: Mentioning): boolean =>
+  JSON.stringify(a.mentions) === JSON.stringify(b.mentions);
+
 function sameOperation(prior: Operation, operation: Operation): boolean {
   if (prior.jid !== operation.jid) return false;
   switch (prior.kind) {
@@ -19,6 +23,7 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
       return (
         operation.kind === 'send' &&
         prior.text === operation.text &&
+        sameMentions(prior, operation) &&
         sameSelector(prior.quote, operation.quote)
       );
     case 'react':
@@ -90,6 +95,7 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         prior.gif === operation.gif &&
         prior.voice === operation.voice &&
         prior.withoutSound === operation.withoutSound &&
+        sameMentions(prior, operation) &&
         sameSelector(prior.quote, operation.quote)
       );
     // What is taken from the source is read once, when the key is new.

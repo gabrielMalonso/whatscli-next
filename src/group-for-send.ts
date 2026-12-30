@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { jidNormalizedUser } from 'baileys';
 import type { GroupMetadata, WASocket } from 'baileys';
+import { refuse } from './errors.js';
 
 /** Ample for the work between the two, some milliseconds; after the upload of a file it is read again. */
 const FRESH_MS = 50;
@@ -48,4 +50,24 @@ export function groupForSend(socket: WASocket | undefined, jid: string) {
     Date.now() < read.until
     ? read.metadata
     : undefined;
+}
+
+/** Refuses a mention of who is not in the group, under the JID by which the group names its people. */
+export function checkMentioned(
+  { participants, isCommunityAnnounce }: GroupMetadata,
+  mentions: string[],
+): void {
+  if (isCommunityAnnounce)
+    refuse(
+      'community-announcement-group',
+      'WhatsApp does not mention people in a community announcement group; nothing was sent',
+    );
+  const members = new Set(participants.map(({ id }) => jidNormalizedUser(id)));
+  const missing = mentions.filter((jid) => !members.has(jid));
+  if (missing.length)
+    refuse(
+      'mentioned-not-in-group',
+      'Someone mentioned is not in the group, or is there under another JID; nothing was sent',
+      { mentions: missing },
+    );
 }

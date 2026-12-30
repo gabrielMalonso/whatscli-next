@@ -1,6 +1,7 @@
 import { CommandError } from './errors.js';
 import { recipientJid } from './identity.js';
 import type { MediaTransfer } from './media-upload.js';
+import { mentioning } from './mentions.js';
 import { boolean, exactMessage, integer, string } from './request-fields.js';
 import type { MessageSelector } from './request-fields.js';
 import { MAX_STICKER_BYTES, stickerTooLarge } from './sticker.js';
@@ -23,6 +24,8 @@ export type MediaRequest = {
   sha256: string;
   fileName?: string;
   gif?: true;
+  /** Who the caption names. */
+  mentions?: string[];
   quote?: MessageSelector;
   /** What the client measured, for the preview; a small JPEG in base64. */
   thumbnail?: string;
@@ -137,7 +140,10 @@ export function mediaFile(value: Record<string, unknown>): MediaRequest {
         };
   if ((value.width === undefined) !== (value.height === undefined))
     throw new CommandError('INVALID_ARGUMENT', 'width and height go together');
-  const { caption = '', thumbnail, gif } = value;
+  const jid = recipientJid(string(value.jid, 'jid'));
+  const { caption: given = '', thumbnail, gif } = value;
+  const mentioned = mentioning(given, 'caption', jid);
+  const caption = mentioned?.text ?? given;
   if (typeof caption !== 'string' || Buffer.byteLength(caption) > 65536)
     throw new CommandError(
       'INVALID_ARGUMENT',
@@ -150,7 +156,7 @@ export function mediaFile(value: Record<string, unknown>): MediaRequest {
     throw stickerTooLarge();
   return {
     command: 'send-media',
-    jid: recipientJid(string(value.jid, 'jid')),
+    jid,
     key: string(value.key, 'key'),
     media,
     mime,
@@ -165,6 +171,7 @@ export function mediaFile(value: Record<string, unknown>): MediaRequest {
     ...(media === 'document' ? { fileName: fileName(value.fileName) } : {}),
     ...(gif ? { gif } : {}),
     ...(voice ? { voice } : {}),
+    ...(mentioned ? { mentions: mentioned.mentions } : {}),
     ...(value.quote === undefined
       ? {}
       : { quote: exactMessage(value.quote, 'quote') }),
