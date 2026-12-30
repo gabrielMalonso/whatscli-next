@@ -10,7 +10,7 @@ node dist/src/cli.js contacts --query 'Example' --limit 20
 
 ## Resolve a phone number (`resolve`)
 
-Requires an open connection and `+` followed by 8–15 digits (nonzero start; no punctuation or inferred country codes). Uses Baileys `onWhatsApp`.
+Requires an open connection and `+` followed by 8–15 digits (nonzero start; no punctuation or inferred country codes). It asks what Baileys `onWhatsApp` asks, and keeps WhatsApp's own word.
 
 | `data.status` | Meaning                                                                                                                                                                       |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -18,7 +18,7 @@ Requires an open connection and `+` followed by 8–15 digits (nonzero start; no
 | `unknown`     | Missing, partial, ambiguous, mismatched, or failed SDK response (`data.jid: null`).                                                                                           |
 
 - Always check `data.status`, not just `ok: true`.
-- A number without WhatsApp also returns `unknown` (`reason: "missing-or-partial-response"`), because the SDK drops negative answers. `unknown` never proves that a number has no WhatsApp.
+- `unknown` never proves that a number has no WhatsApp. `data.reason` says what came: `whatsapp-answered-out` (WhatsApp answered `out` for that number, which should mean that it has no WhatsApp, but this was not checked with a real account yet), `missing-or-partial-response`, `alternate-jid-not-accepted`, `sdk-query-failed` or `conflicting-pn-lid-associations`. Runtimes from before 2026-12-30 give `missing-or-partial-response` for an `out` too.
 - Confirmed verification persists locally and authorizes first contact to that **exact** PN JID (never to an unobserved LID alias, and never bypassing `--allow-jid`).
 - A later lookup without an affirmative match revokes prior verification (for Brazilian mobiles, under both 8- and 9-digit spellings). Verification never creates an observed chat.
 

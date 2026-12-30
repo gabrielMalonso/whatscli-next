@@ -533,6 +533,8 @@ impl World {
             (false, forwarded(deletion("revoke"))),
             (true, deletion("chat-delete-boundary")),
             (false, json!({ "contentType": null, "stubType": 2 })),
+            // To be seen once, and only the phone has what it is.
+            (false, json!({ "contentType": null, "viewOnce": true })),
             (
                 true,
                 json!({ "status": 4, "text": "Várias reações", "reactions": [

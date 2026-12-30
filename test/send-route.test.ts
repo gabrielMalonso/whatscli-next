@@ -30,6 +30,7 @@ import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import type { RequestRecord } from '../src/store.js';
 import { appStateSeam, patchIntent, patchReply } from './fixtures/app-state.js';
+import { phoneAnswer } from './fixtures/phone-answer.js';
 import { formatResponse } from '../src/response.js';
 import { gate, runCli, sdkMessageOrDocument, temporary } from './helpers.js';
 
@@ -79,7 +80,6 @@ function fixture(
         end: async () => {
           events.emit('connection.update', { connection: 'close' });
         },
-        onWhatsApp: async () => [{ jid: pn, exists: true }],
         ...appState.one,
         appPatch: async (...[patch]: Parameters<WASocket['appPatch']>) => {
           marks.push(patchIntent(patch));
@@ -93,6 +93,8 @@ function fixture(
           },
         },
         executeUSyncQuery: async (query: USyncQuery) => {
+          if (query.protocols[0]?.name === 'contact')
+            return phoneAnswer(query, [{ jid: pn, type: 'in' }]);
           queries++;
           queryStarted.release();
           assert.deepEqual(
