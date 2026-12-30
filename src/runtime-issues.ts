@@ -9,6 +9,7 @@ import type {
   Recovery,
   RecoveryClock,
 } from './health.js';
+import { record } from './request-fields.js';
 import type { Store } from './store.js';
 
 type Source = {
@@ -143,16 +144,12 @@ type IssueRecord = { count: number; firstAt: number | null; lastAt: number };
 /** Malformed or unfamiliar entries are treated as untimed history rather than guessed. */
 function readIssueLog(value: unknown): Map<string, IssueRecord> {
   const log = new Map<string, IssueRecord>();
-  if (value === null || typeof value !== 'object' || Array.isArray(value))
-    return log;
   const time = (value: unknown): value is number =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-  for (const [code, entry] of Object.entries(value)) {
-    if (entry === null || typeof entry !== 'object') continue;
-    const { count, firstAt, lastAt } = entry as Record<string, unknown>;
+  for (const [code, entry] of Object.entries(record(value) ?? {})) {
+    const { count, firstAt, lastAt } = record(entry) ?? {};
     if (
-      typeof count === 'number' &&
-      Number.isSafeInteger(count) &&
+      time(count) &&
       count > 0 &&
       time(lastAt) &&
       (firstAt === null || (time(firstAt) && firstAt <= lastAt))

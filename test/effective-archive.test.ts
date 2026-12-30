@@ -423,7 +423,7 @@ test('a CLI send never creates a chat, replaces an observed false, or applies wi
         2,
       );
       assert.equal(store.chatView(other), null);
-      assert.equal(store.archiveBasis(other), undefined);
+      assert.equal(store.get('archive-basis', other), undefined);
       request(
         'send',
         { kind: 'send', jid: group, text: 'Fictional reply' },
@@ -463,7 +463,7 @@ test('an observation captured before the accepted intent does not override it; a
     respond('arch', 'version-matched');
     request('arch-2', { kind: 'archive', jid: group, value: true });
     assert.equal(store.chatView(group)?.archived, null);
-    assert.equal(store.archiveBasis(group), undefined);
+    assert.equal(store.get('archive-basis', group), undefined);
   } finally {
     store.close();
   }
@@ -515,7 +515,7 @@ test('decision: never-observed chats stay archived null, with no mass archiving 
       );
       ack('send-id');
       assert.equal(store.chatView(untouched)?.archived, null);
-      assert.equal(store.archiveBasis(untouched), undefined);
+      assert.equal(store.get('archive-basis', untouched), undefined);
     } finally {
       store.close();
     }

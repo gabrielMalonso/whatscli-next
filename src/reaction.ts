@@ -1,5 +1,5 @@
 import type { WAMessageKey, WASocket } from 'baileys';
-import { CommandError } from './errors.js';
+import { refuse } from './errors.js';
 import { readForSend } from './group-for-send.js';
 import { messageParticipant } from './output.js';
 import type { MessageSelector } from './protocol.js';
@@ -14,12 +14,6 @@ export type ReactionTarget = Readonly<{
   fromMe: boolean;
   participant: string | null;
 }>;
-
-function refuse(reason: string, message: string): never {
-  throw new CommandError('PRECONDITION_FAILED', message, {
-    details: { reason },
-  });
-}
 
 /** Select one stored message a person can see in this chat, never by guess. */
 export function reactionTarget(

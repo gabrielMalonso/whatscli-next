@@ -13,7 +13,7 @@ import type {
   WAPatchName,
 } from 'baileys';
 import { isLid, isPn } from './identity.js';
-import { soundFrom } from './sticker-sound.js';
+import { encoded, soundFrom } from './sticker-sound.js';
 import type { StickerSound } from './sticker-sound.js';
 import type { RequestRecord } from './store-types.js';
 
@@ -220,8 +220,6 @@ export function favoriteStickerAction({
   const sha256 = Buffer.from(hash, 'base64');
   if (name !== 'favoriteSticker' || !action || sha256.length !== 32)
     return undefined;
-  const text = (bytes: Uint8Array | null | undefined) =>
-    bytes?.length ? Buffer.from(bytes).toString('base64') : null;
   const { StickerAction } = proto.SyncActionValue;
   return {
     sha256: sha256.toString('hex'),
@@ -229,8 +227,8 @@ export function favoriteStickerAction({
     time: optionalNumber(value.timestamp) ?? Date.now(),
     link: {
       directPath: action.directPath || null,
-      mediaKey: text(action.mediaKey),
-      fileEncSha256: text(action.fileEncSha256),
+      mediaKey: encoded(action.mediaKey),
+      fileEncSha256: encoded(action.fileEncSha256),
       mimetype: action.mimetype || null,
       width: action.width || null,
       height: action.height || null,
@@ -238,7 +236,7 @@ export function favoriteStickerAction({
       ...(action.audio
         ? {
             sound: soundFrom(action.audio),
-            record: text(StickerAction.encode(action).finish())!,
+            record: encoded(StickerAction.encode(action).finish())!,
           }
         : {}),
     },

@@ -18,18 +18,18 @@ export type StickerSound = {
   seconds: number | null;
 };
 
-const text = (
+export const encoded = (
   bytes: Uint8Array | null | undefined,
-  encoding: 'base64' | 'hex',
+  encoding: 'base64' | 'hex' = 'base64',
 ) => (bytes?.length ? Buffer.from(bytes).toString(encoding) : null);
 
 export const soundFrom = (
   audio: proto.Message.IAudioMessage | proto.IStickerAudio,
 ): StickerSound => ({
   sha256:
-    audio.fileSha256?.length === 32 ? text(audio.fileSha256, 'hex') : null,
+    audio.fileSha256?.length === 32 ? encoded(audio.fileSha256, 'hex') : null,
   directPath: audio.directPath || null,
-  mediaKey: text(audio.mediaKey, 'base64'),
+  mediaKey: encoded(audio.mediaKey),
   mimetype: audio.mimetype || null,
   seconds: audio.seconds || null,
 });

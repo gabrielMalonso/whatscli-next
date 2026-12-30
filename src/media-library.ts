@@ -18,6 +18,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
 import {
   checkPrivatePath,
   ensurePrivateDirectory,
@@ -167,11 +168,7 @@ export class MediaLibrary {
   /** The same, in memory, for a small file. */
   async whole(sha256: string): Promise<Buffer | undefined> {
     const file = await this.read(sha256);
-    if (!file) return undefined;
-    const chunks: Buffer[] = [];
-    for await (const chunk of file.source as AsyncIterable<Buffer>)
-      chunks.push(chunk);
-    return Buffer.concat(chunks);
+    return file && buffer(file.source);
   }
 
   /**

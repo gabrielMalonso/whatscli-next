@@ -1,9 +1,10 @@
 import { chatModificationToAppPatch, toNumber } from 'baileys';
-import type { WAMessageKey, WAPatchCreate } from 'baileys';
-import { CommandError } from './errors.js';
+import type { WAPatchCreate } from 'baileys';
+import { refuse } from './errors.js';
 import { isLid } from './identity.js';
 import { messageParticipant } from './output.js';
 import type { MessageSelector } from './protocol.js';
+import { reactionKey } from './reaction.js';
 import type { ReactionTarget } from './reaction.js';
 import { receiptUserJid } from './send-route.js';
 import { isReactable } from './store-classify.js';
@@ -11,12 +12,6 @@ import type { Store } from './store.js';
 
 /** Later, the other people's devices can ignore a deletion that the server accepted. */
 const DELETE_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
-
-function refuse(reason: string, message: string): never {
-  throw new CommandError('PRECONDITION_FAILED', message, {
-    details: { reason },
-  });
-}
 
 /** Select one stored message of the account that can still be deleted for everyone. */
 export function deletionTarget(
@@ -81,7 +76,7 @@ export function ownDevicesPatch(
     chatModificationToAppPatch(
       {
         deleteForMe: {
-          key: deletedKey(target),
+          key: reactionKey(target),
           timestamp,
           // Never the file a phone saved in its gallery.
           deleteMedia: false,
@@ -127,15 +122,3 @@ export function bubble(
   const target: ReactionTarget = { jid, id, fromMe, participant };
   return { target, timestamp: toNumber(message.messageTimestamp ?? 0) };
 }
-
-export const deletedKey = ({
-  jid,
-  id,
-  fromMe,
-  participant,
-}: ReactionTarget): WAMessageKey => ({
-  remoteJid: jid,
-  id,
-  fromMe,
-  ...(participant === null ? {} : { participant }),
-});

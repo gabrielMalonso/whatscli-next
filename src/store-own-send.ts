@@ -1,19 +1,16 @@
-import type { StatementSync } from 'node:sqlite';
 import { proto } from 'baileys';
 import type { WAMessageKey, WAMessageUpdate } from 'baileys';
 import { chatKind } from './identity.js';
 import { isPersonMessage } from './store-classify.js';
 import { decode, decodeMessage } from './store-codec.js';
 import { actsOnMessage, isSendOperation } from './store-types.js';
-import type { RequestRecord } from './store-types.js';
+import type { RequestRecord, StoreRecords } from './store-types.js';
 
 /** What the activity of this CLI's own sends needs from the store. */
-type Source = {
-  transaction(work: () => void): void;
-  statement(sql: string): StatementSync;
-  get<T>(category: string, id: string): T | undefined;
-  set(category: string, id: string, value: unknown): void;
-  event(kind: string, data: unknown): void;
+type Source = Pick<
+  StoreRecords,
+  'transaction' | 'statement' | 'get' | 'set' | 'event'
+> & {
   updateMessage(change: WAMessageUpdate): void;
   /** Raises the chat's activity, never lowers it; whether it moved. */
   observeActivity(jid: string, timestamp: number): boolean;

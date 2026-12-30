@@ -25,6 +25,17 @@ export class CommandError extends Error {
   }
 }
 
+/** Refuses a command because of what is stored or known now. */
+export function refuse(
+  reason: string,
+  message: string,
+  more: object = {},
+): never {
+  throw new CommandError('PRECONDITION_FAILED', message, {
+    details: { reason, ...more },
+  });
+}
+
 /** Only explicitly public errors cross the boundary; causes/stacks and arbitrary messages stay private. */
 export function errorResponse(error: unknown): {
   ok: false;

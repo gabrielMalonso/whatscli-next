@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
 import type { WAMessage, WASocket } from 'baileys';
 import type { DatabaseSync } from 'node:sqlite';
 import { createBackup } from './backup.js';
@@ -677,9 +678,7 @@ export class MediaService {
           data: { mimetype: null, bytes: null },
           cancel,
         });
-        const chunks: Buffer[] = [];
-        for await (const chunk of stream.chunks()) chunks.push(chunk);
-        const file = Buffer.concat(chunks);
+        const file = await buffer(stream.chunks());
         if (sha256 && sha256Of(file) !== sha256) continue;
         await this.keepSound(file);
         return file;

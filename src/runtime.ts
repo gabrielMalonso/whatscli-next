@@ -54,7 +54,7 @@ import { decodeAuth, encode, Store } from './store.js';
 import { FOLLOWS_PLAYS } from './voice-plays.js';
 import { formatVersion, sameVersion } from './wa-version.js';
 import type { VersionResolution, VersionResolver } from './wa-version.js';
-import { protocolTag } from './frame-census.js';
+import { tagOf } from './frame-census.js';
 import {
   awaitedReply,
   demandedAckClass,
@@ -106,41 +106,34 @@ export function createRuntime(
       ? undefined
       : recipientJid(options.allowedJid);
   const store = new Store(options.dataDir);
-  try {
-    store.repairAcceptedArchives();
-  } catch {
-    // Rolled back whole; no details, never blocks the start, retried on the next one.
-    store.event('accepted-archives-repair-failed', {});
-  }
+  /** Rolled back whole on a failure; no details, never blocks the start, retried on the next one. */
+  const repair = (failed: string, work: () => void) => {
+    try {
+      work();
+    } catch {
+      store.event(failed, {});
+    }
+  };
+  repair('accepted-archives-repair-failed', () =>
+    store.repairAcceptedArchives(),
+  );
   const auth = sqliteAuth(store);
   store.voicePlays.device = () => auth.state.creds.me?.id;
-  try {
-    store.repairOwnReadReceipts(auth.state.creds.me);
-  } catch {
-    // Rolled back whole, like the archive repair above.
-    store.event('own-read-receipts-repair-failed', {});
-  }
-  try {
-    store.repairEnvelopeArrivals();
-  } catch {
-    // Rolled back whole, like the archive repair above.
-    store.event('envelope-arrivals-repair-failed', {});
-  }
-  try {
-    store.cliReads.repairAcceptedReads();
-  } catch {
-    // Rolled back whole, like the archive repair above.
-    store.event('accepted-reads-repair-failed', {});
-  }
-  try {
+  repair('own-read-receipts-repair-failed', () =>
+    store.repairOwnReadReceipts(auth.state.creds.me),
+  );
+  repair('envelope-arrivals-repair-failed', () =>
+    store.repairEnvelopeArrivals(),
+  );
+  repair('accepted-reads-repair-failed', () =>
+    store.cliReads.repairAcceptedReads(),
+  );
+  repair('unread-bases-seed-failed', () => {
     store.unreadNumber.seed();
     // After the seed, which reads activity as a chat's newest known message: a
     // send there only makes a lower bound weaker, as when it seeds again.
     store.ownSendActivity.fill();
-  } catch {
-    // Rolled back whole, like the archive repair above.
-    store.event('unread-bases-seed-failed', {});
-  }
+  });
   const observability = new Observability(store.directory, 'runtime');
   const processObservation = observeProcess(observability);
   type ExecutionState = {
@@ -669,7 +662,7 @@ export function createRuntime(
         }
         if (!known) {
           unhandledOnSocket = true;
-          const name = protocolTag(tag);
+          const name = tagOf(tag);
           countSignal(unhandledStanzas, name, 'unhandled-stanza', {
             signal: 'unhandled-stanza',
             tag: name,
@@ -1181,10 +1174,7 @@ export function createRuntime(
     directory: store.directory,
     build: buildFingerprint,
     observability,
-    /**
-     * `envelope`, when given, receives response envelope fields beside `data`
-     * (currently `linkedPeer` for chat, messages and incoming).
-     */
+    /** `envelope`, when given, receives envelope fields beside `data`. */
     async execute(
       command: Command,
       context: ObsFields = {},

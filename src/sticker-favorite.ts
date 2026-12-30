@@ -8,7 +8,7 @@ import type { FavoriteRequest } from './media-request.js';
 import { isViewOnce } from './output.js';
 import { messageSticker, stickersWithSound } from './sent-stickers.js';
 import { STICKER_MIME } from './sticker.js';
-import { soundFrom } from './sticker-sound.js';
+import { encoded, soundFrom } from './sticker-sound.js';
 import { StickerSounds } from './sticker-sounds.js';
 import type { Store } from './store.js';
 
@@ -57,12 +57,10 @@ function stickerOf(
   if (media.mimetype !== STICKER_MIME || media.isLottie)
     return 'unsupported-sticker';
   const { audioMessage } = media;
-  const text = (bytes: Uint8Array | null | undefined) =>
-    bytes?.length ? Buffer.from(bytes).toString('base64') : null;
   const link: Link = {
     directPath: media.directPath || null,
-    mediaKey: text(media.mediaKey),
-    fileEncSha256: text(media.fileEncSha256),
+    mediaKey: encoded(media.mediaKey),
+    fileEncSha256: encoded(media.fileEncSha256),
     mimetype: STICKER_MIME,
     width: media.width || null,
     height: media.height || null,

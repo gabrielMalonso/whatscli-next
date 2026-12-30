@@ -4,9 +4,9 @@ import {
   proto,
   toNumber,
 } from 'baileys';
-import type { AuthenticationCreds, WAMessage, WAMessageKey } from 'baileys';
+import type { WAMessage, WAMessageKey } from 'baileys';
 import { isLid } from './identity.js';
-import { ownJids } from './own-jids.js';
+import { storedOwnJids } from './own-jids.js';
 import { isUnaccepted, messageParticipant } from './output.js';
 import { isReactable } from './store-classify.js';
 import { decode, decodeMessage, encode } from './store-codec.js';
@@ -75,21 +75,12 @@ const identity = ({ remoteJid, id, fromMe, participant }: WAMessageKey) =>
 export class MessagePins {
   constructor(private readonly store: Source) {}
 
-  /** The JIDs of the account. */
-  private me(): string[] {
-    const account = this.store.get<Pick<AuthenticationCreds, 'me'>>(
-      'auth',
-      'creds',
-    )?.me;
-    return ownJids(account);
-  }
-
   /** What a message pins or unpins, whatever became of it since. */
   notice(envelope: WAMessage): PinNotice | undefined {
     const pin = pinOf(envelope);
     const jid = envelope.key.remoteJid;
     if (!pin || !jid) return undefined;
-    const me = this.me();
+    const me = storedOwnJids(this.store);
     const group = jid.endsWith('@g.us');
     const named = (fromMe: boolean | null, author?: string | null) => ({
       value: pin.value,
@@ -120,7 +111,7 @@ export class MessagePins {
   private live(jid: string, now: number): Change[] {
     const last = new Map<string, Change>();
     const halves = this.store.halves(jid);
-    const me = this.me();
+    const me = storedOwnJids(this.store);
     for (const half of halves)
       for (const row of this.store
         .statement(

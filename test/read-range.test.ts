@@ -271,7 +271,7 @@ test('a range lists the newest first, and what a read leaves out past 1000 is th
           false,
         );
     });
-    assert.deepEqual(listed(store.chatReadRange(jid)), [
+    assert.deepEqual(listed(store.ranges.chatReadRange(jid)), [
       'in-2',
       'in-1',
       ...Array.from({ length: 998 }, (_, n) => `own-${999 - n}`),
@@ -283,7 +283,7 @@ test('a range lists the newest first, and what a read leaves out past 1000 is th
       },
       false,
     );
-    assert.deepEqual(listed(store.chatArchiveRange(jid)), [
+    assert.deepEqual(listed(store.ranges.chatArchiveRange(jid)), [
       'own-last',
       'own-999',
       'own-998',

@@ -15,7 +15,6 @@ import {
   toNumber,
 } from 'baileys';
 import type {
-  AuthenticationCreds,
   BaileysEventMap,
   Chat,
   ChatUpdate,
@@ -25,9 +24,9 @@ import type {
   WAMessageUpdate,
 } from 'baileys';
 import { recordedResponse } from './app-state.js';
-import { ownJids } from './own-jids.js';
+import { storedOwnJids } from './own-jids.js';
 import type { AppStatePatchResponse, ChatAppStateAction } from './app-state.js';
-import { deletedKey } from './delete-message.js';
+import { reactionKey } from './reaction.js';
 import { newText } from './edit-message.js';
 import { CommandError } from './errors.js';
 import { chatKind, isLid, isPn } from './identity.js';
@@ -37,6 +36,7 @@ import {
   editedContent,
   isMessageEdit,
   messageEditTimestamp,
+  messageSecretOf,
   retainMessageSecret,
   withoutDerivedMessageEdit,
 } from './message-edits.js';
@@ -624,7 +624,6 @@ export class Store {
       event.action.kind === 'archive'
         ? event.action.archived
         : !event.action.read;
-    if (typeof value !== 'boolean') return;
     const sdkReported = this.get<SdkChatState>('sdk-chat-state', jid) ?? {};
     const report = {
       value,
@@ -676,7 +675,7 @@ export class Store {
       const { target } = request;
       for (const half of target ? new Set([target.jid, jid]) : [])
         this.stored.deleteStored(
-          deletedKey({ ...target!, jid: half }),
+          reactionKey({ ...target!, jid: half }),
           'messages.delete',
         );
     } else if (request.operation.kind === 'pin')
@@ -1854,10 +1853,7 @@ export class Store {
     if (this.stored.deletion(target) || this.stored.deletion(envelope.key))
       return;
     const original = this.stored.message(target);
-    const secret =
-      original?.message?.messageContextInfo?.messageSecret ??
-      normalizeMessageContent(original?.message)?.messageContextInfo
-        ?.messageSecret;
+    const secret = messageSecretOf(original?.message);
     const encrypted = !!normalizeMessageContent(envelope.message)
       ?.secretEncryptedMessage;
     if (!original?.message || (encrypted && !secret)) {
@@ -1869,9 +1865,8 @@ export class Store {
       });
       return;
     }
-    const me = this.get<Pick<AuthenticationCreds, 'me'>>('auth', 'creds')?.me;
     const jids = envelope.key.fromMe
-      ? ownJids(me)
+      ? storedOwnJids(this)
       : isPn(envelope.key.remoteJid ?? '') ||
           isLid(envelope.key.remoteJid ?? '')
         ? [envelope.key.remoteJid, envelope.key.remoteJidAlt]
@@ -2100,13 +2095,13 @@ export class Store {
   ): void {
     if (request.operation.kind === 'delete' && request.target)
       this.stored.deleteStored(
-        deletedKey(request.target),
+        reactionKey(request.target),
         'revoke',
         Date.now(),
         messageId,
       );
     if (request.operation.kind === 'edit' && request.target) {
-      const target = deletedKey(request.target);
+      const target = reactionKey(request.target);
       const original = this.stored.message(target);
       if (original?.message)
         this.applyMessageEdit(
@@ -2254,18 +2249,6 @@ export class Store {
     return this.stored.deletion(key);
   }
 
-  // Answered by store-ranges.ts.
-
-  chatArchiveRange(jid: string): proto.SyncActionValue.ISyncActionMessageRange {
-    return this.ranges.chatArchiveRange(jid);
-  }
-
-  chatReadRange(
-    jid: string,
-  ): proto.SyncActionValue.ISyncActionMessageRange | null {
-    return this.ranges.chatReadRange(jid);
-  }
-
   // Answered by store-history.ts.
 
   lastMessage(...args: Parameters<MessageHistory['lastMessage']>) {
@@ -2279,20 +2262,19 @@ export class Store {
   newerIncoming(
     jid: string,
     expected: string | null,
-    limit?: number,
   ): {
     messages: LatestIncoming[];
     truncated: boolean;
     expectedStored: boolean;
   } {
-    return this.history.newerIncoming(jid, expected, limit);
+    return this.history.newerIncoming(jid, expected);
   }
 
-  unavailableIncoming(
-    jid: string,
-    limit?: number,
-  ): { messages: LatestIncoming[]; truncated: boolean } {
-    return this.history.unavailableIncoming(jid, limit);
+  unavailableIncoming(jid: string): {
+    messages: LatestIncoming[];
+    truncated: boolean;
+  } {
+    return this.history.unavailableIncoming(jid);
   }
 
   incomingView(jid: string, after: string | null, limit: number) {
@@ -2343,11 +2325,8 @@ export class Store {
     return options?.mediaPreview ? withinAnswer(rows) : rows;
   }
 
-  messageView(
-    message: WAMessage,
-    options?: { reactions?: boolean; mediaPreview?: boolean },
-  ) {
-    return this.history.messageView(message, options);
+  messageView(message: WAMessage) {
+    return this.history.messageView(message);
   }
 
   repairEnvelopeArrivals(): void {
@@ -2362,10 +2341,6 @@ export class Store {
 
   chatView(jid: string) {
     return this.chatViews.chatView(jid);
-  }
-
-  archiveBasis(jid: string): ArchiveBasis | undefined {
-    return this.chatViews.archiveBasis(jid);
   }
 
   archiveIntentKey(jid: string): string | null {
