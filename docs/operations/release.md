@@ -10,6 +10,27 @@ pnpm lint && pnpm format:check && pnpm check && pnpm test && pnpm verify:build
 
 `pnpm verify:build` recompiles source in memory and checks every file/byte in `dist/` (catching stale or unstamped output). `pnpm build` removes compiled files whose source is gone, and nothing else. Still use a fresh directory when upgrading, so that a running daemon keeps its own files.
 
+## The bundle
+
+`pnpm bundle` builds and writes `bundle/`: the CLI and the runtime in a few files that need only Node.js 24.18+ (24.x), with no `node_modules`. Copy the whole directory anywhere, and use `node cli.js` as `node dist/src/cli.js`.
+
+| File                       | What it is                                                            |
+| -------------------------- | --------------------------------------------------------------------- |
+| `cli.js`                   | The CLI. `start` runs `daemon.js`, beside it, with the same Node.js   |
+| `daemon.js`                | The runtime, with the SDK                                             |
+| `diagnostics.js`           | What both use                                                         |
+| `wasm/`                    | The WebAssembly of the SDK; without it the runtime does not start     |
+| `package.json`             | The name, the version, and that the files are ES modules              |
+| `THIRD_PARTY_LICENSES.txt` | The license and the notices of every package in it; keep it in a copy |
+
+It is made from `dist/src`, so its `status.data.build.fingerprint` is that of the build. As there, the fingerprint covers the code of this repository, not the dependencies.
+
+The command fails when a package that enters has no license, when the WebAssembly names a Rust crate that the notices do not, and when the code requires something that is neither installed nor in the list of `scripts/bundle.ts`. An SDK update can cause any of them: look at what is new before you list it. An optional import that is missing stays out in silence, and a new file in the bundle fails the test.
+
+Rust adds its standard library to the WebAssembly, and the SDK does not list it. Its notices are in `scripts/rust-library-licenses.txt`, copied from Rust and from the crates it uses.
+
+CI starts, asks and stops a copy of the bundle on Linux and macOS, offline.
+
 ## SDK updates that change a shape
 
 `pnpm test` includes the [SDK shape fixtures](../internals/baileys.md#sdk-shape-fixtures): the pinned SDK produces messages, edits, receipts, history and app-state events from fictional input, and the snapshot of their shape is committed. When an SDK update changes a shape the CLI reads, CI fails, so the bot's update PR stays open and is never merged automatically. A person then runs `pnpm sdk:shapes`, reviews each changed line against the CLI branches that read it, fixes the CLI if needed, and commits `pnpm sdk:shapes --update` with the pin in a reviewed PR.

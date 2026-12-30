@@ -18,7 +18,7 @@
 - [Backup and recovery](operations/backup.md): online SQLite snapshots and offline recovery.
 - [Privacy](operations/privacy.md): trusted paths, permissions, and sanitized diagnostics.
 - [Observability](operations/observability.md): opt-in local JSONL logs and queries.
-- [Builds and upgrades](operations/release.md): build verification, fingerprints, and upgrades.
+- [Builds and upgrades](operations/release.md): build verification, fingerprints, the bundle without `node_modules`, and upgrades.
 
 ## Internals & contributing
 

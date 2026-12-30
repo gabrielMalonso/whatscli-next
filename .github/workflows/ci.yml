@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      cli: ${{ steps.areas.outputs.cli }}
       tui: ${{ steps.areas.outputs.tui }}
       desktop: ${{ steps.areas.outputs.desktop }}
     steps:
@@ -48,7 +49,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           case "$GITHUB_EVENT_NAME" in
-            workflow_dispatch) echo "tui=true" ;;
+            workflow_dispatch) printf '%s\n' cli=true tui=true ;;
             push) node scripts/verify.ts --areas "$BEFORE" ;;
             *) node scripts/verify.ts --areas HEAD^1 ;;
           esac >> "$GITHUB_OUTPUT"
@@ -181,10 +182,26 @@ jobs:
       - name: Build and test offline fixtures
         run: pnpm test --test-shard=${{ matrix.part }}/4
 
+  # The tests above do it on Linux.
+  bundle:
+    name: Bundled runtime on macOS
+    needs: changes
+    if: needs.changes.outputs.cli == 'true'
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *node
+      - *pnpm
+      - *install
+
+      - name: Start, ask and stop a copy of the bundle, offline
+        run: pnpm test dist/test/bundle.test.js
+
   # The one job that can stand for all of them in branch protection.
   all:
     name: All checks
-    needs: [changes, tui, desktop, sdk, verify, tests]
+    needs: [changes, tui, desktop, sdk, verify, tests, bundle]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -196,5 +213,5 @@ jobs:
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$NEEDS" | jq -e '
             all(.changes, .sdk, .verify, .tests; .result == "success") and
-            all(.tui, .desktop; .result | IN("success", "skipped"))
+            all(.tui, .desktop, .bundle; .result | IN("success", "skipped"))
           ' > /dev/null
