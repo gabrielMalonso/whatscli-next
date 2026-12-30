@@ -521,11 +521,13 @@ impl World {
             ),
             (
                 false,
-                forwarded(json!({ "text": "Uma notícia *fictícia*" })),
+                forwarded(
+                    json!({ "text": "Uma notícia *fictícia*", "disappearing": { "seconds": 604_800 } }),
+                ),
             ),
             (
                 true,
-                json!({ "text": "Texto corrigido depois", "edited": true }),
+                json!({ "text": "Texto corrigido depois", "edited": true, "disappearing": { "seconds": 86_400 } }),
             ),
             (
                 false,

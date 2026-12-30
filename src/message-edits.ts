@@ -137,13 +137,13 @@ function inWrappers(
   return undefined;
 }
 
-/** What an edit does not take from the message: its quote and its forwarded mark. */
+/** What an edit does not take from the message: its quote, its forwarded mark and its time to last. */
 function keptContext(
   before: proto.IContextInfo | null | undefined,
   now: proto.IContextInfo | null | undefined,
 ): proto.IContextInfo | undefined {
   const { stanzaId, participant, remoteJid, quotedMessage } = before ?? {};
-  const { forwardingScore, isForwarded } = before ?? {};
+  const { forwardingScore, isForwarded, expiration } = before ?? {};
   // An edit can also name the quoted message without its content.
   const quoteMissing =
     stanzaId &&
@@ -151,8 +151,10 @@ function keptContext(
   const markMissing =
     (forwardingScore || isForwarded) &&
     !(now?.forwardingScore || now?.isForwarded);
-  if (!quoteMissing && !markMissing) return undefined;
+  const timeMissing = expiration && !now?.expiration;
+  if (!quoteMissing && !markMissing && !timeMissing) return undefined;
   return {
+    ...(timeMissing ? { expiration } : {}),
     ...(quoteMissing
       ? {
           stanzaId,

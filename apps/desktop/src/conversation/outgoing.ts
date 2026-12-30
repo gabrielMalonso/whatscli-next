@@ -52,6 +52,7 @@ const asMessage = (item: Outgoing, account: string): Message => ({
   card: null,
   media: item.file ? mediaOf(item.file) : null,
   viewOnce: false,
+  disappearing: null,
   reactions: [],
   reaction: null,
   pins: null,

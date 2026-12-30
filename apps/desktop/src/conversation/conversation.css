@@ -527,7 +527,7 @@
     color: var(--agent-text);
   }
 
-  /* The robot of an agent, with a name under the mouse. As high as an icon alone, or it would make
+  /* The robot of an agent, or the timer of what does not last, with a name under the mouse. As high as an icon alone, or it would make
      the line higher at some zooms. */
   .by {
     vertical-align: text-bottom;

@@ -154,6 +154,9 @@ const source = {
     },
     // To be seen once, and its content did not come.
     { viewOnce: true },
+    // Only of one that WhatsApp takes away after some time.
+    { disappearing: { seconds: 0 } },
+    { disappearing: { seconds: null } },
     // src/sticker-favorite.ts: only with `include`, of a sticker that can be a favorite.
     { media: { sticker: { sha256: '', favorite: true } } },
     { media: { sticker: { sha256: '', favorite: null } } },
