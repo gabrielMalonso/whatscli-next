@@ -3,6 +3,7 @@
 use std::fs;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -39,8 +40,7 @@ impl Directory {
     /// Something that replaces `ssh`. `$last` is the remote command, or the host.
     pub fn fake_ssh(&self, body: &str) -> PathBuf {
         let path = self.0.join("ssh");
-        fs::write(&path, format!("#!/bin/bash\n{body}\n")).unwrap();
-        fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
+        program(&path, &format!("#!/bin/bash\n{body}\n"));
         path
     }
 }
@@ -55,6 +55,16 @@ pub fn write(path: &Path, text: &str, mode: u32) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
     fs::set_permissions(path, PermissionsExt::from_mode(mode)).unwrap();
+}
+
+/// Writes something to run. Another process does it: what a test starts meanwhile holds a copy of
+/// every file open here, and one that is open for writing cannot be run.
+fn program(path: &Path, text: &str) {
+    let written = Command::new("/bin/sh")
+        .args(["-c", "printf '%s' \"$1\" > \"$0\" && chmod 755 \"$0\""])
+        .args([path.as_os_str(), text.as_ref()])
+        .status();
+    assert!(written.unwrap().success());
 }
 
 /// A folder with what looks like the CLI, and a Node.js that writes down what it was asked and
@@ -77,7 +87,8 @@ echo start >> "$3/started"
 while ! [ -S "$3/control.sock" ]; do sleep 0.02; done
 echo '{"ok":true,"pid":1}'
 "#;
-    write(&bin.join("node"), node, 0o755);
+    fs::create_dir(&bin).unwrap();
+    program(&bin.join("node"), node);
     std::os::unix::fs::symlink(cli.join("dist/src/cli.js"), bin.join("whatscli")).unwrap();
     vec![bin]
 }
@@ -116,6 +127,10 @@ pub fn runtime(directory: &Path, behavior: Behavior) -> Arc<Mutex<Vec<String>>> 
             tokio::spawn(async move {
                 let mut line = String::new();
                 let _ = BufReader::new(&mut stream).read_line(&mut line).await;
+                // Cut before it asked anything, which can be known only much later.
+                if line.is_empty() {
+                    return;
+                }
                 let request: Value = serde_json::from_str(&line).unwrap_or_default();
                 log.lock()
                     .unwrap()
