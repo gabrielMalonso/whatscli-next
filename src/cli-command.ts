@@ -238,40 +238,30 @@ export function commandOf(
       const include = values.include && {
         include: ['receipt-people' as const],
       };
-      if (values.after !== undefined) {
-        only('jid', 'after', 'limit', 'include', 'max-text');
-        command = {
-          command: action,
-          jid: jid(),
-          limit: count('limit', 20),
-          offset: 0,
-          afterId:
-            values.after === 'none' ? null : required(values.after, 'after'),
-          ...include,
-        };
-        break;
-      }
-      if (values.has !== undefined || values.before !== undefined) {
-        only('jid', 'has', 'before', 'limit', 'include', 'max-text');
-        command = {
-          command: action,
-          jid: jid(),
-          limit: count('limit', 20),
-          offset: 0,
-          ...(values.has === undefined ? {} : { has: hasOf(values.has) }),
-          ...(values.before === undefined
-            ? {}
-            : { beforeId: required(values.before, 'before') }),
-          ...include,
-        };
-        break;
-      }
-      only('jid', 'limit', 'offset', 'include', 'max-text');
+      const page =
+        values.after !== undefined
+          ? ['after']
+          : values.has !== undefined || values.before !== undefined
+            ? ['has', 'before']
+            : ['offset'];
+      only('jid', ...page, 'limit', 'include', 'max-text');
       command = {
         command: action,
         jid: jid(),
         limit: count('limit', 20),
         offset: count('offset', 0),
+        ...(values.after === undefined
+          ? {}
+          : {
+              afterId:
+                values.after === 'none'
+                  ? null
+                  : required(values.after, 'after'),
+            }),
+        ...(values.has === undefined ? {} : { has: hasOf(values.has) }),
+        ...(values.before === undefined
+          ? {}
+          : { beforeId: required(values.before, 'before') }),
         ...include,
       };
       break;
