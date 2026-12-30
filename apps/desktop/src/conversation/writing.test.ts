@@ -836,3 +836,13 @@ test('the text of a link is forgotten when another chat opens instead', () => {
   assert.equal(writing.draft(other), null);
   assert.equal(writing.draft(pn), null);
 });
+
+test('that a draft may be for someone else is still said beside the text of a link', () => {
+  const { writing } = setup();
+  writing.settle(pn, both);
+  writing.write(pn, 'Meu rascunho');
+  writing.settle(other, [other]);
+  writing.offer(pn, 'Texto do link');
+  writing.settle(pn, [pn]);
+  assert.match(writing.notice(pn)!, /Confira o rascunho.*já há um rascunho/);
+});

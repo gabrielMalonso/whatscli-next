@@ -108,6 +108,11 @@ test('a number among words says where it is written', () => {
     ['(11) 98765\u20114321', mobile],
     ['+1 202 555-0143', '+12025550143'],
   ]);
+  // Each line of a list is its own.
+  assert.deepEqual(
+    found('+351 912 345 678\n912 345 679\nEscadas: 11\n98765-4321'),
+    [['+351 912 345 678', '+351912345678']],
+  );
   assert.deepEqual(found('(11 98765-4321)'), [['11 98765-4321', mobile]]);
   for (const text of [
     '98765-4321',

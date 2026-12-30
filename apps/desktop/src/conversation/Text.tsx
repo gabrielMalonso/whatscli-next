@@ -64,9 +64,11 @@ function Phone({
     <span
       className="link"
       title={title}
-      {...pressed(({ currentTarget }) =>
-        sharing.onPerson(pn, below(currentTarget), null, brings),
-      )}
+      {...pressed((event) => {
+        // Who came with the keyboard goes back to the number.
+        if (!event.detail) event.stopPropagation();
+        sharing.onPerson(pn, below(event.currentTarget), null, brings);
+      })}
       {...opens('dialog')}
     >
       {children}

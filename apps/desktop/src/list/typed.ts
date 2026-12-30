@@ -13,7 +13,8 @@ const most = 3;
 const area =
   '(?:1[1-9]|2[12478]|3[1-578]|4[1-9]|5[1345]|6[1-9]|7[134579]|8[1-9]|9[1-9])';
 const national = new RegExp(`^(${area})(9\\d{8}|[2-9]\\d{7})$`);
-const gap = '[\\s().\\-]{0,3}';
+/** Not over the end of a line: the next one can begin with another number, as in a list. */
+const gap = '(?:[^\\S\\n]|[().\\-]){0,3}';
 /** In the middle of other words only what has an area code or a country is a number. */
 const amongWords = new RegExp(
   [

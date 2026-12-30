@@ -375,9 +375,12 @@ export class Writing extends Listeners {
     this.offered = null;
     if (!offered || !jids.includes(offered.jid)) return;
     // Only now is it known under which address a draft was left.
-    if (this.draft(jid))
-      this.warn(jid, 'O texto do link ficou de fora: já há um rascunho aqui.');
-    else this.write(jid, offered.text);
+    if (!this.draft(jid)) return this.write(jid, offered.text);
+    const left = 'O texto do link ficou de fora: já há um rascunho aqui.';
+    // Such as that the draft may be for someone else, which is said only once.
+    const before = this.notices.get(jid);
+    if (!before?.endsWith(left))
+      this.warn(jid, before ? `${before} ${left}` : left);
   }
 
   /**
