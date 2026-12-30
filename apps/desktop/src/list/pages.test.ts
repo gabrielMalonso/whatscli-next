@@ -130,12 +130,34 @@ test('two pages on their way give the same as a fresh read, whatever happens and
           } else {
             assert.equal(pages.failed, 'Demorou.', when);
             assert.equal(pages.depth, 100 + 100 * failing, when);
+            // The page that was ahead is not taken for the one that failed.
+            pages.retry();
+            await answer();
+            if (name !== 'message') right(pages, when);
           }
           every.touch();
           await answer();
           assert.ok(pages.complete, when);
           right(pages, when);
         }
+});
+
+test('a chat that is deleted while two pages are on their way leaves no gap', async () => {
+  for (const first of [0, 1]) {
+    const { world, held, every, open, answer, right } = setup();
+    const pages = open();
+    held.shift()!.reply();
+    await rest();
+    const two = held.splice(0);
+    // In the page ahead. One of the page before it stays until it is on screen, as any old row.
+    world.chats.splice(250, 1);
+    every.touch();
+    two[first]!.reply();
+    two[1 - first]!.reply();
+    await rest();
+    await answer();
+    right(pages, `first ${first}`);
+  }
 });
 
 test('no chat is lost when the runtime worked out the page ahead first, and one moved in between', async () => {
