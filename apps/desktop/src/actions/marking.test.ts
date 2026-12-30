@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
 import * as fc from 'fast-check';
+import { accountState } from '../account.fixture.ts';
 import { Accounts } from '../accounts.ts';
 import type { Act, ActionCommand, Call } from '../bridge.ts';
 import { Everyone } from '../conversation/people.ts';
@@ -169,21 +170,7 @@ function setup(chats: Chat[], { older = false } = {}) {
     type: 'accounts',
     muted: [],
     snoozed: [],
-    accounts: [
-      {
-        account,
-        name: 'Livraria',
-        host: null,
-        status: 'connected',
-        online: true,
-        reason: null,
-        command: null,
-        next: null,
-        keepRunning: false,
-        outside: false,
-        addedHere: false,
-      },
-    ],
+    accounts: [accountState(account)],
   });
   const main = lists.of(account);
   const all = lists.all([account]);
@@ -214,7 +201,6 @@ function setup(chats: Chat[], { older = false } = {}) {
     markings,
     pendings,
     accounts,
-    apply,
     ready: async () => {
       await settle();
       look();

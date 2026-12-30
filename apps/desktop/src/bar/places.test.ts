@@ -23,9 +23,9 @@ test('an account takes the place of another once it is nearer to it than to its 
   assert.equal(within(slots, 1, 20), 20);
 });
 
-test('the others are drawn where the new order puts them', () => {
+test('the others are drawn where the new order puts them', async () => {
   const place = fc.nat({ max: 7 });
-  void fc.assert(
+  await fc.assert(
     fc.property(place, place, (from, to) => {
       const items = Array.from({ length: 8 }, (_, index) => index);
       const after = moved(items, from, to);

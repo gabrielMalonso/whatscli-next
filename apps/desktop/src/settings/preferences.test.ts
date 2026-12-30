@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { accountState } from '../account.fixture.ts';
 import type { AccountView } from '../accounts.ts';
 import type { PreferenceValues } from '../bridge.ts';
 import { colorOf, Preferences } from './preferences.ts';
@@ -81,17 +82,7 @@ test('what cannot be kept goes back to what was, and says so until the next choi
 test('an account has its own color, or that of the app without a choice or without others', () => {
   const [first, second] = ['12025550100', '12025550150'].map(
     (account): AccountView => ({
-      account,
-      name: 'Exemplo',
-      host: null,
-      next: null,
-      keepRunning: false,
-      outside: false,
-      addedHere: false,
-      status: 'connected',
-      online: true,
-      reason: null,
-      command: null,
+      ...accountState(account, { name: 'Exemplo' }),
       unread: null,
       readReceipts: null,
     }),
