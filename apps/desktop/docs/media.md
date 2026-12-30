@@ -115,6 +115,7 @@ The dialog is [`rfd`](https://github.com/PolyMeilex/rfd), used only by `src-taur
 
 "Baixar (5)", while [messages are being chosen](conversation.md#choosing-messages), downloads the photos, videos, audios and documents among them, and counts only those. Asked for by the owner on 2026-12-30, who approved it in a sample and has not reviewed this text yet.
 
+- **"Baixar as 5"**, below "Baixar" in the menu, takes the photos, videos and documents that came together, without choosing them. They are of the same person, at most 10 minutes from one to the next. That person's texts and audios between do not part them, and a message of another person does. Only the messages that are loaded count (`src/media/together.ts`).
 - **They come one at a time**, the oldest first, each by the steps above, loose in the folder. Leaving the chat stops nothing. One that is already on its way is left out.
 - **One toast for all**: after a second, "Baixando 2 de 5…" with "Cancelar", which keeps those that are saved. Then "5 arquivos baixados", whose "Mostrar" shows them all.
 - **Some that fail** do not stop the others: "2 de 5 falharam", and "Tentar de novo" asks only for those. When all of them are only on the phone, it says "2 de 5 expiraram" and offers "Pedir ao celular". No other button asks the phone.
