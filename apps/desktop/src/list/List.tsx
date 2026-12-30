@@ -29,7 +29,8 @@ import { chatItems, snoozeItems } from './chatItems.ts';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import type { AllChats } from './all.ts';
-import type { Filter, Item, ListModel } from './model.ts';
+import type { Item } from './items.ts';
+import type { Filter, ListModel } from './model.ts';
 import { Moves } from './moves.ts';
 import { Nothing } from './Nothing.tsx';
 import { firstChats, useNumbers } from './numbers.ts';
@@ -463,6 +464,7 @@ export function List({
             }
             opened={item.account === opened?.account ? opened : null}
             waiting={item.waiting === true}
+            stays={item.left !== undefined}
             whose={several && <Whose part={part} />}
           />
         ) : (

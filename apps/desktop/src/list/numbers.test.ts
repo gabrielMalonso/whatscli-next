@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mac } from '../conversation/typing.ts';
-import type { Item } from './model.ts';
+import type { Item } from './items.ts';
 import { firstChats, followHold, holdMs } from './numbers.ts';
 
 const own = mac ? 'Meta' : 'Control';

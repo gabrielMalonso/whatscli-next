@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Item } from '../list/model.ts';
+import type { Item } from '../list/items.ts';
 import type { ChatRow } from '../list/rows.ts';
 import { besides, chosenIn, fewest, findingOf, withMore } from './finding.ts';
 import type { Group } from './finding.ts';

@@ -139,6 +139,8 @@ export class Writing extends Listeners {
 
   /** By the address each was written for. */
   private readonly drafts = new Map<string, Draft>();
+  /** When each of them was left. */
+  private readonly times = new Map<string, number>();
   /** The address of the draft each chat shows, when it is not the chat's own. */
   private readonly boxes = new Map<string, string>();
   /** The addresses of each chat, as last read. */
@@ -192,7 +194,12 @@ export class Writing extends Listeners {
   private save(now: boolean): Promise<void> {
     const { toDisk } = this;
     if (!toDisk) return this.keeping;
-    const kept = toKeep(this.drafts, this.outgoing, this.now() / 1000);
+    const kept = toKeep(
+      this.drafts,
+      this.outgoing,
+      this.now() / 1000,
+      this.times,
+    );
     const text = JSON.stringify(kept);
     if (now || text !== this.kept) {
       this.kept = text;
@@ -210,8 +217,11 @@ export class Writing extends Listeners {
     const { drafts, outgoing } = fromKept(before);
     // So that what is too old, or not understood, leaves the disk too.
     this.kept = JSON.stringify(before);
-    for (const [jid, draft] of drafts)
-      if (!this.drafts.has(jid)) this.drafts.set(jid, draft);
+    for (const [jid, draft, left] of drafts) {
+      if (this.drafts.has(jid)) continue;
+      this.drafts.set(jid, draft);
+      if (left !== null) this.times.set(jid, left);
+    }
     const isAsked = ({ state }: Outgoing) => state === 'uncertain';
     this.outgoing = [...outgoing.filter(isAsked), ...this.outgoing];
     this.takeBack(outgoing.filter((item) => !isAsked(item)));
@@ -263,6 +273,18 @@ export class Writing extends Listeners {
     return null;
   }
 
+  /** The addresses with something in their box. */
+  readonly unsent = (): readonly string[] => [...this.drafts.keys()];
+
+  /** When the person left what is in a box, also before the app ended. */
+  readonly leftAt = (jid: string): number | undefined => this.times.get(jid);
+
+  readonly leave = (jid: string, at: number): void => {
+    if (!this.drafts.has(jid)) return;
+    this.times.set(jid, at);
+    void this.save(false);
+  };
+
   notice(jid: string): string | null {
     return this.notices.get(jid) ?? null;
   }
@@ -285,6 +307,7 @@ export class Writing extends Listeners {
       else this.boxes.set(jid, address);
     } else {
       this.drafts.delete(address);
+      this.times.delete(address);
       this.boxes.delete(jid);
     }
     this.tell();
@@ -322,6 +345,7 @@ export class Writing extends Listeners {
     let { text, mentions }: Words = before ?? silent;
     if (message && !text) {
       this.drafts.delete(address);
+      this.times.delete(address);
       address = message.jid;
       ({ text, mentions } = this.drafts.get(address) ?? silent);
     }
@@ -514,7 +538,7 @@ export class Writing extends Listeners {
   }
 
   /** The account left the app. Added again, it sends nothing of before by itself. */
-  leave(): void {
+  end(): void {
     this.reach(false);
     this.giveUp();
     for (const [next] of this.lines.values()) if (next) next.left = true;
@@ -689,7 +713,7 @@ export class Writings {
 
   forget(account: string): void {
     this.online.set(account, false);
-    this.accounts.get(account)?.leave();
+    this.accounts.get(account)?.end();
   }
 
   private reach(account: string, online: boolean): void {

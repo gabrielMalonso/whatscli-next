@@ -6,6 +6,8 @@ import { EveryChat } from './every.ts';
 import { ListModel } from './model.ts';
 import type { Snoozes } from '../snoozing/snoozes.ts';
 import { Pendings } from './pending.ts';
+import { Unsent } from './unsent.ts';
+import type { Source } from './unsent.ts';
 
 /** The same in any order: the list stays as it is when the person arranges the accounts. */
 const namesOf = (accounts: readonly string[]): string =>
@@ -25,13 +27,17 @@ export class Lists {
 
   private readonly snoozes: Pick<Snoozes, 'of'> | undefined;
   private readonly pendings: Pendings;
+  private readonly sources: (account: string) => readonly Source[];
+  private readonly unsent = new Map<string, Unsent>();
 
   constructor(
     call: Call,
     everyone: Everyone,
     snoozes?: Pick<Snoozes, 'of'>,
     pendings = new Pendings(),
+    sources: (account: string) => readonly Source[] = () => [],
   ) {
+    this.sources = sources;
     this.snoozes = snoozes;
     this.pendings = pendings;
     this.call = call;
@@ -55,6 +61,11 @@ export class Lists {
       every = new EveryChat(call, pending);
       this.every.set(account, every);
     }
+    let unsent = this.unsent.get(account);
+    if (!unsent) {
+      unsent = new Unsent(this.sources(account));
+      this.unsent.set(account, unsent);
+    }
     return new ListModel(
       call,
       this.everyone.of(account),
@@ -62,6 +73,7 @@ export class Lists {
       this.snoozes?.of(account),
       pending,
       every,
+      unsent,
     );
   }
 

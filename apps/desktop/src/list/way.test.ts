@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Item } from './model.ts';
+import type { Item } from './items.ts';
 import type { Opened } from './opened.ts';
 import { wayTo } from './way.ts';
 

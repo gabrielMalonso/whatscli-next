@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { composing, mac } from '../conversation/typing.ts';
 import { covered } from '../keyboard.ts';
-import type { Item } from './model.ts';
+import type { Item } from './items.ts';
 
 /** Held for less, as in Cmd+C, the numbers do not show. */
 export const holdMs = 400;

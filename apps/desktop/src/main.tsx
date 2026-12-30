@@ -77,8 +77,6 @@ const pendings = new Pendings();
 const accounts = new Accounts(call, snoozes, pendings);
 const everyone = new Everyone(call);
 const agents = new Agents(call, everyone, accounts);
-const lists = new Lists(call, everyone, snoozes, pendings);
-const choices = new Choices(accounts, lists);
 const sentSound = new SentSound(call, chime);
 const toasts = new Toasts();
 let isSaid = false;
@@ -118,6 +116,15 @@ const shippings = new Shippings(
   },
   holdClosing('voice'),
 );
+const lists = new Lists(call, everyone, snoozes, pendings, (account) => [
+  writings.of(account),
+  shippings.of(account),
+  {
+    unsent: () => recordings.unsent(account),
+    subscribe: recordings.subscribe,
+  },
+]);
+const choices = new Choices(accounts, lists);
 const doings = new Doings(everyone.reached(act), holdClosing('delete'), toasts);
 const markings = new Markings(
   {

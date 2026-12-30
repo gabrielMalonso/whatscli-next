@@ -1,6 +1,7 @@
 import { Listeners } from '../listeners.ts';
 import { inBlocks } from './blocks.ts';
-import type { Filter, Item, ListModel } from './model.ts';
+import type { Item } from './items.ts';
+import type { Filter, ListModel } from './model.ts';
 import type { Opened } from './opened.ts';
 import { activeIn, chatKey, moved } from './moving.ts';
 
@@ -18,28 +19,28 @@ const timeOf = (row: Row): number =>
         -row.snoozed
       : row.pinned
         ? row.chat.pinnedAt
-        : row.back !== undefined
-          ? row.back
-          : row.waiting
-            ? row.chat.saidAt
-            : row.chat.timestamp) ?? -Infinity;
+        : (row.back ??
+          row.left ??
+          (row.waiting ? row.chat.saidAt : row.chat.timestamp))) ?? -Infinity;
 const isSnoozed = (row: Row): boolean =>
   row.type === 'chat' && row.snoozed !== undefined;
 const placeOf = (row: Row): number =>
   row.type === 'found'
     ? 0
     : row.snoozed !== undefined
-      ? 4
+      ? 5
       : row.pinned
         ? 0
         : row.back !== undefined
           ? 1
-          : row.waiting
+          : row.left !== undefined
             ? 2
-            : 3;
+            : row.waiting
+              ? 3
+              : 4;
 /**
  * The pinned chats of every account come first, the last one pinned at the top, then the ones
- * that came back, and then the ones that wait for an answer.
+ * that came back, the ones where something did not go, and the ones that wait for an answer.
  */
 const isBefore = (one: Row, other: Row): boolean =>
   placeOf(one) - placeOf(other) < 0 ||
