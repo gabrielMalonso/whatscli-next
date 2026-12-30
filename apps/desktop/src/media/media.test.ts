@@ -417,13 +417,13 @@ test('one audio plays at a time, and the voice messages after it follow', async 
   assert.equal(sound.playbackRate, 1.5);
   player.stop();
 
-  // A video that starts stops the audio and the video before it, and an audio stops a video.
+  // A video that starts pauses the audio and the video before it, and an audio pauses a video.
   const paused: string[] = [];
   const video = (name: string) => ({ pause: () => paused.push(name) });
   const [first, second] = [video('first'), video('second')];
   player.toggle(files, a, next);
   player.give(first);
-  assert.equal(player.of(a.key), null);
+  assert.equal(player.of(a.key)?.playing, false);
   player.give(second);
   assert.deepEqual(paused, ['first']);
   player.toggle(files, a, next);
@@ -743,6 +743,43 @@ test('a voice message plays from the part that was clicked, also before its file
   sound.pause();
   from(0);
   assert.partialDeepStrictEqual(player.of(one.key), { time: 0, playing: true });
+});
+
+test('an audio goes on from where it was left, until it was heard to its end', async () => {
+  const { net, files } = start();
+  const { sound, emit } = silence();
+  const player = new Player(sound as unknown as Sound);
+  const [a, b] = [voice('a'), voice('b')];
+  const toggle = (one: Message) => player.toggle(files, one, () => null);
+  toggle(a);
+  await net.answer('a');
+  sound.duration = 9;
+  sound.currentTime = 4;
+
+  // Recording, or a video, only pauses it.
+  player.give({ pause: () => {} });
+  assert.partialDeepStrictEqual(player.of(a.key), { playing: false, time: 4 });
+  toggle(a);
+  assert.partialDeepStrictEqual(player.of(a.key), { playing: true, time: 4 });
+
+  // Another one has the player, and then none.
+  toggle(b);
+  assert.equal(player.leftAt('one', a), 4);
+  assert.equal(player.leftAt('two', a), 0);
+  player.stop();
+  toggle(a);
+  assert.equal(player.of(a.key)?.time, 4);
+  sound.currentTime = 0;
+  emit('loadedmetadata');
+  assert.equal(sound.currentTime, 4);
+
+  sound.currentTime = 9;
+  emit('ended');
+  assert.equal(player.leftAt('one', a), 0);
+  // As an element that lets go of its file.
+  sound.currentTime = 0;
+  toggle(a);
+  assert.equal(player.of(a.key)?.time, 0);
 });
 
 test('voice messages begin at the speed of the settings, until another is chosen', () => {
