@@ -49,7 +49,7 @@ Shared by `contacts`, `chats --include contact` and `group --members`:
 
 - `phone`: `+` followed by the PN digits (of the mapped PN for a LID while `mapping === "known"`), else `null`.
 - `mapping`: `"known" | "unknown" | "conflict"`.
-- `labels`: observed `name`, `verifiedName`, `notify` entries (`{field, value, jid}`; `jid` is omitted when it is the row's own). Alias labels are included only when `mapping === "known"`.
+- `labels`: observed `name`, `verifiedName`, `notify` entries (`{field, value, jid}`; `jid` is omitted when it is the row's own). Alias labels are included only when `mapping === "known"`. When both JIDs have a `name`, the first one counts: the one from the account's contacts before one that came with old messages, then the last observed. `contacts` in [`contact`](#inspect-identity-and-mappings-contact) has the same order, and the other fields follow it.
 
 ## One person, one conversation
 

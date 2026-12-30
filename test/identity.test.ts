@@ -173,6 +173,43 @@ test('mapping lookup preserves unknown, known, forward and reverse conflicts acr
   }
 });
 
+test('a renamed contact has the new name under both JIDs, whatever old messages called them', (t) => {
+  const store = new Store(temporary());
+  t.after(() => store.close());
+  let now = 1000;
+  t.mock.method(Date, 'now', () => ++now);
+  store.observeMapping(pn, lid, 'lid-mapping.update', 1);
+  /** The first name of each answer, which is the one that clients show. */
+  const names = () =>
+    [pn, lid].flatMap((jid) => [
+      store.contactSummary(jid)?.labels.find(({ field }) => field === 'name')
+        ?.value,
+      store.contactView(jid).contacts.find(({ metadata }) => metadata.name)
+        ?.metadata.name?.value,
+    ]);
+  const everywhere = (name: string) => Array<string>(4).fill(name);
+
+  store.observeContact({ id: lid, name: 'Old' }, 'messaging-history.set');
+  assert.deepEqual(names(), everywhere('Old'));
+  store.observeContact({ id: pn, name: 'Saved' }, 'contacts.upsert');
+  assert.deepEqual(names(), everywhere('Saved'));
+  // More old messages come later, with the name that the chat had then.
+  store.observeContact({ id: lid, name: 'Old' }, 'messaging-history.set');
+  assert.deepEqual(names(), everywhere('Saved'));
+  // Both are contacts: the last change counts.
+  store.observeContact({ id: lid, name: 'Newer' }, 'contacts.upsert');
+  assert.deepEqual(names(), everywhere('Newer'));
+  store.observeContact({ id: pn, name: 'Newest' }, 'contacts.upsert');
+  assert.deepEqual(names(), everywhere('Newest'));
+  // What they call themselves changes nothing of it.
+  store.observeContact({ id: lid, notify: 'Me' }, 'contacts.update');
+  assert.deepEqual(names(), everywhere('Newest'));
+
+  // Contradictory evidence joins no names.
+  store.observeMapping(otherPn, lid, 'message-key', 2);
+  assert.deepEqual(names(), ['Newest', 'Newest', 'Newer', 'Newer']);
+});
+
 test('the SDK key store records both directions of a PN/LID pair and nothing malformed', async () => {
   const store = new Store(temporary());
   try {
