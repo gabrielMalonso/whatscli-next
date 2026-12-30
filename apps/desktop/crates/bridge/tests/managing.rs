@@ -229,6 +229,40 @@ async fn an_account_of_another_computer_is_never_unlinked_nor_stopped() {
 }
 
 #[tokio::test]
+async fn what_was_written_is_on_the_disk_as_the_app_ends_and_leaves_with_its_account() {
+    let root = Directory::new();
+    let accounts = vec![
+        remote(ONE, &paired(&root, "1")),
+        remote(TWO, &paired(&root, "2")),
+    ];
+    let path = root.0.join("drafts.json");
+    let file = with_file(&root, &accounts).accounts;
+    let kept = || Options {
+        drafts: Some(path.clone()),
+        accounts: file.clone(),
+        ..options()
+    };
+    let app = App::start(accounts.clone(), kept());
+    for account in [ONE, TWO] {
+        app.bridge
+            .keep_drafts(account, Some(json!("oi")), false)
+            .unwrap();
+    }
+    app.bridge.shutdown(Duration::ZERO).await;
+
+    let app = App::start(accounts, kept());
+    assert_eq!(json!(app.bridge.drafts()), json!({ ONE: "oi", TWO: "oi" }));
+    let leave = Change::Remove { unlink: false };
+    app.bridge.manage(ONE, leave).await.unwrap();
+    // The page still has it in memory, and tells it once more.
+    app.bridge
+        .keep_drafts(ONE, Some(json!("oi")), true)
+        .unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(!text.contains(ONE) && text.contains(TWO));
+}
+
+#[tokio::test]
 async fn an_account_leaves_the_phone_only_when_asked_and_only_when_whatsapp_says_so() {
     let root = Directory::new();
     let (first, second) = (paired(&root, "1"), paired(&root, "2"));

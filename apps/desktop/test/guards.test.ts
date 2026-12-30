@@ -90,6 +90,8 @@ test('the interface has only the permissions listed here', () => {
         'allow-set-groq-key',
         'allow-has-groq-key',
         'allow-set-muted',
+        'allow-drafts',
+        'allow-keep-drafts',
         'allow-preferences',
         'allow-set-preferences',
         'allow-set-snoozed',

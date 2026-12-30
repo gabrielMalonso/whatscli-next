@@ -640,18 +640,13 @@ test('a text that waited and is refused comes back with those behind it, before 
   assert.deepEqual(writing.outbox(), []);
 });
 
-test('an account without a connection holds the closing of the app, and no other account', async () => {
+test('an account without a connection holds what it sends, and no other account', async () => {
   const asked: string[] = [];
   const act: Act = async (from) => {
     asked.push(from);
     return returned();
   };
-  const held: boolean[] = [];
-  const writings = new Writings(
-    act,
-    async () => null,
-    (waits) => held.push(waits),
-  );
+  const writings = new Writings(act, async () => null);
   const tell = (id: string, status: 'connected' | 'offline', online = true) =>
     writings.receive({ type: 'state', account: id, status, online } as never);
   const send = (id: string) => {
@@ -663,11 +658,9 @@ test('an account without a connection holds the closing of the app, and no other
   tell('1', 'offline');
   tell('2', 'connected');
   send('1');
-  assert.deepEqual(held, [true]);
   send('2');
   await rest();
   assert.deepEqual(asked, ['2']);
-  assert.ok(writings.waits());
   // The runtime is back, but WhatsApp is not.
   tell('1', 'connected', false);
   await rest();
@@ -675,12 +668,10 @@ test('an account without a connection holds the closing of the app, and no other
   tell('1', 'connected');
   await rest();
   assert.deepEqual(asked, ['2', '1']);
-  assert.deepEqual(held, [true, false]);
   // One that leaves the app sends nothing later, not even when it is added again.
   tell('1', 'offline');
   send('1');
   writings.forget('1');
-  assert.deepEqual(held, [true, false, true, false]);
   tell('1', 'connected');
   await rest();
   assert.equal(asked.length, 2);

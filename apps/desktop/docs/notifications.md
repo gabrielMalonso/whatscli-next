@@ -32,7 +32,7 @@ A chat [put off in this app](snoozing.md) does not count while it is away.
 
 The person has the same choice, and more, for all the accounts together, in [the settings](settings.md) of the app. An account says the least of the two: with the text hidden in one place, the other does not show it.
 
-**macOS keeps the notifications it shows in a database of its own on the disk, with their text.** `name` avoids that: then only the name is there. The owner accepted this exception to writing nothing of a message to the disk ([decision](../../../docs/decisions.md#scope)). The app itself writes and logs nothing.
+**macOS keeps the notifications it shows in a database of its own on the disk, with their text.** `name` avoids that: then only the name is there. The owner accepted this exception to writing nothing of a received message to the disk ([decision](../../../docs/decisions.md#scope)). The app itself writes only [what was written here and did not go](conversation.md#what-was-written-outlives-the-app), and logs nothing.
 
 System Settings › Notifications decides the rest: whether the app may notify, sounds, and whether the text shows while the screen is locked.
 

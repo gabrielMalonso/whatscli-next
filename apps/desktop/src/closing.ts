@@ -6,18 +6,14 @@ export function whyOpen({
   mac,
   loses,
   audio,
-  text,
 }: {
   /** There the window only hides, and the app ends with ⌘Q. */
   mac: boolean;
   /** Something on its way would be lost. */
   loses: boolean;
   audio: boolean;
-  /** A text waits for a connection. The person asked to hear no more for one than for nothing. */
-  text: boolean;
 }): string {
-  if (!loses || (text && !audio))
-    return `${mac ? 'Aperte ⌘Q' : 'Feche'} de novo para sair`;
+  if (!loses) return `${mac ? 'Aperte ⌘Q' : 'Feche'} de novo para sair`;
   const what = audio ? 'Áudio por enviar' : 'Ação a caminho';
   return `${what}. ${mac ? '⌘Q' : 'Feche'} de novo`;
 }

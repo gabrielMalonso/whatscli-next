@@ -10,7 +10,9 @@ import {
   call,
   cancelMedia,
   holdClosing,
+  keepDrafts,
   keepPreferences,
+  readDrafts,
   readPreferences,
   sendMedia,
   setMuted,
@@ -78,12 +80,18 @@ const agents = new Agents(call, everyone, accounts);
 const lists = new Lists(call, everyone, snoozes, pendings);
 const choices = new Choices(accounts, lists);
 const sentSound = new SentSound(call, chime);
-const writings = new Writings(
-  everyone.reached(act),
-  call,
-  holdClosing('text'),
-  { sound: sentSound },
-);
+const toasts = new Toasts();
+let isSaid = false;
+const writings = new Writings(everyone.reached(act), call, {
+  sound: sentSound,
+  keep: (...kept) =>
+    keepDrafts(...kept).catch(() => {
+      if (isSaid) return;
+      isSaid = true;
+      const text = 'Rascunhos não guardados';
+      toasts.say({ account: null, kind: 'warning', text });
+    }),
+});
 refuseStrayFiles();
 followKeyboard();
 beTitleBar();
@@ -110,7 +118,6 @@ const shippings = new Shippings(
   },
   holdClosing('voice'),
 );
-const toasts = new Toasts();
 const doings = new Doings(everyone.reached(act), holdClosing('delete'), toasts);
 const markings = new Markings(
   {
@@ -134,7 +141,6 @@ const sayOpen = (loses: boolean): void => {
     mac,
     loses,
     audio: recordings.holds() || shippings.holds(),
-    text: writings.waits(),
   });
   const passes = loses ? longMs : againMs;
   toasts.say({ account: null, kind: 'warning', text }, passes);
@@ -189,6 +195,8 @@ subscribe(
     glances.forget(account);
   },
 )
+  // Without them the app opens all the same.
+  .then(() => readDrafts().then(writings.restore, () => {}))
   .then(readPreferences)
   .finally(() => letters)
   .then(

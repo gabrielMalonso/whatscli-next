@@ -10,6 +10,8 @@ use std::time::SystemTime;
 /// File systems allow 255 bytes.
 const MAX_NAME: usize = 200;
 
+/// How the name of a file begins until it is whole.
+const BESIDE: &str = ".whatsnext-";
 /// Shared by the files being written, which do not wait for each other. The end of the app
 /// takes it alone.
 static WRITING: RwLock<()> = RwLock::new(());
@@ -69,7 +71,22 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// The same for a file of the app itself, which nobody downloaded.
 pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    write(path, bytes, |_, _| Ok(()))
+    write(path, bytes, |_, _| Ok(()))?;
+    // Without this, a power cut can bring back what was there. Only in a folder of the app: to
+    // open one that the person chose, macOS can ask for their leave.
+    if let Some(folder) = path.parent() {
+        let _ = File::open(folder).and_then(|folder| folder.sync_all());
+    }
+    Ok(())
+}
+
+/// Removes the halves that a killed app left beside its own files.
+pub fn sweep(directory: &Path) {
+    for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(BESIDE) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 fn write(path: &Path, bytes: &[u8], mark: fn(&File, u64) -> io::Result<()>) -> io::Result<()> {
@@ -78,7 +95,7 @@ fn write(path: &Path, bytes: &[u8], mark: fn(&File, u64) -> io::Result<()>) -> i
     let moment = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default();
-    let name = format!(".whatsnext-{}-{}", std::process::id(), moment.as_nanos());
+    let name = format!("{BESIDE}{}-{}", std::process::id(), moment.as_nanos());
     let beside = directory.join(name);
     let mut file = OpenOptions::new()
         .write(true)
