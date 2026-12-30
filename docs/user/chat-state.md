@@ -21,9 +21,10 @@ Pass `--if-latest-incoming ID|none` on `read`, `unread`, `archive`, or `unarchiv
 
 ### What counts as incoming
 
-Counts: any `fromMe: false` message in the chat, **except** own messages, protocol/edit/revoke envelopes, reactions, system stubs, and (in groups) call offers or content-free envelopes. Missed calls, unrecognized types, and undecryptable (`CIPHERTEXT`) messages **count** (fail closed), except a `CIPHERTEXT` row whose content did arrive and is only a reaction or a protocol/edit envelope.
+Counts: any `fromMe: false` message in the chat, **except** own messages, protocol/edit/revoke envelopes, reactions, system stubs, and (in groups) call offers or content-free envelopes, but not the notice of a message to be seen once (`viewOnce: true`), which counts. Missed calls, unrecognized types, and undecryptable (`CIPHERTEXT`) messages **count** (fail closed), except a `CIPHERTEXT` row whose content did arrive and is only a reaction or a protocol/edit envelope.
 
 - While any counted incoming message in the chat has `available: false` (undecryptable/missing content), the guard refuses with `reason: "unavailable-incoming"` and lists them in `details.unavailableIncoming`. Without the guard they block nothing. The desktop app [asks in another way](../internals/overview.md#messages-without-content).
+- A message with `viewOnce: true` is one of those, and its content [never comes](history.md#message-fields), not even after the person opens it on the phone. So the guard goes on refusing in that chat: do not wait or repeat. `details.unavailableIncoming` does not say which one it is: look for its ID in `messages --jid JID`. Tell the person, who can open it and mark or archive the chat on the phone. Leave the guard out only if they ask for it.
 - When an unavailable message later gains content, it moves to the newest storage position so it will not be skipped.
 
 ### Handling guard outcomes
@@ -32,7 +33,7 @@ Counts: any `fromMe: false` message in the chat, **except** own messages, protoc
    - `newer-incoming`: run `details.next` (`incoming --jid JID --after <id-you-named>`, or `none`) and read every listed message.
    - Repeat with `--after <last-listed-id>` while `truncated: true`.
    - Wait if any message has `available: false`; otherwise decide again and run `details.retry` (the same command, key and JID) with `<last-listed-id>` replaced by the last ID the loop listed. Never copy `details.latestIncoming.id` blindly, as history sync can store an older message after a live reply.
-   - `unavailable-incoming`: no `details.next`; wait for the content, then run `details.retry` (same guard). Once the content arrives the message moves to the newest storage position, and the retry reports it as `newer-incoming`.
+   - `unavailable-incoming`: no `details.next`; unless the message has `viewOnce: true`, wait for the content, then run `details.retry` (same guard). Once the content arrives the message moves to the newest storage position, and the retry reports it as `newer-incoming`.
 2. **Success with `feedback.latestIncomingChanged: true`**: a reply arrived during or after the mutation and was not covered by the patch. Run the same `incoming --after` loop from the guarded ID and decide whether to follow up (e.g. `unread` with a new key). Do not repeat the original command.
 
 ### Read what arrived after a message

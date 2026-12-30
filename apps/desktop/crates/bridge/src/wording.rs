@@ -285,9 +285,8 @@ impl Message {
         !self.from_me
             && !self.is_deleted()
             && self.edit_of.is_none()
-            // Any stub is a system notice, or content that did not come yet. What is to be seen
-            // once never brings it.
-            && (self.stub_type.unwrap_or(0) == 0 || self.is_once())
+            // Any stub is a system notice, or content that did not come yet.
+            && self.stub_type.unwrap_or(0) == 0
             && match self.content_type.as_deref() {
                 Some(kind) => !NOTICES.contains(&kind),
                 None => self.is_once(),

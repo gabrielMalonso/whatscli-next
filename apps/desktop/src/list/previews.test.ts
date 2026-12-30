@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { preview, readLatest } from './previews.ts';
+import { preview, readFound, readLatest } from './previews.ts';
 import { readPage } from './rows.ts';
 
 const chat = (extra: object = {}) =>
@@ -104,6 +104,8 @@ test('one to be seen once says the same as in the conversation, before and after
       () => false,
     );
     assert.deepEqual(text, [{ text: notice }]);
+    // Else a search would show the caption around what it matched.
+    assert.equal(readFound({ ...message(said), jid: row.jid })?.text, '');
   }
 });
 

@@ -35,8 +35,8 @@ export function quotedOf(
     kind;
   return {
     icon,
-    /** With its marks. A name or kind has none. */
-    text,
+    /** With its marks. A name or kind has none. What is to be seen once shows no caption. */
+    text: viewOnce ? null : text,
     line: said ?? 'Mensagem indisponível',
     thumbnail: (!viewOnce && thumbnail) || null,
   };

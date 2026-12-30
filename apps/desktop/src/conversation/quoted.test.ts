@@ -77,6 +77,9 @@ test('a quote never shows what was deleted or is to be seen once', () => {
     [{ ...image, deleted: true }, photo({})],
   ] as const)
     assert.equal(quotedOf(asked, message).thumbnail, null);
+  const once = photo({ media: { viewOnce: true } });
+  const captioned = quotedOf({ ...image, text: 'Legenda' }, once);
+  assert.deepEqual([captioned.line, captioned.text], ['Foto', null]);
   const deleted = quotedOf({ ...image, text: 'Oi', deleted: true }, photo({}));
   assert.deepEqual([deleted.line, deleted.text], ['Mensagem apagada', null]);
 });

@@ -121,7 +121,11 @@ export const readFound = (value: unknown) => {
   const jid = text(row?.jid);
   return jid === null
     ? null
-    : { jid, brief: readBrief(value), text: text(row?.text) ?? '' };
+    : {
+        jid,
+        brief: readBrief(value),
+        text: isOnce(row!) ? '' : (text(row?.text) ?? ''),
+      };
 };
 
 type Mark = {
