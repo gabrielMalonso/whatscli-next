@@ -1481,6 +1481,24 @@ test('searching shows chats and then messages, with one query after typing rests
   );
 });
 
+test('a failed reading of the chats is repeated, and the search finds the one further back', async () => {
+  let fails = true;
+  const { model, press } = await open(async (command) => {
+    // Only the reading for the search asks for the chats of every filter.
+    const pool = command.command === 'chats' && command.archived === undefined;
+    if (pool && fails) throw new CommandError('TIMEOUT', 'x');
+    return demoCall(command);
+  });
+  const found = () => model.visibleChats.map(({ jid }) => jid);
+  press('/99000-0102');
+  await settle();
+  assert.deepEqual(found(), []);
+  fails = false;
+  await model.refresh();
+  await settle();
+  assert.equal(found().length, 1);
+});
+
 test('the answer to an older search text is dropped', async () => {
   const late: (() => void)[] = [];
   const { model, press } = await open(async (command) => {
