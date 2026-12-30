@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
@@ -18,6 +18,8 @@ type Item = { label: string } & (
             detail?: string | undefined;
             /** For one choice among several: whether it is the one now. */
             checked?: boolean;
+            /** What it is while Option (Alt on Linux) is held, as in the menus of a Mac. */
+            held?: { label: string; run: () => void };
           }
         /** In a row above the others. `mine` is the account's reaction now. */
         | EmojiItem
@@ -50,6 +52,19 @@ export function Menu({
 
   /** Whether the emoji of the person are being changed: nothing else answers meanwhile. */
   const [editing, setEditing] = useState(false);
+
+  const [holding, setHolding] = useState(false);
+  useEffect(() => {
+    // As it goes up, WebKitGTK still says that it is held.
+    const look = ({ key, type, altKey }: globalThis.KeyboardEvent) =>
+      setHolding(key === 'Alt' ? type === 'keydown' : altKey);
+    window.addEventListener('keydown', look, true);
+    window.addEventListener('keyup', look, true);
+    return () => {
+      window.removeEventListener('keydown', look, true);
+      window.removeEventListener('keyup', look, true);
+    };
+  }, []);
 
   const emoji = items.filter((item) => 'emoji' in item || 'more' in item);
   const own = items.find((item) => 'own' in item);
@@ -91,12 +106,15 @@ export function Menu({
     event.preventDefault();
     next.focus();
   };
-  const button = (item: Item) => {
+  const button = (named: Item) => {
+    const held = holding && 'held' in named && named.held;
+    const item = held ? { ...named, ...held } : named;
     const checked =
       'emoji' in item ? item.mine : 'icon' in item ? item.checked : undefined;
     return (
       <button
-        key={item.label}
+        // The same one, so the keyboard stays on it.
+        key={named.label}
         type="button"
         className={'apart' in item ? 'apart' : undefined}
         role={checked === undefined ? 'menuitem' : 'menuitemradio'}

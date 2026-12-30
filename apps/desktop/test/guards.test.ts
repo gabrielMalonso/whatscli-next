@@ -86,6 +86,7 @@ test('the interface has only the permissions listed here', () => {
         'allow-save-media',
         'allow-downloads-folder',
         'allow-choose-downloads',
+        'allow-show-downloads',
         'allow-open-document',
         'allow-open-link',
         'allow-transcribe',

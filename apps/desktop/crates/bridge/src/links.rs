@@ -1,6 +1,7 @@
 //! A link of a message that the person clicked, for the system's browser or mail program. The page already
 //! looked at it; what it says is checked again here.
 
+use std::ffi::OsStr;
 use std::io;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -46,17 +47,22 @@ fn is_mail(person: &str) -> bool {
     })
 }
 
-/// Hands a checked address to the system. There is no shell. The browser is in a group of its
+/// Hands a checked address to the system.
+pub fn open(address: &str) -> io::Result<()> {
+    hand([address])
+}
+
+/// What the system uses to open something. There is no shell. The browser is in a group of its
 /// own, so it stays when the app ends. On Linux the program can be the browser itself, which
 /// runs until the person closes it: after a moment without a failure, it opened.
-pub fn open(address: &str) -> io::Result<()> {
+pub(crate) fn hand(arguments: impl IntoIterator<Item = impl AsRef<OsStr>>) -> io::Result<()> {
     let program = if cfg!(target_os = "macos") {
         "/usr/bin/open"
     } else {
         "xdg-open"
     };
     let mut browser = Command::new(program)
-        .arg(address)
+        .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

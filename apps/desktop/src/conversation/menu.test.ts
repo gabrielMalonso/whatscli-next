@@ -30,6 +30,7 @@ const idle = {
   onReact: nothing,
   onReply: nothing,
   onForward: nothing,
+  onDownload: nothing,
   onPin: nothing,
   onEdit: nothing,
   onDelete: nothing,
@@ -75,6 +76,30 @@ test('the star of the menu does the reverse of what the message has', () => {
   ]);
   assert.equal(labels(starred)[4], 'Desfavoritar');
   assert.ok(!labels(waiting).includes('Favoritar'));
+});
+
+test('what has a file that opens here can be downloaded, also to a place that is asked for', () => {
+  const { acting } = setup();
+  const asked: unknown[] = [];
+  const itemOf = (contentType: string, media: object = {}) => {
+    const [message] = readMessages(
+      [{ id: 'a', contentType, media, timestamp: 1 }],
+      jid,
+    );
+    const on = { ...idle, onDownload: (how?: object) => asked.push(how) };
+    return menuOf(message!, acting, on).find(({ label }) => label === 'Baixar');
+  };
+  for (const kind of ['image', 'video', 'audio', 'document'])
+    assert.ok(itemOf(`${kind}Message`), kind);
+  assert.equal(itemOf('stickerMessage'), undefined);
+  assert.equal(itemOf('conversation'), undefined);
+  assert.equal(itemOf('imageMessage', { viewOnce: true }), undefined);
+
+  const item = itemOf('imageMessage')!;
+  assert.ok('held' in item);
+  item.run();
+  item.held!.run();
+  assert.deepEqual(asked, [undefined, { ask: true }]);
 });
 
 test('an emoji of the person reacts as the first six do, and the one that is there comes off', async () => {

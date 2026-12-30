@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use tauri::ipc::Channel;
 use tauri::{App, Manager, State, WebviewWindow};
-use whatscli_bridge::downloads::Downloads;
+use whatscli_bridge::downloads::{self, Downloads};
 use whatscli_bridge::{MediaRequest, saved};
 
 use crate::{Failure, Shell, ask_system};
@@ -74,22 +74,41 @@ pub async fn save_media(
     };
     let tell = |bytes| drop(arrived.send(Some(bytes)));
     tell(0);
-    let media = bridge.media(&account, ticket, request, tell).await?;
+    let media = bridge
+        .media(&account, ticket.clone(), request, tell)
+        .await?;
     // From here on it can no longer be cancelled.
     let _ = arrived.send(None);
     let write = move || match to {
-        To::File(path) => saved::write_whole(&path, &media.bytes).map_err(|_| NOT_WRITTEN),
-        To::Folder(folder) => saved::write_new(&folder, &name, &media.bytes)
-            .map(drop)
-            .map_err(|error| match error.kind() {
+        To::File(path) => saved::write_whole(&path, &media.bytes)
+            .map(|()| path)
+            .map_err(|_| NOT_WRITTEN),
+        To::Folder(folder) => {
+            saved::write_new(&folder, &name, &media.bytes).map_err(|error| match error.kind() {
                 // It went meanwhile, or the system does not let the app in.
                 io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied => NO_FOLDER,
                 _ => NOT_WRITTEN,
-            }),
+            })
+        }
     };
     let written = tauri::async_runtime::spawn_blocking(write).await;
-    written.map_err(|_| NOT_WRITTEN)??;
+    let path = written.map_err(|_| NOT_WRITTEN)??;
+    shell.downloads.wrote(ticket, path);
     Ok(true)
+}
+
+/// Shows in their folder the files that these tickets saved.
+#[tauri::command]
+pub async fn show_downloads(shell: State<'_, Shell>, tickets: Vec<String>) -> Result<(), Failure> {
+    let paths = shell.downloads.places(&tickets);
+    let show = move || downloads::show(&paths);
+    match tauri::async_runtime::spawn_blocking(show).await {
+        Ok(Ok(())) => Ok(()),
+        _ => Err(Failure {
+            code: "SHOW_FAILED",
+            message: "Não foi possível mostrar o arquivo.",
+        }),
+    }
 }
 
 /// The name of the folder of the downloads, without where it is.

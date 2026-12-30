@@ -178,6 +178,8 @@ export class Doing extends Listeners {
     { jid: string; value: boolean }
   >();
   private noRoom = false;
+  /** Takes back what `during` says. A download has words of its own. */
+  private ended = () => {};
   /** Where the words of every account show. */
   readonly toasts: Toasts;
 
@@ -238,9 +240,11 @@ export class Doing extends Listeners {
 
   /** Something that takes a while, until null. */
   readonly during = (text: string | null): void => {
-    const { account } = this;
-    if (text) this.toasts.say({ account, kind: 'busy', text });
-    else this.drop(({ kind }) => kind === 'busy');
+    const { account, ended } = this;
+    this.ended = text
+      ? this.toasts.say({ account, kind: 'busy', text })
+      : () => {};
+    ended();
   };
 
   /**

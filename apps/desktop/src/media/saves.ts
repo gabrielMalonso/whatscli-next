@@ -4,6 +4,7 @@ import { Listeners } from '../listeners.ts';
 import { failureOf, requestOf } from './files.ts';
 import type { Failed } from './files.ts';
 import { inPlace, isPdf } from './look.ts';
+import type { InPlace } from './look.ts';
 
 export type Save =
   /** The system can be asking for a place. */
@@ -13,6 +14,9 @@ export type Save =
   | { state: 'writing' }
   | { state: 'saved' }
   | Failed;
+
+/** How it ended. Null when it did not begin, was cancelled, or the person chose no place. */
+export type Ended = { state: 'saved'; ticket: string } | Failed | null;
 
 /** For how long it says that it is done, in milliseconds. */
 const doneFor = 2000;
@@ -29,10 +33,21 @@ const ends: Partial<Record<string, string>> = {
   'video/webm': 'webm',
   'video/quicktime': 'mov',
   'video/3gpp': '3gp',
+  'audio/ogg': 'ogg',
+  'audio/mpeg': 'mp3',
+  'audio/mp4': 'm4a',
+  'audio/aac': 'aac',
+};
+
+/** What is called by when it was sent, and how its name ends when nobody says it. */
+const sent: Partial<Record<InPlace, [name: string, end: string]>> = {
+  photo: ['Foto', 'jpg'],
+  video: ['Vídeo', 'mp4'],
+  audio: ['Áudio', 'ogg'],
 };
 
 /**
- * The name to suggest. A photo or a video has none, so it takes when it was sent: two of them
+ * The name to suggest. A photo, a video or a voice message has none, so it takes when it was sent: two of them
  * do not take each other's place in a folder.
  */
 export function saveNameOf(message: Message): string {
@@ -40,17 +55,17 @@ export function saveNameOf(message: Message): string {
   if (media.fileName !== null) return media.fileName;
   const type = /^[^;\s]+/.exec(media.mimetype ?? '')?.[0].toLowerCase() ?? '';
   const kind = inPlace(message);
-  if (kind !== 'photo' && kind !== 'video') {
+  const called = kind && sent[kind];
+  if (!called) {
     const end = isPdf(media) ? 'pdf' : ends[type];
     return end ? `documento.${end}` : 'documento';
   }
-  const [name, usual] =
-    kind === 'photo' ? (['Foto', 'jpg'] as const) : (['Vídeo', 'mp4'] as const);
+  const [name, usual] = called;
   // The Swedish write 2026-12-29 16:34:12, and no system takes the colons.
-  const sent = message.timestamp
+  const when = message.timestamp
     ? ` ${new Date(message.timestamp * 1000).toLocaleString('sv-SE').replaceAll(':', '.')}`
     : '';
-  return `${name}${sent}.${ends[type] ?? usual}`;
+  return `${name}${when}.${ends[type] ?? usual}`;
 }
 
 /**
@@ -71,6 +86,11 @@ export class Saves extends Listeners {
   readonly get = (account: string, message: Message): Save | null =>
     this.entries.get(keyOf(account, message))?.save ?? null;
 
+  readonly isGoing = (account: string, message: Message): boolean => {
+    const state = this.get(account, message)?.state;
+    return !!state && state !== 'saved' && state !== 'failed';
+  };
+
   /**
    * `reupload` lets the phone be asked for it, so only a click on that may say so. `ask` is to choose
    * the place, and what failed is tried again as it was.
@@ -80,19 +100,19 @@ export class Saves extends Listeners {
     message: Message,
     name: string,
     { reupload = false, ask = false } = {},
-  ): Promise<void> {
+  ): Promise<Ended> {
     // No button offers it. The runtime refuses it too.
-    if (message.media?.viewOnce) return;
+    if (message.media?.viewOnce) return null;
     const key = keyOf(account, message);
     const before = this.entries.get(key);
-    const now = before?.save.state;
-    if (now && now !== 'saved' && now !== 'failed') return;
-    const asks = ask || (now === 'failed' && before!.ask);
+    if (this.isGoing(account, message)) return null;
+    const asks = ask || (before?.save.state === 'failed' && before.ask);
     const ticket = crypto.randomUUID();
     const put = (save: Save | null) => {
       // Cancelled, and perhaps started again.
-      if (this.entries.get(key)?.ticket !== ticket) return;
+      if (this.entries.get(key)?.ticket !== ticket) return false;
       this.put(key, save && { ticket, save, ask: asks });
+      return true;
     };
     this.put(key, { ticket, save: { state: 'choosing' }, ask: asks });
     try {
@@ -114,8 +134,10 @@ export class Saves extends Listeners {
       );
       put(saved ? { state: 'saved' } : null);
       if (saved) setTimeout(() => put(null), doneFor);
+      return saved ? { state: 'saved', ticket } : null;
     } catch (error) {
-      put(failureOf(error));
+      const failed = failureOf(error);
+      return put(failed) ? failed : null;
     }
   }
 

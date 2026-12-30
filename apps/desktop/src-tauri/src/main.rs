@@ -719,6 +719,7 @@ fn main() {
             downloads::save_media,
             downloads::downloads_folder,
             downloads::choose_downloads,
+            downloads::show_downloads,
             open_document,
             open_link,
             transcribe,

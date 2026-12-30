@@ -1,44 +1,33 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { cancelMedia, openDocument, saveMedia } from '../bridge.ts';
+import { openDocument } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
 import { Card, End } from './Card.tsx';
 import type { Press } from './Card.tsx';
+import { canRetry } from './files.ts';
 import { fileNameOf, inPlace, isPdf } from './look.ts';
-import { Saves, saveNameOf } from './saves.ts';
-import {
-  Arriving,
-  Failure,
-  canRetry,
-  closeOver,
-  useFile,
-  useScene,
-} from './scene.tsx';
-
-const saves = new Saves(saveMedia, cancelMedia);
+import { downloads, saves } from './downloading.ts';
+import { Arriving, Failure, closeOver, useFile, useScene } from './scene.tsx';
 
 function useSave(message: Message) {
   const { account, connected } = useScene();
   const save = useSyncExternalStore(saves.subscribe, () =>
     saves.get(account, message),
   );
-  const start = (how?: { reupload?: boolean; ask?: boolean }) =>
-    void saves.start(account, message, saveNameOf(message), how);
   return {
     save,
-    start,
     /** On a Mac, Option is for the other way to do the same. Two clicks, as on a file, are one. */
     onClick: ({ altKey, detail }: Press) => {
-      if (detail < 2) start({ ask: altKey });
+      if (detail < 2) void downloads.start(account, message, { ask: altKey });
     },
     cancel: () => saves.cancel(account, message),
     able: connected && !(save?.state === 'failed' && !canRetry(save)),
   };
 }
 
-/** The arrow that downloads, and in its place how that goes. Under it, why it could not. */
+/** The arrow that downloads, and in its place how that goes. A toast says how it ended. */
 export function SaveFile({ message }: { message: Message }) {
-  const { save, start, onClick, cancel, able } = useSave(message);
+  const { save, onClick, cancel, able } = useSave(message);
   const media = message.media!;
   const kind = inPlace(message);
   const what =
@@ -48,47 +37,42 @@ export function SaveFile({ message }: { message: Message }) {
         ? 'o vídeo'
         : fileNameOf(media);
   return (
-    <>
-      <End
-        going={
-          save?.state === 'saving'
-            ? {
-                label: 'Baixando',
-                // The size is said by the sender: it can be wrong, or missing.
-                part:
-                  save.arrived && media.bytes
-                    ? Math.min(1, save.arrived / media.bytes)
-                    : null,
-              }
-            : save?.state === 'writing'
-              ? { label: 'Gravando', part: null }
-              : null
-        }
-        done={save?.state === 'saved'}
-        button={
-          save?.state === 'saving'
-            ? {
-                name: `Cancelar ${what}`,
-                title: 'Cancelar',
-                icon: 'close',
-                act: cancel,
-              }
-            : {
-                name: `Baixar ${what}`,
-                title: 'Baixar',
-                icon:
-                  save?.state === 'writing' || save?.state === 'saved'
-                    ? null
-                    : 'save',
-                disabled: !able,
-                act: onClick,
-              }
-        }
-      />
-      {save?.state === 'failed' && (
-        <Failure failed={save} onRetry={(reupload) => start({ reupload })} />
-      )}
-    </>
+    <End
+      going={
+        save?.state === 'saving'
+          ? {
+              label: 'Baixando',
+              // The size is said by the sender: it can be wrong, or missing.
+              part:
+                save.arrived && media.bytes
+                  ? Math.min(1, save.arrived / media.bytes)
+                  : null,
+            }
+          : save?.state === 'writing'
+            ? { label: 'Gravando', part: null }
+            : null
+      }
+      done={save?.state === 'saved'}
+      button={
+        save?.state === 'saving'
+          ? {
+              name: `Cancelar ${what}`,
+              title: 'Cancelar',
+              icon: 'close',
+              act: cancel,
+            }
+          : {
+              name: `Baixar ${what}`,
+              title: 'Baixar',
+              icon:
+                save?.state === 'writing' || save?.state === 'saved'
+                  ? null
+                  : 'save',
+              disabled: !able,
+              act: onClick,
+            }
+      }
+    />
   );
 }
 

@@ -16,6 +16,12 @@ export type About = {
   readonly incoming?: string | null | undefined;
 };
 
+type Action = {
+  readonly label: string;
+  readonly full?: string;
+  readonly run: () => void;
+};
+
 export type Toast = {
   readonly id: number;
   /** Null for the app itself. */
@@ -26,6 +32,8 @@ export type Toast = {
   readonly name?: string | undefined;
   readonly about?: About | undefined;
   readonly undo?: (() => void) | undefined;
+  /** Another thing to do about it, once, in the place of "Desfazer". `full` is its whole name. */
+  readonly action?: Action | undefined;
   /** Has words that the person wrote and are nowhere else, so they can be selected. */
   readonly quotes?: boolean | undefined;
 };
@@ -71,19 +79,22 @@ export class Toasts extends Listeners {
 
   /**
    * Says it for so many ms, or until it is closed. The same words again are the same toast, which
-   * comes to the front. An `undo` can be asked once. Returns what takes the words back, when they
+   * comes to the front, but not with something to do, which is of one only. That can be done once. Returns what takes the words back, when they
    * turn out not to be so.
    */
   say(said: Said, passes: number | null = null): () => void {
-    const { undo } = said;
-    const same = undo
-      ? undefined
-      : this.toasts.find((one) => isSame(one, said));
+    const { undo, action } = said;
+    const same =
+      undo || action ? undefined : this.toasts.find((one) => isSame(one, said));
     const id = same?.id ?? ++this.count;
     const toast: Toast = {
       ...said,
       id,
       undo: undo && (() => this.end(toast, undo)),
+      action: action && {
+        ...action,
+        run: () => this.end(toast, action.run),
+      },
     };
     clearTimeout(this.clocks.get(id)?.timer);
     this.clocks.delete(id);
@@ -128,6 +139,7 @@ export class Toasts extends Listeners {
 
   /** What was done, which passes by itself. */
   done(said: Omit<Said, 'kind'>): () => void {
-    return this.say({ ...said, kind: 'done' }, said.undo ? longMs : doneMs);
+    const passes = said.undo || said.action ? longMs : doneMs;
+    return this.say({ ...said, kind: 'done' }, passes);
   }
 }

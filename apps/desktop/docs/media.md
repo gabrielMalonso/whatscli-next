@@ -22,7 +22,7 @@ Chosen by the owner in a sample on 2026-12-29; the owner has not reviewed this t
 
 - **At the top**: the picture and the name of who sent it, as the conversation says them, and when. Then three icons: "Ver na conversa", which goes to the message, "Baixar" and "Fechar". The words of the message are below the photo.
 - **Until the file is here**, its few pixels stand blurred where the photo will be, in the size that the sender declared, and the photo then shows over them. Without a declared size, they take the room there is. A photo that the conversation already has is there at once.
-- **"Baixar"** is the same as [for a document](#a-saved-file). A photo and a video have no name, so the app gives them one with when they were sent, such as `Foto 2026-12-29 16.34.12.jpg`. The file is brought again, whole, straight to its place. When that fails, the reason shows under the icon. Closing the photo does not stop it, and then the reason is there only when the photo is opened again.
+- **"Baixar"** is the same as [for a document](#a-saved-file). A photo and a video have no name, so the app gives them one with when they were sent, such as `Foto 2026-12-29 16.34.12.jpg`. The file is brought again, whole, straight to its place. A [toast](#a-saved-file) says how it ended, over the photo. Closing the photo does not stop it.
 - **What can be seen only once** never opens here and is never saved: `inPlace` and `Saves` refuse it, and so does the runtime.
 
 ## An enlarged photo
@@ -57,9 +57,9 @@ Asked for by the owner on 2026-12-29; the owner has not reviewed this text yet. 
 | Este formato não abre aqui.                          |                        |
 | O vídeo não abriu.                                   | Tentar de novo, Baixar |
 | Não abriu aqui. Veja no celular.                     |                        |
-| Não foi possível gravar nesse lugar.                 | Tentar de novo         |
-| Sem acesso à pasta.                                  | Mudar pasta            |
 | Atualize o runtime desta conta para ver aqui.        | Tentar de novo         |
+
+A [download](#a-saved-file) says the same in a toast, and two things more: “Não foi possível gravar nesse lugar.”, with “Tentar de novo”, and “Sem acesso à pasta.”, with “Mudar pasta”.
 
 Only that click asks the phone, which can take up to a minute. When the runtime is already streaming all it can, the bridge asks again by itself. The last one is a runtime from before [media over the socket](../../../docs/internals/overview.md#media-over-the-socket); the rest of the app works with it.
 
@@ -87,13 +87,15 @@ After a click or a scroll inside a PDF the keyboard is the viewer's, so Esc no l
 
 Asked for by the owner on 2026-12-30, who approved it in a sample and has not reviewed this text yet. Before, every file asked for its place.
 
-1. It goes to the folder of the downloads, without a question: that of the system, or the one chosen in [the settings](settings.md#where-the-downloads-go). Its name is the declared one less any folder and invisible characters, or [one for a photo or a video](#an-open-photo). A name that is taken gets a number, as `nota (2).pdf`: nothing there is ever replaced. With Option (Alt on Linux) on the click, or when the settings say so, the system's dialog asks for the place. The page never learns the path.
+1. The arrow, the card of what does not open here, and "Baixar" in [the menu](conversation.md#menus) of a photo, video, audio or document do the same. The file goes to the folder of the downloads, without a question: that of the system, or the one chosen in [the settings](settings.md#where-the-downloads-go). Its name is the declared one less any folder and invisible characters, or [one for a photo or a video](#an-open-photo). A name that is taken gets a number, as `nota (2).pdf`: nothing there is ever replaced. With Option (Alt on Linux) on the click, which makes the menu say "Salvar como…", or when the settings say so, the system's dialog asks for the place. The page never learns the path.
 2. The file comes into memory, with its progress. Leaving the chat does not stop it.
 3. Once proven whole, it is written beside its place, readable only by this user, and then takes its place. In the folder of the downloads, an empty file holds the name for that moment. A failure leaves what was there, and closing the app waits for the end of this step. On macOS it has the mark of a download, so the system checks it before it runs.
 
 macOS seems to ask once whether the app may use the folder, with the words of `src-tauri/Info.plist`: a test program that writes in the same way waited about two seconds the first time, and no more until its permission was reset. Nobody saw the question itself, and neither a refusal nor a folder in Documents was tried.
 
-When the folder is gone, as with a disk that was taken out, nothing is brought. When macOS does not let the app in, that is known only as it is written. In both, nothing is written elsewhere: the message says so, and "Mudar pasta" goes on with another.
+When the folder is gone, as with a disk that was taken out, nothing is brought. When macOS does not let the app in, that is known only as it is written. In both, nothing is written elsewhere: a toast says so, and "Mudar pasta" goes on with another.
+
+A [toast](toasts.md) says how it ended (`src/media/downloads.ts`): "Foto baixada", with "Mostrar", or why it did not come, with what can be done. "Mostrar" shows the file in the Finder, and on Linux its folder: the app itself never opens it. The Rust side keeps where the last 500 went, until the app ends, and the page only has their tickets. After a second on its way, a toast also has "Cancelar".
 
 The dialog is [`rfd`](https://github.com/PolyMeilex/rfd), used only by `src-tauri`.
 

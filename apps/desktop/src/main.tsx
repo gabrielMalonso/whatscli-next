@@ -43,7 +43,8 @@ import { againMs, whyOpen } from './closing.ts';
 import { mac } from './conversation/typing.ts';
 import { pictures } from './list/Avatar.tsx';
 import { beTitleBar } from './titlebar.ts';
-import { Toasts, longMs } from './toasts/toasts.ts';
+import { toasts } from './toasts/all.ts';
+import { longMs } from './toasts/toasts.ts';
 import { Lists } from './list/lists.ts';
 import { Pendings } from './list/pending.ts';
 import { Choices } from './notifications.ts';
@@ -78,7 +79,6 @@ const accounts = new Accounts(call, snoozes, pendings);
 const everyone = new Everyone(call);
 const agents = new Agents(call, everyone, accounts);
 const sentSound = new SentSound(call, chime);
-const toasts = new Toasts();
 let isSaid = false;
 const writings = new Writings(everyone.reached(act), call, {
   sound: sentSound,

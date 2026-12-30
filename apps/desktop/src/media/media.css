@@ -309,14 +309,6 @@
     border-radius: var(--radius-small);
   }
 
-  /* Why it was not saved, under the button that did not. */
-  .viewer header .trouble {
-    position: absolute;
-    z-index: 1;
-    top: 100%;
-    right: var(--space-large);
-  }
-
   .viewer .from {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);

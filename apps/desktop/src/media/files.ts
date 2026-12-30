@@ -59,6 +59,16 @@ export const failureOf = (error: unknown): Failed => ({
   reason: text(record(error)?.message) ?? '',
 });
 
+const lasting = ['MEDIA_GONE', 'MEDIA_TYPE', 'VIEW_ONCE'];
+/** Whether asking again can still bring the file. */
+export const canRetry = ({ code }: Failed): boolean => !lasting.includes(code);
+/** Only the phone still has it. */
+export const isExpired = ({ code }: Failed): boolean =>
+  code === 'MEDIA_EXPIRED';
+/** Why it did not come, in words. */
+export const reasonOf = ({ code, reason }: Failed): string =>
+  /^(MEDIA|SAVE|VIEW)_/.test(code) ? reason : 'Não foi possível baixar.';
+
 /** Failures of the link to the runtime, not of the file. */
 const linkCodes = ['NOT_CONNECTED', 'NOT_RUNNING'];
 
