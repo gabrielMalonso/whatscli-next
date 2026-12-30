@@ -12,6 +12,8 @@ type Page = TurnedPage & {
   moved: boolean;
   /** Kept from before, and something changed since: it is read again wherever it is. */
   old: boolean;
+  /** Asked for before the page above it answered, so it can be from before that one. */
+  early: boolean;
 };
 
 /** What a rejected call says, for the owner. */
@@ -35,6 +37,10 @@ export class Pages {
   /** Rows the screen needs, counted from the top. */
   private reach = 1;
   private reading = false;
+  /** The page being read is a new one below the first, and nothing changed since it was asked for. */
+  private goesOn = false;
+  /** The page after that one. It says what was true as it was asked for, so a change drops it. */
+  private early: ReturnType<Pages['ask']> | null = null;
   private asks = 0;
   /** One more for each time that the list is looked at again. */
   private returns = 0;
@@ -102,9 +108,9 @@ export class Pages {
     return this.pages.reduce((sum, page) => sum + page.rows.length, 0);
   }
 
-  /** Reads one page more. */
+  /** Reads one page more, and asks for the one after it, which often has to be read too. */
   more(): void {
-    this.look(this.visible, this.depth + 1);
+    this.look(this.visible, this.depth + pageSize + 1);
   }
 
   /** Something changed in the account. Reads only while someone looks. */
@@ -127,7 +133,8 @@ export class Pages {
   }
 
   retry(): void {
-    this.failed = null;
+    this.failed = this.early = null;
+    this.goesOn = false;
     this.asks++;
     this.read();
   }
@@ -148,28 +155,49 @@ export class Pages {
     return this.complete ? null : this.pages.length;
   }
 
-  /** One page at a time: what each one says decides which is next. */
-  private read(): void {
-    if (this.reading || this.failed !== null || !this.wanted()) return;
-    const index = this.due();
-    if (index === null) return;
-    const before = this.pages[index];
-    if (before) before.stale = before.moved = false;
-    this.reading = true;
-    const { asks, returns } = this;
-    const { turn } = this.pending;
-    this.call({
+  private ask(index: number) {
+    const answer = this.call({
       command: 'chats',
       limit: pageSize,
       offset: index * pageSize,
       include: ['contact', 'last-message'],
       withMessages: true,
       ...this.query,
-    })
+    });
+    // One asked for early can fail before its turn, or never have one.
+    answer.catch(() => {});
+    return { answer, turn: this.pending.turn };
+  }
+
+  /**
+   * One page at a time: what each one says decides which is next. Only while a new one is read,
+   * the next is asked for already, when even a full page is not enough.
+   */
+  private read(): void {
+    if (this.failed !== null || !this.wanted()) return;
+    const index = this.reading ? null : this.due();
+    if (index !== null) this.readAt(index);
+    if (this.goesOn && !this.early && this.depth + pageSize < this.reach)
+      this.early = this.ask(this.pages.length + 1);
+  }
+
+  private readAt(index: number): void {
+    const before = this.pages[index];
+    const moved = before?.moved;
+    if (before) before.stale = before.moved = false;
+    this.reading = true;
+    const { asks, returns } = this;
+    const early = before ? null : this.early;
+    const { answer, turn } = early ?? this.ask(index);
+    this.early = null;
+    this.goesOn = !before && index > 0;
+    answer
       .then((data) => {
         const page = readPage(data);
         const after = this.pages[index + 1];
         if (after && page.edge !== before?.edge) after.moved = true;
+        // This one can have had the move already, and the next one not.
+        else if (after?.early && moved) after.old = true;
         this.pages[index] = {
           ...page,
           turn,
@@ -178,6 +206,7 @@ export class Pages {
           moved: before?.moved ?? false,
           // Asked for before the list was looked at again, it can be from before too.
           old: returns !== this.returns && (before?.old ?? true),
+          early: early !== null,
         };
         if (page.size < pageSize) this.pages.length = index + 1;
         this.joined = null;
@@ -188,7 +217,7 @@ export class Pages {
         if (asks === this.asks) this.failed = reason(error);
       })
       .finally(() => {
-        this.reading = false;
+        this.reading = this.goesOn = false;
         this.changed();
         this.read();
       });

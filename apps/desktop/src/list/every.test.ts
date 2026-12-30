@@ -112,7 +112,8 @@ test('a second search shows the chats at once, and reads only the first page whe
   assert.deepEqual([titles(finder), note(finder)], [[], looking]);
   await rest();
   assert.deepEqual(titles(finder), ['Pessoa 320.']);
-  assert.deepEqual(take(), ['1 0', '1 100', '1 200', '1 300']);
+  // The one after the last was asked for before the last one said that it is.
+  assert.deepEqual(take(), ['1 0', '1 100', '1 200', '1 300', '1 400']);
   close();
   await rest();
   assert.deepEqual(take(), []);
@@ -335,7 +336,7 @@ test('the lists of an account share its chats, and never those of another', asyn
   assert.deepEqual(titles(both), ['Farol 120.']);
   await rest();
   assert.deepEqual(titles(both).toSorted(), ['Balcão 120.', 'Farol 120.']);
-  assert.deepEqual(take().toSorted(), ['1 0', '2 0', '2 100']);
+  assert.deepEqual(take().toSorted(), ['1 0', '2 0', '2 100', '2 200']);
   close();
 
   // A change of one account reads nothing more of the other.
