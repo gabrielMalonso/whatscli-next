@@ -131,7 +131,14 @@ test('the page can ask for the microphone, and for nothing else that the system 
   const uses = readFileSync('src-tauri/Info.plist', 'utf8').match(
     /NS\w+UsageDescription/g,
   );
-  assert.deepEqual(uses, ['NSMicrophoneUsageDescription']);
+  assert.deepEqual(uses, [
+    'NSMicrophoneUsageDescription',
+    // The Rust side writes a download in the folder that the person chose. The page has no files.
+    'NSDownloadsFolderUsageDescription',
+    'NSDocumentsFolderUsageDescription',
+    'NSDesktopFolderUsageDescription',
+    'NSRemovableVolumesUsageDescription',
+  ]);
 });
 
 const theme = readFileSync('src/theme.css', 'utf8');

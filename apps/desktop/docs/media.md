@@ -91,6 +91,8 @@ Asked for by the owner on 2026-12-30, who approved it in a sample and has not re
 2. The file comes into memory, with its progress. Leaving the chat does not stop it.
 3. Once proven whole, it is written beside its place, readable only by this user, and then takes its place. In the folder of the downloads, an empty file holds the name for that moment. A failure leaves what was there, and closing the app waits for the end of this step. On macOS it has the mark of a download, so the system checks it before it runs.
 
+macOS seems to ask once whether the app may use the folder, with the words of `src-tauri/Info.plist`: a test program that writes in the same way waited about two seconds the first time, and no more until its permission was reset. Nobody saw the question itself, and neither a refusal nor a folder in Documents was tried.
+
 When the folder is gone, as with a disk that was taken out, nothing is brought. When macOS does not let the app in, that is known only as it is written. In both, nothing is written elsewhere: the message says so, and "Mudar pasta" goes on with another.
 
 The dialog is [`rfd`](https://github.com/PolyMeilex/rfd), used only by `src-tauri`.
