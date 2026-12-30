@@ -73,7 +73,8 @@ jobs:
 
       # Pull requests start from what main compiled, also when they change Cargo.lock. Only main
       # saves, and from nothing, so that the cache does not keep what the app no longer uses.
-      # Raise the 1 in both keys when the build itself changes, such as the profile above.
+      # Raise the 1 in both keys when the build itself changes, such as the profile above, or when a
+      # system package leaves the list below: every package kept here is installed, as it was then.
       - name: Restore Rust dependencies and system packages
         id: cache
         background: true
