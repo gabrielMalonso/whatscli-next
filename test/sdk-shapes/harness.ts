@@ -161,6 +161,12 @@ async function decodeFrames(bytes: Uint8Array): Promise<BinaryNode[]> {
 
 /** Mocked time advances in these steps while a stanza handler waits. */
 const STEP_MS = 250;
+/** More mocked time than any wait of the SDK that a fixture needs. */
+const MOCKED_MS = 60_000;
+/** Real time for a call to end, only spent by one that hangs. */
+const REAL_MS = 20_000;
+// Taken before any clock is mocked.
+const realTimeout = setTimeout;
 
 export type Responder = (
   node: BinaryNode,
@@ -280,12 +286,20 @@ export async function offlineSdk(
     let finished = false;
     const running = call().finally(() => (finished = true));
     running.catch(() => {});
-    // The call may wait on an SDK delay: let mocked time pass in small steps.
-    for (let waited = 0; ; waited += STEP_MS) {
+    // The call may wait on an SDK delay: let mocked time pass in small steps. Or on zlib or
+    // WebCrypto, whose threads take real time and show nowhere: each step rests for them.
+    const start = performance.now();
+    for (let waited = 0; ;) {
       await settle();
       if (finished) break;
-      if (waited > 60_000) throw new Error(`${label} never finished`);
+      if (performance.now() - start > REAL_MS)
+        throw new Error(`${label} never finished`);
+      await new Promise((resolve) => realTimeout(resolve, 2));
+      await settle();
+      if (finished) break;
+      if (waited > MOCKED_MS) continue;
       mock.timers.tick(STEP_MS);
+      waited += STEP_MS;
     }
     const result = await running;
     await settle();
