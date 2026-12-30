@@ -56,6 +56,15 @@ const shortcuts = (
     ],
   ],
   [
+    'Mensagens selecionadas',
+    [
+      ['Mudar de mensagem', ['↑', '↓']],
+      ['Selecionar', ['Espaço']],
+      ['Selecionar várias', [shift, '↑'], [shift, '↓']],
+      ['Cancelar', ['Esc']],
+    ],
+  ],
+  [
     'Fotos e vídeos',
     [
       ['Outra foto', ['←', '→']],

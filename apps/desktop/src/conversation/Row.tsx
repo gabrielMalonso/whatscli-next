@@ -10,6 +10,7 @@ import { hue, oneLine, safeText } from '../list/text.ts';
 import { inPlace } from '../media/look.ts';
 import { Media } from '../media/Media.tsx';
 import { Thumbnail } from '../media/scene.tsx';
+import type { Chosen } from '../select/choosing.ts';
 import { Choice } from '../select/Select.tsx';
 import { ShipmentBody } from '../sending/Shipment.tsx';
 import type { Look } from '../stickers/favoring.ts';
@@ -265,7 +266,7 @@ type RowProps = {
   unreactOf: (message: Message) => (() => void) | null;
   /** Whether it is chosen, or null while nothing is being chosen. */
   chosen: boolean | null;
-  onChoose: (message: Message) => void;
+  onChoose: (chosen: Chosen) => void;
 };
 
 const byAgent = 'Enviada por um agente';

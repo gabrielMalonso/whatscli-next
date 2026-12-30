@@ -185,9 +185,18 @@ scenario(
     }
     await page.type('rascunho');
     await page.rightClick(await wordsOf(page, 'Terceira'));
-    await page.click('menuitem', 'Encaminhar');
-    await page.click('checkbox', 'Selecionar: Segunda');
+    await page.click('menuitem', 'Selecionar');
+    // Shift takes those between, and with the arrows each one that they reach.
+    const release = await page.hold('Shift');
     await page.click('checkbox', /^Selecionar: Primeira/);
+    await release();
+    await page.see('3 selecionadas');
+    await page.press('ArrowUp');
+    await page.press('ArrowDown');
+    await page.press(' ');
+    await page.see('2 selecionadas');
+    await page.press('ArrowDown');
+    await page.press('Shift', 'ArrowUp');
     await page.see('3 selecionadas');
     await page.click('checkbox', 'Selecionar: Segunda');
     await page.see('2 selecionadas');
