@@ -85,7 +85,7 @@ The chats stand in blocks, each with a heading: Fixadas, De volta, Esperando voc
 
 The settings of the app list these keys too. With [an option](docs/settings.md#writing-and-sending), Enter breaks the line and Cmd+Enter sends, or Ctrl+Enter outside a Mac.
 
-Outside a Mac, Ctrl+1 to Ctrl+9 open the first nine chats. They count from the top of the list as it is, with its filter, also when it is scrolled. Held for a moment, Cmd or Ctrl shows the number of each one in place of its time, until it is let go; with another key, as in Cmd+C, no number shows. Ctrl+Tab is the same key on a Mac. Twice, it comes back to where it was, and with no chat on screen it opens the last one seen. Neither does anything while a window, a menu or the settings are open.
+Outside a Mac, Ctrl+1 to Ctrl+9 open the first nine chats. They count from the top of the list as it is, with its filter, also when it is scrolled. Held for a moment, Cmd or Ctrl shows the number of each one in place of its time, until it is let go: meanwhile each number stays with its chat, also when the list changes its order; with another key, as in Cmd+C, no number shows. Ctrl+Tab is the same key on a Mac. Twice, it comes back to where it was, and with no chat on screen it opens the last one seen. Neither does anything while a window, a menu or the settings are open.
 
 An outline shows where the keyboard is after Tab or the arrows, until the next click. With the mouse nothing has one.
 

@@ -20,6 +20,19 @@ const held = ({ ctrlKey, metaKey, altKey, shiftKey }: Key): boolean =>
 export const firstChats = (items: readonly Item[]): readonly Item[] =>
   items.filter(({ type }) => type === 'chat').slice(0, most);
 
+/**
+ * The chat of a number. While the numbers show, each one stays with the chat that it was shown on,
+ * whose place can change meanwhile: opening one can move the one that was open.
+ */
+export const chatAt = (
+  items: readonly Item[],
+  numbered: readonly string[] | null,
+  index: number,
+): Item | undefined =>
+  numbered
+    ? items.find(({ key }) => key === numbered[index])
+    : firstChats(items)[index];
+
 /** Tells when the key was held alone for a moment, and when it was let go. */
 export function followHold(
   target: EventTarget,
@@ -48,8 +61,9 @@ export function followHold(
   const listeners = [
     ['keydown', onDown],
     ['keyup', onUp],
-    // Let go in another window, as after Cmd+Tab, it is not heard here.
-    ['blur', end],
+    // Let go in another window, as after Cmd+Tab, it is not heard here. What is in the page also
+    // says so as it loses the keyboard, as the list does to the chat that a number opens.
+    ['blur', (event: Event) => event.target === target && end()],
     ['pointerdown', () => clearTimeout(timer)],
   ] as const;
   for (const [name, listener] of listeners)
