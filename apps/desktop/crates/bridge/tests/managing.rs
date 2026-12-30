@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::{
-    App, Directory, answer, count, line, local, options, programs, remote, runtime, starts, until,
-    write,
+    App, Directory, answer, count, embedded, line, local, options, programs, remote, runtime,
+    starts, until, write,
 };
 use tokio::time::sleep;
 use whatscli_bridge::settings::AccountSettings;
@@ -161,6 +161,78 @@ async fn without_the_cli_the_person_shows_where_it_is() {
     });
     assert_eq!(chosen, Ok(()));
     app.until_status(ONE, Status::Connected).await;
+}
+
+#[tokio::test]
+async fn the_folder_that_was_chosen_comes_first_then_what_is_in_the_app_then_the_usual_places() {
+    for (chosen, brings, node, script) in [
+        (true, true, "bin/node", "mine/dist/src/cli.js"),
+        (false, true, "app/node", "app/cli.js"),
+        (false, false, "bin/node", "cli/dist/src/cli.js"),
+    ] {
+        let root = Directory::new();
+        let directory = paired(&root, "1");
+        let accounts = vec![local(ONE, &directory)];
+        let mut options = with_file(&root, &accounts);
+        options.embedded = brings.then(|| embedded(&root));
+        if chosen {
+            let mine = root.0.join("mine");
+            write(
+                &mine.join("package.json"),
+                r#"{ "name": "whatscli-next" }"#,
+                0o644,
+            );
+            write(&mine.join("dist/src/cli.js"), "", 0o644);
+            let known = json!({ "cli": mine }).to_string();
+            write(&root.0.join("runtimes.json"), &known, 0o600);
+        }
+        let mut app = App::start(accounts, options);
+        until("start", || starts(&directory) == 1).await;
+        let seen = runtime(&directory, Arc::new(|request| answer(request, ONE, 1)));
+        app.until_status(ONE, Status::Connected).await;
+        let ran = fs::read_to_string(directory.join("started")).unwrap();
+        let expected = [node, script].map(|path| root.0.join(path).display().to_string());
+        assert_eq!(ran.trim(), expected.join(" "));
+        app.bridge.shutdown(Duration::ZERO).await;
+        assert_eq!(count(&seen, "stop"), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_runtime_that_is_on_is_used_and_left_on_by_an_app_that_brings_its_own() {
+    let root = Directory::new();
+    let directory = paired(&root, "1");
+    let accounts = vec![local(ONE, &directory)];
+    let seen = runtime(&directory, Arc::new(|request| answer(request, ONE, 7)));
+    let options = Options {
+        embedded: Some(embedded(&root)),
+        ..with_file(&root, &accounts)
+    };
+    let mut app = App::start(accounts, options);
+    app.until_status(ONE, Status::Connected).await;
+    // What the person asks for does not bring a second one either.
+    app.bridge.manage(ONE, Change::TurnOn {}).await.unwrap();
+    app.until_all_connected().await;
+    assert!(app.bridge.states()[0].outside);
+    app.bridge.shutdown(Duration::ZERO).await;
+    assert_eq!((starts(&directory), count(&seen, "stop")), (0, 0));
+}
+
+#[tokio::test]
+async fn an_app_with_a_broken_runtime_inside_takes_no_other() {
+    let root = Directory::new();
+    let directory = paired(&root, "1");
+    let accounts = vec![local(ONE, &directory)];
+    let inside = embedded(&root);
+    fs::remove_file(inside.join("daemon.js")).unwrap();
+    let options = Options {
+        embedded: Some(inside),
+        ..with_file(&root, &accounts)
+    };
+    let mut app = App::start(accounts, options);
+    let reason = app.until_status(ONE, Status::Offline).await;
+    assert_eq!(reason, "Não foi possível ligar a conta.");
+    assert_eq!(starts(&directory), 0);
 }
 
 #[tokio::test]

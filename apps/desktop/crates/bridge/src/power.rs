@@ -102,6 +102,8 @@ impl Told {
 
 pub struct Power {
     path: PathBuf,
+    /// The folder with the runtime and the Node.js that came inside the app, if it brings them.
+    embedded: Option<PathBuf>,
     /// Where programs are, or `None` for the usual places.
     programs: Option<Vec<PathBuf>>,
     known: Mutex<Known>,
@@ -155,11 +157,12 @@ async fn line(
 
 impl Power {
     /// What cannot be read is let go: then nothing that runs is the app's.
-    pub fn open(path: PathBuf, programs: Option<Vec<PathBuf>>) -> Self {
+    pub fn open(path: PathBuf, embedded: Option<PathBuf>, programs: Option<Vec<PathBuf>>) -> Self {
         let text = private::read(&path, MAX_BYTES).ok();
         let known = text.and_then(|text| serde_json::from_str(&text).ok());
         Self {
             path,
+            embedded,
             programs,
             known: Mutex::new(known.unwrap_or_default()),
             turns: Mutex::default(),
@@ -273,7 +276,7 @@ impl Power {
         }
         let chosen = self.known().cli.clone();
         let places = self.programs.clone().unwrap_or_else(usual_places);
-        let cli = Cli::find(chosen.as_deref(), &places).await?;
+        let cli = Cli::find(chosen.as_deref(), self.embedded.as_deref(), &places).await?;
         // Without proof that it is the app's, it is not: then it stays on.
         self.note(directory, cli.start(directory).await?);
         Ok(())

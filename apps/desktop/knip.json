@@ -5,7 +5,8 @@
     "{src,test,e2e}/**/*.test.ts",
     "e2e/support/like-ci.ts",
     "scripts/*.mjs",
-    "scripts/emoji-macos.ts"
+    "scripts/emoji-macos.ts",
+    "e2e/app-bundle.ts"
   ],
   "project": ["{src,test,e2e}/**/*.{ts,tsx}", "scripts/*.{mjs,ts}"]
 }
