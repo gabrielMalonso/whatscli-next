@@ -549,9 +549,15 @@ export function createRuntime(
   const savedContacts = new SavedContacts(store, {
     connected,
     me: () => auth.state.creds.me?.id,
+    send: (key, patch) => sendContact(key, patch),
   });
-  const { observeAppState, sendChatPatch, sendChanges, withDeletionAuthors } =
-    appStateEvidence({ store, persistAs, connected, owner: () => owner });
+  const {
+    observeAppState,
+    sendChatPatch,
+    sendContact,
+    sendChanges,
+    withDeletionAuthors,
+  } = appStateEvidence({ store, persistAs, connected, owner: () => owner });
   const { write, changes, groupForSend } = chatWrites({
     store,
     clock,
@@ -577,6 +583,7 @@ export function createRuntime(
       !stopped,
     fatal,
     media,
+    savedContacts,
   });
   function open(): void {
     if (stopped || socket) return;
@@ -1054,6 +1061,7 @@ export function createRuntime(
       case 'favorite-sticker':
       case 'pin-message':
       case 'send-contact':
+      case 'save-contact':
       case 'send-file':
       case 'send-media':
       case 'send-sticker':
