@@ -28,11 +28,31 @@ scenario(
     await page.run(() => {
       const { dataset } = document.body;
       dataset.grew = '';
+      dataset.starts = '';
+      const said = (row: Element) =>
+        row.querySelector('.selectable')?.textContent;
       document.addEventListener('animationstart', (event) => {
         const { animationName, target } = event;
         const element = target as HTMLElement;
-        if (animationName === 'conversation-arrives')
-          dataset.grew += `${element.querySelector('.selectable')!.textContent} `;
+        if (animationName === 'conversation-arrives') {
+          const words = said(element);
+          dataset.grew += `${words} `;
+          const rows = [
+            ...document.querySelectorAll('.conversation [data-key]'),
+          ].slice(-3);
+          const move = element
+            .getAnimations()
+            .find(
+              (one) => (one as CSSAnimation).animationName === animationName,
+            );
+          dataset.starts += `${words}: began at ${move?.startTime}, told at ${event.timeStamp}, with ${rows.map(said).join()} on screen\n`;
+          // Null above is one that is still to begin. This is when it did, unless it was stopped before.
+          move?.ready.then(
+            () =>
+              (dataset.starts += `${words}: in fact at ${move.startTime}\n`),
+            () => {},
+          );
+        }
         if (animationName === 'conversation-rise')
           dataset.by = element.style.getPropertyValue('--by');
       });
@@ -63,7 +83,9 @@ scenario(
     await seesLast(page, 'Terceira');
     await still(page);
     const end = await state();
-    assert.equal(await grew(), 'Primeira Segunda Terceira ');
+    // Seen once in the wrong order in CI, and never again in thousands of tries: this says why.
+    const starts = await page.run(() => document.body.dataset.starts!);
+    assert.equal(await grew(), 'Primeira Segunda Terceira ', starts);
     assert.ok(end.left < 8 && Math.abs(end.shifted) < 1, JSON.stringify(end));
     assert.ok(end.bar === null || Math.abs(end.bar) < 1, String(end.bar));
 
