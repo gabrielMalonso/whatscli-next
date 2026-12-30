@@ -77,7 +77,7 @@ scenario(
     );
     assert.equal(await draft(page), 'Já volto');
     // The second click was for nothing: no message is being answered.
-    assert.deepEqual(await page.all('button', 'Cancelar resposta'), []);
+    await page.gone('button', 'Cancelar a resposta');
     assert.equal(account.actions.length, 1);
     const [sent] = account.actions;
     assert.deepEqual(
@@ -356,6 +356,8 @@ scenario(
       const lists = account.commands.filter(({ list }) => list === 'favorites');
       return lists.length > asked + 2;
     });
+    // `look` sees it with the next frame, which comes late on a slow machine.
+    await page.drawn();
     assert.deepEqual(
       await page.run(() => (window as unknown as { seen: string[] }).seen),
       [out],

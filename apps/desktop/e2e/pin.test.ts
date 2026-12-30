@@ -95,15 +95,14 @@ scenario(
 scenario(
   'a message is pinned at the top of its chat, and the fifth takes the place of the oldest',
   async (world) => {
+    const [account, other] = world.accounts;
+    // Before the window opens: this is about the pins, not about how a message arrives.
+    const texts = ['Primeiro', 'Segundo', 'Terceiro', 'Quarto', 'Quinto'];
+    for (const text of texts) await account.receive('Capitão', text);
     const page = await world.open();
     await page.resize(960, 900);
-    const [account, other] = world.accounts;
     await openChat(page, 'Capitão Cenoura');
-    const texts = ['Primeiro', 'Segundo', 'Terceiro', 'Quarto', 'Quinto'];
-    for (const text of texts) {
-      await account.receive('Capitão', text);
-      await seesLast(page, text);
-    }
+    await seesLast(page, 'Quinto');
     const lines = () =>
       page.run(
         () =>

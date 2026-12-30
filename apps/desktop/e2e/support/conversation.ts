@@ -12,7 +12,7 @@ export type Reading = { key: string; bottom: number };
  */
 export const findChat = (page: Page, name: RegExp): Promise<Element> =>
   until(`the row of ${name}`, async () => {
-    const [row] = await page.all('option', name);
+    const row = await page.first('option', name);
     if (row) return row;
     await page.run(() => {
       const rows = document.querySelector('#chats');
