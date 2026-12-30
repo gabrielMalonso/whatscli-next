@@ -33,6 +33,7 @@ const idle = {
   onDownload: nothing,
   onPin: nothing,
   onEdit: nothing,
+  onSelect: nothing,
   onDelete: nothing,
   onGiveUp: null,
 };
@@ -72,6 +73,7 @@ test('the star of the menu does the reverse of what the message has', () => {
     forward,
     'Fixar',
     'Favoritar',
+    'Selecionar',
     'Apagar',
   ]);
   assert.equal(labels(starred)[4], 'Desfavoritar');

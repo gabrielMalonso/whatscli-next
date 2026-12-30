@@ -18,7 +18,7 @@ import type { People } from './people.ts';
 
 /** What can be done with every chosen message, in place of the text box. */
 export function ChoiceBar({
-  acts: { acting, endChoice, setForwarded, setUnwanted },
+  acts: { acting, endChoice, setForwarded, setUnwanted, onWalk },
   picks,
 }: {
   acts: Acts;
@@ -63,6 +63,7 @@ export function ChoiceBar({
           run: () => setUnwanted(picks),
         },
       ]}
+      onWalk={onWalk}
       onCancel={endChoice}
     />
   );

@@ -15,6 +15,8 @@ import type { MenuItem } from '../actions/Menu.tsx';
 import type { Source } from '../forward/forwarding.ts';
 import { downloads } from '../media/downloading.ts';
 import { saidWithNames } from '../list/text.ts';
+import { chooseIn } from '../select/choosing.ts';
+import type { Chosen } from '../select/choosing.ts';
 import type { ChatAddress, Selector } from './address.ts';
 import type { History, HistoryView } from './history.ts';
 import { hearting, menuOf, pinnedMenu, unreact } from './menu.ts';
@@ -142,15 +144,27 @@ export function useActing({
   );
   /** The keys of the messages being chosen, or null while none are. */
   const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
-  const onChoose = useCallback(
-    ({ key }: Message) =>
-      setChosen((before) => {
-        const now = new Set(before);
-        if (!now.delete(key)) now.add(key);
-        return now;
-      }),
-    [],
-  );
+  /** The last one that was clicked, for a click with Shift. */
+  const clicked = useRef<string | null>(null);
+  const loadedNow = useRef(messages);
+  useLayoutEffect(() => {
+    loadedNow.current = messages;
+  });
+  const onChoose = useCallback((one: Chosen) => {
+    const before = clicked.current;
+    clicked.current = one.key;
+    setChosen((chosen) =>
+      chooseIn(chosen ?? new Set(), loadedNow.current, one, before),
+    );
+  }, []);
+  const onWalk = useCallback((keys: readonly string[]) => {
+    clicked.current = keys.at(-1) ?? null;
+    setChosen((chosen) => new Set([...(chosen ?? []), ...keys]));
+  }, []);
+  const beginChoice = ({ key }: Message) => {
+    clicked.current = key;
+    setChosen(new Set([key]));
+  };
   // As they are now, oldest first: one can be deleted while others are being chosen.
   const picks =
     chosen &&
@@ -209,7 +223,8 @@ export function useActing({
       onInfo: () => openAbout(message),
       onReact: (target, at) => setReacting({ message, target, at }),
       onReply: () => onReply(message),
-      onForward: () => setChosen(new Set([message.key])),
+      onForward: () => beginChoice(message),
+      onSelect: () => beginChoice(message),
       onDownload: (how) => void downloads.start(chat.account, message, how),
       onPin: () => setPinning(message),
       onEdit: () => setEdited(message),
@@ -267,6 +282,7 @@ export function useActing({
     chosen,
     picks,
     onChoose,
+    onWalk,
     endChoice,
     forwarded,
     setForwarded,

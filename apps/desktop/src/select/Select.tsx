@@ -6,11 +6,9 @@ import { Icon } from '../list/icons.tsx';
 import type { IconName } from '../list/icons.tsx';
 import { oneLine } from '../list/text.ts';
 import { Check } from './Check.tsx';
+import { selectable, walk } from './choosing.ts';
+import type { Chosen } from './choosing.ts';
 import './select.css';
-
-/** One that the runtime can name. What each action takes is for its button to say. */
-const selectable = ({ id, stubType }: Message): boolean =>
-  id !== null && !stubType;
 
 /** The box beside a message while some are being chosen. All of its row is for it. */
 export function Choice({
@@ -20,19 +18,33 @@ export function Choice({
 }: {
   message: Message;
   chosen: boolean;
-  onChoose: (message: Message) => void;
+  onChoose: (chosen: Chosen) => void;
 }) {
   const words =
     oneLine(message.text ?? '').slice(0, 80) ||
     mediaKind(message.contentType)?.[1] ||
     'mensagem';
   return (
-    <label className="choice">
+    <label
+      className="choice"
+      onMouseDown={(event) => {
+        // Or the web view would select the words between.
+        if (event.shiftKey) event.preventDefault();
+      }}
+    >
       <Check
         aria-label={`Selecionar: ${words}`}
         checked={chosen}
         disabled={!selectable(message)}
-        onChange={() => onChoose(message)}
+        // It is a click, also from the space bar.
+        onChange={({ nativeEvent, currentTarget }) => {
+          // The arrows go on from here: on macOS a click gives a box no keyboard, nor with Shift.
+          currentTarget.focus({ preventScroll: true });
+          onChoose({
+            key: message.key,
+            through: (nativeEvent as MouseEvent).shiftKey,
+          });
+        }}
       />
     </label>
   );
@@ -51,10 +63,13 @@ export type SelectAction = {
 export function SelectBar({
   count,
   actions,
+  onWalk,
   onCancel,
 }: {
   count: number;
   actions: readonly SelectAction[];
+  /** The keyboard went to another message with Shift: both are chosen. */
+  onWalk: (keys: readonly string[]) => void;
   onCancel: () => void;
 }) {
   const bar = useRef<HTMLElement>(null);
@@ -62,17 +77,38 @@ export function SelectBar({
   useEffect(() => bar.current!.focus(), []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      // A menu, a window or a search closes first.
+      const { key, shiftKey, altKey, ctrlKey, metaKey } = event;
+      const arrow = key === 'ArrowUp' || key === 'ArrowDown';
+      if ((key !== 'Escape' && !arrow) || event.defaultPrevented) return;
+      // A menu, a window or a search closes first, and has its own arrows.
       if (document.querySelector('dialog[open], .menu')) return;
       if ((event.target as Element).matches('input:not([type=checkbox])'))
         return;
+      if (!arrow) {
+        event.preventDefault();
+        return onCancel();
+      }
+      const place = bar.current!.closest('.conversation')!;
+      const target = event.target as Node;
+      // From a list beside the conversation they are of that list. A box that goes far out of sight
+      // leaves the keyboard nowhere.
+      if (target !== document.body && !place.contains(target)) return;
+      if (altKey || ctrlKey || metaKey) return;
       event.preventDefault();
-      onCancel();
+      const boxes = place.querySelectorAll<HTMLInputElement>(
+        '.choice input:enabled',
+      );
+      const went = walk([...boxes], key === 'ArrowUp');
+      if (went && shiftKey)
+        onWalk(
+          [went.from, went.to].flatMap(
+            (box) => box?.closest<HTMLElement>('.entry')?.dataset.key ?? [],
+          ),
+        );
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel]);
+  }, [onCancel, onWalk]);
   const problem = actions.find((action) => action.problem)?.problem;
   return (
     <footer

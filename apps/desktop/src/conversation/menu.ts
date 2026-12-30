@@ -12,6 +12,7 @@ import type { MenuPlace } from '../actions/Floating.tsx';
 import type { MenuItem } from '../actions/Menu.tsx';
 import { forwardable } from '../forward/forwarding.ts';
 import { downloadable } from '../media/downloads.ts';
+import { selectable } from '../select/choosing.ts';
 import type { ChatAddress, Selector } from './address.ts';
 import { pinKey } from './message.ts';
 import type { Message } from './message.ts';
@@ -129,6 +130,8 @@ export function menuOf(
     onDownload: (how?: { ask: boolean }) => void;
     onPin: () => void;
     onEdit: () => void;
+    /** Begins to choose messages, with this one. */
+    onSelect: () => void;
     onDelete: () => void;
     /** Of one that waits here to be sent. */
     onGiveUp: (() => void) | null;
@@ -204,6 +207,12 @@ export function menuOf(
         label: 'Editar',
         icon: 'edit',
         run: on.onEdit,
+      },
+    selectable(message) &&
+      !message.deletion && {
+        label: 'Selecionar',
+        icon: 'select',
+        run: on.onSelect,
       },
     free &&
       !!deletable(message, chat) && {
