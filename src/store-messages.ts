@@ -26,12 +26,25 @@ import type { StoreRecords } from './store-types.js';
 type Source = Pick<StoreRecords, 'statement' | 'get' | 'set' | 'event'> &
   Pick<Contacts, 'knownPeer' | 'halves'>;
 
+/** Whether a stored message can be a plain edit. */
+const PLAIN_EDIT = `instr(json,'"MESSAGE_EDIT"')>0`;
+
+type StoredRow = { rowid: number; json: string };
+
 /** The most stored messages that one page reads to find those it was asked for. */
 const PAGE_READS = 1000;
 
 /** Stored messages: the pages of a chat, what is visible, deleted or edited, and which message another one points to. */
 export class StoredMessages {
+  /** What `editRows` read, by author. A deletion only takes edits away, which does no harm here. */
+  private readonly edits = new Map<string, StoredRow[]>();
+
   constructor(private readonly store: Source) {}
+
+  /** After an edit is stored, or a transaction that took one away is undone. */
+  forgetEdits(): void {
+    this.edits.clear();
+  }
 
   indexMessage(
     rowid: number,
@@ -39,9 +52,11 @@ export class StoredMessages {
     timestamp: number,
     message: WAMessage,
   ): void {
+    const edit = isMessageEdit(message);
+    if (edit) this.forgetEdits();
     if (
       message.message == null ||
-      (isMessageEdit(message) &&
+      (edit &&
         this.store.get<boolean>(
           'resolved-message-edit',
           encode(this.deletionKey(message.key)),
@@ -322,7 +337,7 @@ export class StoredMessages {
    * among them, for a later copy. When only other authors wrote the stored
    * ones, a key without author, which deletes nothing.
    */
-  asStored(key: WAMessageKey): WAMessageKey[] {
+  private asStored(key: WAMessageKey): WAMessageKey[] {
     const { remoteJid, id, fromMe, participant } = key;
     if (
       fromMe !== false ||
@@ -346,6 +361,13 @@ export class StoredMessages {
           participant: author,
         }))
       : [{ remoteJid, id, fromMe }];
+  }
+
+  /** Marks the messages that one event names deleted. */
+  deleteNamed(keys: readonly WAMessageKey[], at: number): void {
+    for (const named of keys)
+      for (const key of this.asStored(named))
+        this.deleteStored(key, 'messages.delete', at);
   }
 
   /** Marks a message deleted in the half that stores it. */
@@ -457,15 +479,49 @@ export class StoredMessages {
     this.redactStored(key, source, at);
     const slot = this.historySlot(key);
     if (slot) this.redactStored(slot, source, at);
-    const [jid, id] = identity;
-    // An edit standing in for this missing original loses its searchable text too.
     // A whole-chat deletion already reaches every envelope row itself.
-    if (!entireChat)
-      for (const orphan of this.orphanEditRows(jid, id))
-        if (encode(this.deletionKey(orphan.target)) === encode(identity))
-          this.store
-            .statement('DELETE FROM message_text WHERE message_rowid=?')
-            .run(orphan.rowid);
+    if (entireChat) return;
+    // An edit standing in for this original loses its searchable text too. Also
+    // when the original is stored: an edit that could not be applied keeps its own.
+    const [jid, id, fromMe, participant] = identity;
+    const rows = this.editRows(jid, fromMe, participant);
+    for (const orphan of this.orphansOf(id, rows))
+      if (encode(this.deletionKey(orphan.target)) === encode(identity))
+        this.store
+          .statement(
+            // Another message can be stored in the place of an edit read before.
+            `DELETE FROM message_text WHERE message_rowid=
+            (SELECT rowid FROM messages WHERE rowid=? AND ${PLAIN_EDIT})`,
+          )
+          .run(orphan.rowid);
+  }
+
+  /**
+   * The stored edits that can name a message of this author. An edit names only
+   * its own author's message (`localEditTarget`), so its row has the direction
+   * and the participant of the target, or no participant when only the message
+   * says who wrote it. A target without participant can be of any author.
+   * The primary key has those columns: the other bodies, nearly all of the
+   * chat, are not read.
+   */
+  private editRows(
+    jid: string,
+    fromMe: number,
+    participant: string,
+  ): StoredRow[] {
+    const author = encode([jid, fromMe, participant]);
+    const known = this.edits.get(author);
+    if (known) return known;
+    const rows = this.store
+      .statement(
+        `SELECT rowid,json FROM messages INDEXED BY sqlite_autoindex_messages_1
+        WHERE jid=?1 AND from_me=?2 AND (?3='' OR participant IN ('',?3))
+        AND ${PLAIN_EDIT}`,
+      )
+      .all(jid, fromMe, participant)
+      .map((row) => ({ rowid: Number(row.rowid), json: String(row.json) }));
+    this.edits.set(author, rows);
+    return rows;
   }
 
   /** Records the deletion of one exact slot and clears the content stored in it. */
@@ -698,18 +754,24 @@ export class StoredMessages {
 
   /** Stored plain edits in this chat standing in for the missing original `id`. */
   orphanEditRows(jid: string, id: string) {
-    return this.store
-      .statement(
-        `SELECT rowid,json FROM messages WHERE jid=?
-        AND instr(json,'"MESSAGE_EDIT"')>0 AND instr(json,?)>0`,
-      )
-      .all(jid, JSON.stringify(id))
-      .flatMap((row) => {
-        const message = decodeMessage(String(row.json));
-        const target = this.orphanEdit(message)?.target;
-        return target?.id === id
-          ? [{ rowid: Number(row.rowid), message, target }]
-          : [];
-      });
+    return this.orphansOf(
+      id,
+      this.store
+        .statement(
+          `SELECT rowid,json FROM messages WHERE jid=? AND ${PLAIN_EDIT} AND instr(json,?)>0`,
+        )
+        .all(jid, JSON.stringify(id))
+        .map((row) => ({ rowid: Number(row.rowid), json: String(row.json) })),
+    );
+  }
+
+  private orphansOf(id: string, rows: StoredRow[]) {
+    const named = JSON.stringify(id);
+    return rows.flatMap(({ rowid, json }) => {
+      if (!json.includes(named)) return [];
+      const message = decodeMessage(json);
+      const target = this.orphanEdit(message)?.target;
+      return target?.id === id ? [{ rowid, message, target }] : [];
+    });
   }
 }
