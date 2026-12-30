@@ -126,7 +126,7 @@ function select(store: Store, request: FavoriteRequest): Sticker {
     const record = recordOf(found.sha256, row?.link);
     if (!value) return record ?? found;
     if (!canBeAdded(found)) throw refuse('sticker-link-missing');
-    if (found.audio) return found;
+    if (found.audio) return completed(found, row?.link);
     // The same picture without the sound that the favorite has: that one goes on.
     if (record) return withLink(record);
     if (row?.favorite && row.link.sound === undefined)
@@ -151,7 +151,8 @@ function select(store: Store, request: FavoriteRequest): Sticker {
       for (const one of stickersWithSound(store, sha256)) {
         if (one.sound.sha256 !== sound.sha256) continue;
         const found = stickerOf(store, one.message);
-        if (typeof found === 'object' && canBeAdded(found)) return found;
+        if (typeof found === 'object' && canBeAdded(found))
+          return completed(found, recorded);
       }
       if (record) return withLink(record);
       // Without one, the record of the favorite has no sound to lose.
@@ -165,6 +166,33 @@ function select(store: Store, request: FavoriteRequest): Sticker {
   const whole = links.find((one) => one && isWhole(one));
   if (!whole) throw refuse('sticker-link-missing');
   return { sha256, link: whole };
+}
+
+/**
+ * A sticker of a message, with what only the record says of that same sound: a message can leave
+ * out how long it is, and its link is the newer one.
+ */
+function completed(sticker: Sticker, link: Link | undefined): Sticker {
+  const { audio } = sticker;
+  if (!audio || !link?.record) return sticker;
+  const recorded = proto.SyncActionValue.StickerAction.decode(
+    Buffer.from(link.record, 'base64'),
+  ).audio;
+  if (
+    !recorded?.fileSha256?.length ||
+    !Buffer.from(recorded.fileSha256).equals(audio.fileSha256!)
+  )
+    return sticker;
+  const { seconds, waveform, mimetype } = recorded;
+  return {
+    ...sticker,
+    audio: proto.StickerAudio.fromObject({
+      ...audio,
+      ...(!audio.seconds && seconds ? { seconds } : {}),
+      ...(!audio.waveform?.length && waveform?.length ? { waveform } : {}),
+      ...(!audio.mimetype && mimetype ? { mimetype } : {}),
+    }),
+  };
 }
 
 /** A favorite with a sound as WhatsApp has it, to be written again whole. */

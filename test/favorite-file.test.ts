@@ -127,7 +127,7 @@ test('a favorite whose file has another hash than its name is the one that its r
   });
   assert.deepEqual(await mark(runtime), { sha256: name, favorite: true });
   assert.partialDeepStrictEqual((await runtime.recent()).items[0], {
-    sha256: hashOf(now),
+    sha256: name,
     sound: { seconds: 3 },
   });
   for (let turn = 0; ; turn++) {
@@ -170,6 +170,45 @@ test('a favorite whose file has another hash than its name is the one that its r
     runtime.asked.filter((one) => one === 'now'),
     ['now'],
   );
+});
+
+test('the recent ones name a favorite as the favorites do, once, with its file', async (t) => {
+  const server = collection();
+  await server.add(favorite(first, 'now', await closed(now)));
+  const runtime = running(t, {
+    server,
+    files: { now, before: first, shown: now, other: sticker('other') },
+    messages: [
+      stickerMessage('before', first, 1),
+      stickerMessage('other', sticker('other'), 2),
+      stickerMessage('shown', now, 3, { accessibilityLabel: 'Sun' }),
+    ],
+  });
+  const { items } = await runtime.until(({ items }) => items?.length === 1);
+  for (let turn = 0; ; turn++) {
+    const { files } = (await runtime.execute({
+      command: 'media',
+      action: 'status',
+    })) as { files: number };
+    if (files === 3) break;
+    assert.ok(turn < 500);
+    await delay(5);
+  }
+  const recent = await runtime.recent();
+  assert.deepEqual(
+    recent.items.map(({ sha256 }) => sha256),
+    [items![0]!.sha256, hashOf(sticker('other'))],
+  );
+  const [shown] = recent.items;
+  assert.partialDeepStrictEqual(shown, {
+    sha256: name,
+    kept: true,
+    label: 'Sun',
+    sound: false,
+  });
+  assert.equal((await drawn(runtime, name)).length, shown!.bytes);
+  // One that comes twice does not count twice for the limit.
+  assert.equal((await runtime.recent(2)).truncated, false);
 });
 
 test('of two favorites with the same file, the one that is named changes', async (t) => {
