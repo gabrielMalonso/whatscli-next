@@ -47,6 +47,7 @@ The classes in these files receive only the functions they need, never the `Stor
 - **Performance invariants**:
   - `Store.statement(sql)` caches prepared `StatementSync` instances per SQL string.
   - Chat list filtering (`chats`) evaluates observed state, accepted or derived archive state (`archive-basis`), an accepted read (`cli-read`), pending intents, joined PN/LID pairs, and kind filters directly in SQL (no JS SQLite UDF).
+  - `chats --with-messages` is the exception: SQL gives every chat that the other filters keep, in order, and `ChatViews.talked` looks for the message of each one, under either JID of the person, only until the page is full.
   - `messages`, `incoming`, `search` and `chats` pages are at most 100 rows. Each message row reads its reactions, and each chat row its state, latest message and labels, with its own indexed queries.
 
 ## Joined PN/LID pairs

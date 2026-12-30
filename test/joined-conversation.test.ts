@@ -300,7 +300,11 @@ test('chats equals chatView for every person, filter and page, over random pairs
           );
         else if (action < 45)
           store.observeMessage(
-            message(jid, `m${step}`, at, { fromMe: next(3) === 0 }),
+            message(jid, `m${step}`, at, {
+              fromMe: next(3) === 0,
+              // Nobody wrote to every fourth person: only system notices.
+              ...(i % 4 ? {} : { message: null, messageStubType: 1 }),
+            }),
           );
         else if (action < 75)
           store.observeChat({
@@ -377,11 +381,10 @@ test('chats equals chatView for every person, filter and page, over random pairs
         `seed ${seed}`,
       );
       assert.ok(all.length > people && all.length < people * 2);
-      assert.deepEqual(
-        store.chats(1000, 0, { withMessages: true }).map((chat) => chat.jid),
+      const talked = new Set(
         all.map((chat) => chat.jid).filter((jid) => store.lastMessage(jid)),
-        `seed ${seed}`,
       );
+      assert.ok(talked.size > 10 && talked.size < all.length - 10);
       const views = new Map(
         all.map((chat) => [chat.jid, store.chatView(chat.jid)!]),
       );
@@ -447,7 +450,26 @@ test('chats equals chatView for every person, filter and page, over random pairs
               expected,
               label,
             );
+            const written = expected.filter((jid) => talked.has(jid));
+            const whole = { ...filters, withMessages: true };
+            assert.deepEqual(
+              store.chats(1000, 0, whole).map((chat) => chat.jid),
+              written,
+              label,
+            );
           }
+      const written = [...talked];
+      for (const size of [1, 7]) {
+        const listed: string[] = [];
+        // One page more than there is, which must be empty.
+        for (let at = 0; at < written.length + size; at += size)
+          listed.push(
+            ...store
+              .chats(size, at, { withMessages: true })
+              .map((chat) => chat.jid),
+          );
+        assert.deepEqual(listed, written, `seed ${seed} by ${size}`);
+      }
     } finally {
       store.close();
     }
