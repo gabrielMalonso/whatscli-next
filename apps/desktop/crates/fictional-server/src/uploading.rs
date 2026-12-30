@@ -5,11 +5,11 @@ use std::sync::PoisonError;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
 use crate::sending::refusal_line;
+use crate::stickers::hash_of;
 use crate::{Mood, Shared, World, message_id};
 
 const MAX_FILE: usize = 64 * 1024 * 1024;
@@ -94,11 +94,7 @@ pub async fn receive(stream: &mut UnixStream, request: &Value, world: &Shared) -
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
-    let hash: String = Sha256::digest(&bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    if request["sha256"] != hash || request["bytes"] != bytes.len() {
+    if request["sha256"] != hash_of(&bytes) || request["bytes"] != bytes.len() {
         let refusal = refusal_line(request, "INVALID_ARGUMENT", &json!("upload-mismatch"));
         return say(stream, refusal).await;
     }
@@ -139,13 +135,7 @@ impl World {
         let mut record = self.record(request, &operation, Some(&id));
         match self.mood {
             Mood::Uncertain => {}
-            Mood::NotUploaded => {
-                record["attempt"] = json!("uncertain");
-                record["notSent"] = json!("upload-failed");
-                if let Some(kept) = self.requests.last_mut() {
-                    *kept = record.clone();
-                }
-            }
+            Mood::NotUploaded => self.not_uploaded(&mut record),
             _ => {
                 // Kept until the server ends, as everything here.
                 self.sent.push((id.clone(), bytes.leak()));

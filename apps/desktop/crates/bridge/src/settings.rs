@@ -440,18 +440,16 @@ mod tests {
     #[test]
     fn the_file_must_be_private() {
         use std::os::unix::fs::PermissionsExt;
-        let directory = std::env::temp_dir().join(format!("wcd-settings-{}", std::process::id()));
-        std::fs::create_dir(&directory).unwrap();
-        let path = directory.join("accounts.json");
+        let directory = private::TemporaryDirectory::new().unwrap();
+        let path = directory.path().join("accounts.json");
         assert_eq!(load(&path), Ok(Vec::new()));
         std::fs::write(&path, include_str!("../../../docs/accounts.example.json")).unwrap();
         std::fs::set_permissions(&path, PermissionsExt::from_mode(0o644)).unwrap();
         assert!(load(&path).unwrap_err().contains("chmod 600"));
         std::fs::set_permissions(&path, PermissionsExt::from_mode(0o600)).unwrap();
         assert_eq!(load(&path).unwrap().len(), 3);
-        let link = directory.join("link.json");
+        let link = directory.path().join("link.json");
         std::os::unix::fs::symlink(&path, &link).unwrap();
         assert!(load(&link).is_err());
-        std::fs::remove_dir_all(&directory).unwrap();
     }
 }

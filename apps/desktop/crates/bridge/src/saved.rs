@@ -134,6 +134,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+    use crate::private::TemporaryDirectory;
 
     #[test]
     fn a_name_is_only_a_name() {
@@ -159,8 +160,8 @@ mod tests {
 
     #[test]
     fn a_file_is_whole_and_private_or_what_was_there_stays() {
-        let root = std::env::temp_dir().join(format!("wn-saved-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
+        let directory = TemporaryDirectory::new().unwrap();
+        let root = directory.path();
         let path = root.join("nota.pdf");
         fs::write(&path, "an older and longer file").unwrap();
         write_whole(&path, b"new").unwrap();
@@ -172,14 +173,13 @@ mod tests {
         fs::create_dir_all(taken.join("inside")).unwrap();
         assert!(write_whole(&taken, b"new").is_err());
         assert!(write_whole(&root.join("missing/nota.pdf"), b"new").is_err());
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
-        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(fs::read_dir(root).unwrap().count(), 2);
     }
 
     #[test]
     fn the_end_of_the_app_and_a_write_wait_for_each_other() {
-        let root = std::env::temp_dir().join(format!("wn-last-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
+        let directory = TemporaryDirectory::new().unwrap();
+        let root = directory.path();
         let path = root.join("nota.pdf");
         let end = last_write();
         let writing = std::thread::spawn({
@@ -189,10 +189,9 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(100));
         // The app is ending: nothing of it is on the disk, not even beside its place.
         assert!(!writing.is_finished());
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(root).unwrap().count(), 0);
         drop(end);
         writing.join().unwrap().unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"new");
-        fs::remove_dir_all(&root).unwrap();
     }
 }

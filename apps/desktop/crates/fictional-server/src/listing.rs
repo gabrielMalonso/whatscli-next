@@ -82,11 +82,6 @@ impl World {
         if request["pinned"] == true {
             chats.sort_by_key(|chat| std::cmp::Reverse(self.active(chat).pinned));
         }
-        let includes = |name: &str| {
-            request["include"]
-                .as_array()
-                .is_some_and(|list| list.iter().any(|item| item == name))
-        };
         // Only the rows of the page are built: an account may have thousands.
         chats
             .into_iter()
@@ -94,12 +89,12 @@ impl World {
             .take(number("limit", 20))
             .map(|chat| {
                 let mut row = self.view(chat, &chat.jid);
-                if includes("contact") {
+                if includes(request, "contact") {
                     row["contact"] = chat.contact.clone();
                 }
-                if includes("last-message-text") {
+                if includes(request, "last-message-text") {
                     row["lastMessage"] = self.active(chat).last_text();
-                } else if includes("last-message") {
+                } else if includes(request, "last-message") {
                     row["lastMessage"] = self.active(chat).last_message();
                 }
                 row

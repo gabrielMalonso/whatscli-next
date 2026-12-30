@@ -6,26 +6,17 @@ mod support;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fictional_server::{Mood, World};
+use fictional_server::Mood;
 use serde_json::{Value, json};
-use support::{App, Directory, answer, line, local, options, runtime};
+use support::{App, Directory, answer, count, key, line, local, options, runtime, serve, with};
 use whatscli_bridge::{Sent, Status};
 
 const ONE: &str = "12025550100";
 const TWO: &str = "12025550150";
 const JID: &str = "12025550101@s.whatsapp.net";
 
-fn key(last: u32) -> String {
-    format!("whatscli-desktop-00000000-0000-4000-8000-{last:012}")
-}
-
 fn send(text: &str) -> Value {
     json!({ "command": "send", "key": key(1), "jid": JID, "text": text })
-}
-
-fn with(mut command: Value, field: &str, value: Value) -> Value {
-    command[field] = value;
-    command
 }
 
 fn without(mut command: Value, field: &str) -> Value {
@@ -272,10 +263,7 @@ async fn a_failure_says_whether_the_message_can_have_left() {
         );
     }
     // Each was asked once, whatever happened to it.
-    let sends = || {
-        let seen = seen.lock().unwrap();
-        seen.iter().filter(|command| *command == "send").count()
-    };
+    let sends = || count(&seen, "send");
     assert_eq!(sends(), cases.len());
     assert!(!app.bridge.is_acting());
 
@@ -361,11 +349,8 @@ async fn an_action_never_reaches_another_account() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_without_an_answer_is_found_in_the_history_later() {
     let root = Directory::new();
-    let [world, _] = World::pair();
     let directory = root.account(ONE);
-    let listener = fictional_server::listen(&directory.join("control.sock")).unwrap();
-    let world = Arc::new(Mutex::new(world));
-    tokio::spawn(fictional_server::serve(listener, world.clone()));
+    let world = serve(&directory);
     let messages = json!({ "command": "messages", "jid": JID, "limit": 5, "offset": 0 });
     {
         let mut app = App::start(vec![local(ONE, &directory)], options());
@@ -401,12 +386,16 @@ fn forward(id: &str) -> Value {
 }
 
 /// It waits while a file is on its way there, and only the runtime's word says that nothing left.
-#[tokio::test]
-async fn a_forward_waits_its_turn_and_says_what_the_runtime_lacks() {
+/// The first letter of what is sent says how the runtime takes it.
+async fn waits_its_turn(
+    command: &str,
+    ask: impl Fn(&str) -> Value,
+    outdated: &str,
+    lacked: &'static str,
+) {
     let root = Directory::new();
     let directory = root.account("a");
-    let busy = Arc::new(Mutex::new(2));
-    let left = busy.clone();
+    let busy = Mutex::new(2);
     let seen = runtime(
         &directory,
         Arc::new(move |request| {
@@ -415,73 +404,8 @@ async fn a_forward_waits_its_turn_and_says_what_the_runtime_lacks() {
                     "id": request["id"], "ok": false, "code": code, "error": "x", "details": details,
                 }))
             };
-            match request["source"]["id"].as_str() {
-                Some("OCUPADO") if *left.lock().unwrap() > 0 => {
-                    *left.lock().unwrap() -= 1;
-                    refuse(
-                        "PRECONDITION_FAILED",
-                        json!({ "reason": "too-many-uploads" }),
-                    )
-                }
-                Some("ANTIGO") => refuse("INVALID_ARGUMENT", Value::Null),
-                Some("FIGURINHA") => refuse(
-                    "PRECONDITION_FAILED",
-                    json!({ "reason": "not-forwardable" }),
-                ),
-                Some("NAO-SUBIU") => line(json!({
-                    "id": request["id"], "ok": true, "pid": 1, "connection": "open",
-                    "data": { "attempt": "uncertain", "notSent": "upload-failed" },
-                })),
-                Some("FECHOU") => Some(Vec::new()),
-                _ => answer(request, ONE, 1),
-            }
-        }),
-    );
-    let mut app = App::start(vec![local(ONE, &directory)], options());
-    app.until_status(ONE, Status::Connected).await;
-    assert!(app.act(ONE, forward("OCUPADO")).await.is_ok());
-    let asked = || {
-        let seen = seen.lock().unwrap();
-        seen.iter().filter(|command| *command == "forward").count()
-    };
-    assert_eq!(asked(), 3);
-    for (id, code, sent, reason) in [
-        ("ANTIGO", "FORWARD_OUTDATED", Sent::No, None),
-        (
-            "FIGURINHA",
-            "PRECONDITION_FAILED",
-            Sent::No,
-            Some("not-forwardable"),
-        ),
-        ("NAO-SUBIU", "SEND_NOT_UPLOADED", Sent::No, None),
-        ("FECHOU", "NOT_RUNNING", Sent::Unknown, None),
-    ] {
-        let failed = app.act(ONE, forward(id)).await.unwrap_err();
-        assert_eq!(
-            (failed.fault.code(), failed.sent, failed.reason),
-            (code, sent, reason),
-            "{id}"
-        );
-    }
-    // None of them was asked again.
-    assert_eq!(asked(), 7);
-}
-
-#[tokio::test]
-async fn a_sticker_waits_its_turn_and_is_asked_once() {
-    let root = Directory::new();
-    let directory = root.account("a");
-    let busy = Arc::new(Mutex::new(2));
-    let hash = |letter: &str| letter.repeat(64);
-    let seen = runtime(
-        &directory,
-        Arc::new(move |request| {
-            let refuse = |code: &str, details: Value| {
-                line(json!({
-                    "id": request["id"], "ok": false, "code": code, "error": "x", "details": details,
-                }))
-            };
-            match request["sticker"].as_str().map(|hash| &hash[..1]) {
+            let sent = request["sticker"].as_str();
+            match sent.or(request["source"]["id"].as_str()).map(|id| &id[..1]) {
                 Some("a") if *busy.lock().unwrap() > 0 => {
                     *busy.lock().unwrap() -= 1;
                     refuse(
@@ -490,10 +414,7 @@ async fn a_sticker_waits_its_turn_and_is_asked_once() {
                     )
                 }
                 Some("b") => refuse("INVALID_ARGUMENT", Value::Null),
-                Some("c") => refuse(
-                    "PRECONDITION_FAILED",
-                    json!({ "reason": "sticker-not-kept" }),
-                ),
+                Some("c") => refuse("PRECONDITION_FAILED", json!({ "reason": lacked })),
                 Some("d") => line(json!({
                     "id": request["id"], "ok": true, "pid": 1, "connection": "open",
                     "data": { "attempt": "uncertain", "notSent": "upload-failed" },
@@ -505,26 +426,15 @@ async fn a_sticker_waits_its_turn_and_is_asked_once() {
     );
     let mut app = App::start(vec![local(ONE, &directory)], options());
     app.until_status(ONE, Status::Connected).await;
-    assert!(app.act(ONE, send_sticker(&hash("a"))).await.is_ok());
-    let asked = || {
-        let seen = seen.lock().unwrap();
-        seen.iter()
-            .filter(|command| *command == "send-sticker")
-            .count()
-    };
-    assert_eq!(asked(), 3);
+    assert!(app.act(ONE, ask(&"a".repeat(64))).await.is_ok());
+    assert_eq!(count(&seen, command), 3);
     for (letter, code, sent, reason) in [
-        ("b", "STICKERS_OUTDATED", Sent::No, None),
-        (
-            "c",
-            "PRECONDITION_FAILED",
-            Sent::No,
-            Some("sticker-not-kept"),
-        ),
+        ("b", outdated, Sent::No, None),
+        ("c", "PRECONDITION_FAILED", Sent::No, Some(lacked)),
         ("d", "SEND_NOT_UPLOADED", Sent::No, None),
         ("e", "NOT_RUNNING", Sent::Unknown, None),
     ] {
-        let failed = app.act(ONE, send_sticker(&hash(letter))).await.unwrap_err();
+        let failed = app.act(ONE, ask(&letter.repeat(64))).await.unwrap_err();
         assert_eq!(
             (failed.fault.code(), failed.sent, failed.reason),
             (code, sent, reason),
@@ -532,5 +442,21 @@ async fn a_sticker_waits_its_turn_and_is_asked_once() {
         );
     }
     // None of them was asked again.
-    assert_eq!(asked(), 7);
+    assert_eq!(count(&seen, command), 7);
+}
+
+#[tokio::test]
+async fn a_forward_waits_its_turn_and_says_what_the_runtime_lacks() {
+    waits_its_turn("forward", forward, "FORWARD_OUTDATED", "not-forwardable").await;
+}
+
+#[tokio::test]
+async fn a_sticker_waits_its_turn_and_is_asked_once() {
+    waits_its_turn(
+        "send-sticker",
+        send_sticker,
+        "STICKERS_OUTDATED",
+        "sticker-not-kept",
+    )
+    .await;
 }

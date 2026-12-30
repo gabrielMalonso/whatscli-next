@@ -8,13 +8,14 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use fictional_server::{Shared, World};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::{sleep, timeout};
 use whatscli_bridge::settings::{AccountSettings, Detail, Place, RemoteDirectory};
-use whatscli_bridge::{Bridge, Event, Failed, Options, Status};
+use whatscli_bridge::{AccountState, Bridge, Event, Failed, Options, Status};
 
 /// A private directory with a short path, removed at the end.
 pub struct Directory(pub PathBuf);
@@ -111,6 +112,24 @@ pub async fn until(what: &str, done: impl Fn() -> bool) {
 pub fn count(seen: &Mutex<Vec<String>>, command: &str) -> usize {
     let seen = seen.lock().unwrap();
     seen.iter().filter(|one| *one == command).count()
+}
+
+/// The first fictional account, on the socket of the directory.
+pub fn serve(directory: &Path) -> Shared {
+    let [world, _] = World::pair();
+    let world = Arc::new(Mutex::new(world));
+    let listener = fictional_server::listen(&directory.join("control.sock")).unwrap();
+    tokio::spawn(fictional_server::serve(listener, world.clone()));
+    world
+}
+
+pub fn key(last: u32) -> String {
+    format!("whatscli-desktop-00000000-0000-4000-8000-{last:012}")
+}
+
+pub fn with(mut request: Value, field: &str, value: Value) -> Value {
+    request[field] = value;
+    request
 }
 
 /// How a misbehaving runtime answers a request: the exact bytes, or nothing for silence.
@@ -259,6 +278,13 @@ impl App {
         match event {
             Event::State(state) => state.reason.unwrap_or_default(),
             Event::Changed { .. } | Event::Removed { .. } => unreachable!(),
+        }
+    }
+
+    pub async fn until_all_connected(&mut self) {
+        let away = |state: &AccountState| state.status != Status::Connected;
+        while self.bridge.states().iter().any(away) {
+            self.until(|_| true).await;
         }
     }
 

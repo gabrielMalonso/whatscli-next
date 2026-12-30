@@ -7,10 +7,10 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncReadExt};
-use tokio::time::{Instant, timeout};
+use tokio::time::Instant;
 
 use crate::action::valid_hash;
-use crate::protocol::{Fault, Response, prepare, read_line, send};
+use crate::protocol::{Fault, Response, prepare, read_line, send, within};
 
 /// As the runtime's own limit for one file.
 const MAX_FILE: usize = 64 * 1024 * 1024;
@@ -188,13 +188,6 @@ pub async fn fetch(
         None => None,
     };
     Ok(Media { mimetype, bytes })
-}
-
-async fn within<T>(
-    limit: Duration,
-    work: impl Future<Output = Result<T, Fault>>,
-) -> Result<T, Fault> {
-    timeout(limit, work).await.unwrap_or(Err(Fault::Timeout))
 }
 
 async fn answer(stream: &mut (impl AsyncBufRead + Unpin), id: &str) -> Result<Response, Fault> {

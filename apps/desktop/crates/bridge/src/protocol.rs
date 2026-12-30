@@ -3,11 +3,13 @@
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
+use tokio::time::timeout;
 
 use crate::action::{ActionCommand, Failed};
 use crate::private::check_socket;
@@ -15,9 +17,9 @@ use crate::private::check_socket;
 const MAX_REQUEST: usize = 128 * 1024;
 const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 
-/// Everything the app may read from a runtime. Only these, the ones of
-/// [`ActionCommand`], and a file that comes (`download`) or goes (`send-media`) can be written to
-/// a socket.
+/// Everything the app may read from a runtime. Only these, the ones of [`ActionCommand`] and of
+/// `PowerCommand`, and a file that comes (`download`) or goes (`send-media`) can be written to a
+/// socket.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(
     tag = "command",
@@ -465,6 +467,14 @@ pub async fn send(ready: Ready) -> Result<(String, BufReader<UnixStream>), Fault
 async fn ask(ready: Ready) -> Result<Response, Fault> {
     let (id, mut stream) = send(ready).await?;
     read_line(&mut stream, &id).await
+}
+
+/// Work that does not take longer than `limit`.
+pub async fn within<T>(
+    limit: Duration,
+    work: impl Future<Output = Result<T, Fault>>,
+) -> Result<T, Fault> {
+    timeout(limit, work).await.unwrap_or(Err(Fault::Timeout))
 }
 
 /// One JSON line of the answer to the request `id`.

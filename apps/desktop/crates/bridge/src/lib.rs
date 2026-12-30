@@ -257,7 +257,7 @@ impl Bridge {
         let power = options
             .runtimes
             .clone()
-            .map(|path| Arc::new(Power::open(Some(path), options.programs.clone())));
+            .map(|path| Arc::new(Power::open(path, options.programs.clone())));
         let options = Arc::new(options);
         let visible = Arc::new(AtomicBool::new(true));
         let accounts = settings.into_iter().map(|settings| {

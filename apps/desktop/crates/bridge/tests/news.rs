@@ -31,10 +31,7 @@ impl Desktop {
     async fn open(detail: Detail) -> Self {
         let root = Directory::new();
         let directory = root.account("a");
-        let [world, _] = World::pair();
-        let world = Arc::new(Mutex::new(world));
-        let listener = fictional_server::listen(&directory.join("control.sock")).unwrap();
-        tokio::spawn(fictional_server::serve(listener, world.clone()));
+        let world = support::serve(&directory);
         let (send, news) = unbounded_channel();
         let options = Options {
             news: Some(Arc::new(move |news| drop(send.send(news)))),
@@ -404,33 +401,40 @@ async fn the_open_chat_is_silent_only_while_the_window_has_the_keyboard() {
     assert_eq!(desktop.next_notice().await, withdrawn(PERSON));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn what_failed_is_read_again_though_nothing_changes() {
-    use support::{answer, line, runtime};
+/// The news of an account whose runtime behaves as told.
+fn follow(
+    behavior: support::Behavior,
+    wait: Duration,
+) -> (App, UnboundedReceiver<News>, Directory) {
     let root = Directory::new();
     let directory = root.account("a");
-    let broken = Arc::new(Mutex::new(true));
-    let fails = broken.clone();
-    runtime(
-        &directory,
-        Arc::new(move |request: &Value| {
-            // Nothing happens there, and the wait goes on.
-            if !request["waitMs"].is_null() {
-                return None;
-            }
-            if request["unread"] == true && *fails.lock().unwrap() {
-                return line(json!("nonsense"));
-            }
-            answer(request, ONE, 1)
-        }),
-    );
-    let (send, mut news) = unbounded_channel();
+    support::runtime(&directory, behavior);
+    let (send, news) = unbounded_channel();
     let options = Options {
         news: Some(Arc::new(move |news| drop(send.send(news)))),
-        wait: Duration::from_secs(60),
+        wait,
         ..options()
     };
-    let _app = App::start(vec![local(ONE, &directory)], options);
+    let app = App::start(vec![local(ONE, &directory)], options);
+    (app, news, root)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_failed_is_read_again_though_nothing_changes() {
+    use support::{answer, line};
+    let broken = Arc::new(Mutex::new(true));
+    let fails = broken.clone();
+    let behavior = Arc::new(move |request: &Value| {
+        // Nothing happens there, and the wait goes on.
+        if !request["waitMs"].is_null() {
+            return None;
+        }
+        if request["unread"] == true && *fails.lock().unwrap() {
+            return line(json!("nonsense"));
+        }
+        answer(request, ONE, 1)
+    });
+    let (_app, mut news, _root) = follow(behavior, Duration::from_secs(60));
     let badge = |text: &str| Some(News::Badge(Some(text.to_owned())));
     assert_eq!(news.recv().await, badge("?"));
     *broken.lock().unwrap() = false;
@@ -440,36 +444,26 @@ async fn what_failed_is_read_again_though_nothing_changes() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_runtime_that_stops_makes_the_number_uncertain() {
-    use support::{answer, line, runtime};
-    let root = Directory::new();
-    let directory = root.account("a");
+    use support::{answer, line};
     let stopped = Arc::new(Mutex::new(false));
     let stop = stopped.clone();
-    runtime(
-        &directory,
-        Arc::new(move |request: &Value| {
-            if *stop.lock().unwrap() {
-                return line(json!("nonsense"));
-            }
-            if request["command"] == "chats" && request["unread"] == true {
-                let rows = [1, 2, 3].map(|index| {
-                    json!({ "jid": format!("{index}@lid"), "contact": null,
-                            "lastMessage": { "id": "A" } })
-                });
-                return line(json!({
-                    "id": request["id"], "ok": true, "pid": 1,
-                    "connection": "open", "data": rows,
-                }));
-            }
-            answer(request, ONE, 1)
-        }),
-    );
-    let (send, mut news) = unbounded_channel();
-    let options = Options {
-        news: Some(Arc::new(move |news| drop(send.send(news)))),
-        ..options()
-    };
-    let _app = App::start(vec![local(ONE, &directory)], options);
+    let behavior = Arc::new(move |request: &Value| {
+        if *stop.lock().unwrap() {
+            return line(json!("nonsense"));
+        }
+        if request["command"] == "chats" && request["unread"] == true {
+            let rows = [1, 2, 3].map(|index| {
+                json!({ "jid": format!("{index}@lid"), "contact": null,
+                        "lastMessage": { "id": "A" } })
+            });
+            return line(json!({
+                "id": request["id"], "ok": true, "pid": 1,
+                "connection": "open", "data": rows,
+            }));
+        }
+        answer(request, ONE, 1)
+    });
+    let (_app, mut news, _root) = follow(behavior, options().wait);
     let badge = |text: &str| Some(News::Badge(Some(text.to_owned())));
     assert_eq!(news.recv().await, badge("3"));
     *stopped.lock().unwrap() = true;
@@ -543,25 +537,11 @@ fn scripted(script: &mut Script, request: &Value) -> Option<Vec<u8>> {
 }
 
 fn play(script: Script) -> (Arc<Mutex<Script>>, App, UnboundedReceiver<News>, Directory) {
-    let root = Directory::new();
-    let directory = root.account("a");
     let script = Arc::new(Mutex::new(script));
     let shared = script.clone();
-    support::runtime(
-        &directory,
-        Arc::new(move |request: &Value| scripted(&mut shared.lock().unwrap(), request)),
-    );
-    let (send, news) = unbounded_channel();
-    let options = Options {
-        news: Some(Arc::new(move |news| drop(send.send(news)))),
-        ..options()
-    };
-    (
-        script,
-        App::start(vec![local(ONE, &directory)], options),
-        news,
-        root,
-    )
+    let behavior = move |request: &Value| scripted(&mut shared.lock().unwrap(), request);
+    let (app, news, root) = follow(Arc::new(behavior), options().wait);
+    (script, app, news, root)
 }
 
 async fn next_shown(news: &mut UnboundedReceiver<News>) -> Notice {

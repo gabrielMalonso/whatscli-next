@@ -9,11 +9,11 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
 
 use crate::cli::{Cli, Trouble, script_in, usual_places};
 use crate::private::{self, socket_path};
-use crate::protocol::{Fault, prepare, read_bytes, send};
+use crate::protocol::{Fault, prepare, read_bytes, send, within};
 use crate::saved;
 
 const MAX_BYTES: u64 = 64 * 1024;
@@ -101,8 +101,7 @@ impl Told {
 }
 
 pub struct Power {
-    /// `None` keeps it only while the app runs.
-    path: Option<PathBuf>,
+    path: PathBuf,
     /// Where programs are, or `None` for the usual places.
     programs: Option<Vec<PathBuf>>,
     known: Mutex<Known>,
@@ -151,15 +150,13 @@ async fn line(
         let (_, mut stream) = send(prepare(&socket, command, expect).await?).await?;
         read_bytes(&mut stream).await
     };
-    timeout(limit, work).await.unwrap_or(Err(Fault::Timeout))
+    within(limit, work).await
 }
 
 impl Power {
     /// What cannot be read is let go: then nothing that runs is the app's.
-    pub fn open(path: Option<PathBuf>, programs: Option<Vec<PathBuf>>) -> Self {
-        let text = path
-            .as_ref()
-            .and_then(|path| private::read(path, MAX_BYTES).ok());
+    pub fn open(path: PathBuf, programs: Option<Vec<PathBuf>>) -> Self {
+        let text = private::read(&path, MAX_BYTES).ok();
         let known = text.and_then(|text| serde_json::from_str(&text).ok());
         Self {
             path,
@@ -182,11 +179,8 @@ impl Power {
         }
         // Also when it cannot be written: until the app ends, it is still so.
         *known = next;
-        let Some(path) = &self.path else {
-            return Ok(());
-        };
         let text = serde_json::to_vec_pretty(&*known).map_err(|_| Fault::NotKept)?;
-        saved::write_private(path, &text).map_err(|_| Fault::NotKept)
+        saved::write_private(&self.path, &text).map_err(|_| Fault::NotKept)
     }
 
     fn note(&self, directory: &Path, pid: Option<u64>) {

@@ -7,9 +7,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use support::{App, Directory, answer, options, remote, runtime};
+use support::{App, Directory, answer, options, remote, runtime, until};
 use whatscli_bridge::settings::{Place, RemoteDirectory};
 use whatscli_bridge::{Options, Status};
 
@@ -37,14 +37,6 @@ fn processes(root: &Path) -> Vec<i32> {
         .lines()
         .map(|line| line.parse().unwrap())
         .collect()
-}
-
-fn wait_until(what: &str, done: impl Fn() -> bool) {
-    let started = Instant::now();
-    while !done() {
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
 }
 
 fn with_ssh(ssh: PathBuf) -> Options {
@@ -218,7 +210,7 @@ async fn ends_with_the_app(end: impl FnOnce(&Path, &mut std::process::Child), le
     assert!(alive(ssh));
     end(&path, &mut app);
     app.wait().unwrap();
-    wait_until("ssh ends with the app", || !alive(ssh));
+    until("ssh ends with the app", || !alive(ssh)).await;
     let left = forwarding(&path).0.parent().unwrap().to_owned();
     if leftovers {
         // The next start removes what a killed app could not. Another test may have already.
