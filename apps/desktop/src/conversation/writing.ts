@@ -3,7 +3,7 @@ import { isChange } from '../bridge.ts';
 import { record as fields } from '../json.ts';
 import { text as string } from '../list/rows.ts';
 import { newKey } from '../actions/key.ts';
-import { explain, refusalOf } from '../actions/refusals.ts';
+import { explain, refusalOf, unsentOf } from '../actions/refusals.ts';
 import type { Refusal } from '../actions/refusals.ts';
 import { Listeners } from '../listeners.ts';
 import { isLid, isPn, selectorIn, writable } from './address.ts';
@@ -363,6 +363,8 @@ export class Writing extends Listeners {
     this.sound?.learned(this.account, key, state);
     const before = this.outgoing.find((item) => item.key === key);
     if (!before) return;
+    const refusal = unsentOf(record);
+    if (refusal) return this.refuse([before], refusal);
     const change = {
       state,
       messageId: string(record?.messageId) ?? before.messageId,

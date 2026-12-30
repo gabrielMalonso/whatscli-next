@@ -188,7 +188,7 @@ export type RequestRecord = {
   read: 'unknown' | 'read';
   errorObserved: boolean;
   /** Present only with proof that the message never left; `attempt` stays `uncertain`. */
-  notSent?: 'upload-failed';
+  notSent?: 'upload-failed' | 'connection-lost';
   appStateResponse?: {
     collection: 'regular_low' | 'regular_high';
     version: number;

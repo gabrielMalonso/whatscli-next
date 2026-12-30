@@ -59,7 +59,7 @@ node dist/src/cli.js request --key 'example-msg-001'
 ```
 
 - Use `--wait-ack-ms 5000` instead of sleeping/polling (`wait.outcome: "timeout"` is not a failure).
-- **Never retry an uncertain send with a new key.** Inspect `request --key ORIGINAL_KEY` (replaying the exact key never resends).
+- **Never retry an uncertain send with a new key**, unless its record has `notSent`, which proves that the message never left. Inspect `request --key ORIGINAL_KEY` (replaying the exact key never resends).
 - `ok: true` does not prove delivery; acceptance, delivery, and read are separate fields ([sending](sending.md)).
 - With `readReceipts: false` in `status`, the account turned its read receipts off, and WhatsApp itself shows no reads in direct chats. The CLI still gives what it observed: do not tell the person that a contact read a message without saying so.
 - `group --members` gives names and numbers of everyone in a group: use it only when the task needs to know who is there. A member without `contact.phone` and `pn` has no known number.

@@ -222,8 +222,16 @@ async fn a_failure_says_whether_the_message_can_have_left() {
                 "details": { "reason": reason },
             }))
         };
+        let recorded = |not_sent: &str| {
+            line(json!({
+                "id": request["id"], "ok": true, "pid": 1, "connection": "open",
+                "data": { "attempt": "uncertain", "notSent": not_sent },
+            }))
+        };
         match request["text"].as_str() {
             None => answer(request, ONE, 1),
+            Some("caiu") => recorded("connection-lost"),
+            Some("prova-nova") => recorded("<b>x</b>"),
             Some("recusada") => refuse("PRECONDITION_FAILED", "mapping-conflict"),
             Some("motivo-inventado") => refuse("PRECONDITION_FAILED", "<b>x</b>"),
             Some("argumento") => refuse("INVALID_ARGUMENT", ""),
@@ -246,6 +254,7 @@ async fn a_failure_says_whether_the_message_can_have_left() {
             Some("mapping-conflict"),
         ),
         ("motivo-inventado", "PRECONDITION_FAILED", Sent::No, None),
+        ("caiu", "SEND_NOT_WRITTEN", Sent::No, None),
         ("argumento", "INVALID_ARGUMENT", Sent::No, None),
         ("estado-local", "LOCAL_STATE", Sent::Unknown, None),
         ("sem-codigo", "UNKNOWN", Sent::Unknown, None),
@@ -265,13 +274,15 @@ async fn a_failure_says_whether_the_message_can_have_left() {
     // Each was asked once, whatever happened to it.
     let sends = || count(&seen, "send");
     assert_eq!(sends(), cases.len());
+    // A proof that the app does not know proves nothing to it.
+    assert!(app.act(ONE, send("prova-nova")).await.is_ok());
     assert!(!app.bridge.is_acting());
 
     // Without a runtime to connect to, nothing can have left.
     std::fs::remove_file(directory.join("control.sock")).unwrap();
     let failed = app.act(ONE, send("oi")).await.unwrap_err();
     assert_eq!(failed.sent, Sent::No);
-    assert_eq!(sends(), cases.len());
+    assert_eq!(sends(), cases.len() + 1);
 }
 
 #[tokio::test]

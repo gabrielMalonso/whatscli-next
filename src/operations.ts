@@ -6,6 +6,7 @@ import { isSendOperation } from './store.js';
 import { unprovenRoute } from './send-route.js';
 import type { SendRoute } from './send-route.js';
 import { CommandError } from './errors.js';
+import { neverWritten } from './not-sent.js';
 import { NotSentError } from './send-media.js';
 import { sameSelector } from './quoted-text.js';
 import type { QuoteSnapshot } from './quoted-text.js';
@@ -329,7 +330,7 @@ export async function perform(
   }
   let outcome:
     | { returned: true; message: WAMessage | undefined | void }
-    | { returned: false; notSent?: NotSentError['reason'] };
+    | { returned: false; notSent?: RequestRecord['notSent'] };
   try {
     // Empty for the one change that is of no chat.
     const destination =
@@ -349,7 +350,12 @@ export async function perform(
   } catch (error) {
     outcome = {
       returned: false,
-      ...(error instanceof NotSentError ? { notSent: error.reason } : {}),
+      ...(error instanceof NotSentError
+        ? { notSent: error.reason }
+        : // Any other change is itself a question to WhatsApp, which may have heard it.
+          isSendOperation(operation) && neverWritten(error)
+          ? { notSent: 'connection-lost' }
+          : {}),
     };
   }
   // Local persistence errors must escape, not become SDK uncertainty. Commit the

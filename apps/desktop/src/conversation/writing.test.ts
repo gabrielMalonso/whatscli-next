@@ -187,6 +187,29 @@ test('a refusal gives the text back, before what was written meanwhile', async (
   assert.match(writing.notice(pn)!, /longa demais/);
 });
 
+test('a text proven only later not to have left comes back to the box', async () => {
+  const { writing, asked, answers, requests, rest, send } = setup();
+  writing.write(pn, 'Bom dia');
+  send();
+  await rest();
+  answers[0]!.fail({ code: 'TIMEOUT', sent: 'unknown' });
+  await rest();
+  assert.deepEqual(states(writing), ['uncertain']);
+  const { key } = asked[0]!;
+  requests.set(key, { attempt: 'uncertain', notSent: 'something-new' });
+  await writing.check();
+  assert.deepEqual(states(writing), ['uncertain']);
+  requests.set(key, { attempt: 'uncertain', notSent: 'connection-lost' });
+  await writing.check();
+  assert.deepEqual(writing.outbox(), []);
+  assert.equal(writing.draft(pn)!.text, 'Bom dia');
+  assert.equal(
+    writing.notice(pn),
+    'Não enviada: a conexão com o WhatsApp caiu.',
+  );
+  assert.equal(asked.length, 1);
+});
+
 test('several refused messages come back in the order they were written', async () => {
   const { writing, asked, answers, rest, send } = setup();
   for (const text of ['um', 'dois', 'três']) {

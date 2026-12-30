@@ -61,6 +61,7 @@ const refusals: Record<string, string> = {
   'media-too-large': 'o arquivo é grande demais.',
   FORWARD_OUTDATED: 'atualize o runtime desta conta para encaminhar.',
   SEND_NOT_UPLOADED: 'o arquivo não subiu para o WhatsApp.',
+  SEND_NOT_WRITTEN: 'a conexão com o WhatsApp caiu.',
   'archived-chat': 'a conversa está arquivada. Desarquive antes.',
   'runtime-stopping': 'o runtime está parando. Tente quando ele voltar.',
   'too-many-uploads': 'outros arquivos já estão sendo enviados.',
@@ -82,6 +83,17 @@ export function refusalOf(error: unknown): Refusal | null {
   return failure?.sent === 'no'
     ? { code: string(failure.code) ?? '', reason: string(failure.reason) }
     : null;
+}
+
+/** The same, of what the runtime recorded: it can prove only later that nothing left. */
+export function unsentOf(
+  record: Record<string, unknown> | null,
+): Refusal | null {
+  const code = {
+    'upload-failed': 'SEND_NOT_UPLOADED',
+    'connection-lost': 'SEND_NOT_WRITTEN',
+  }[string(record?.notSent) ?? ''];
+  return code === undefined ? null : { code, reason: null };
 }
 
 export const explain = ({ code, reason }: Refusal, other: string): string =>
