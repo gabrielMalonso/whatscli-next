@@ -5,6 +5,7 @@ import type {
   SignalDataTypeMap,
   SignalKeyStore,
 } from 'baileys';
+import { isStatusSecret } from './status-posts.js';
 import type { Store } from './store.js';
 
 /** Web pairing installs a signed account; the SDK's separate registered flag can remain false. */
@@ -45,6 +46,8 @@ export function sqliteAuth(store: Store): {
       store.transaction(() => {
         for (const [category, entries] of Object.entries(data)) {
           for (const [id, value] of Object.entries(entries)) {
+            // Statuses are not stored; a null still deletes an older secret.
+            if (value && isStatusSecret(category, id)) continue;
             store.set(category, id, value);
             if (category === 'lid-mapping') store.observeSdkMapping(id, value);
           }

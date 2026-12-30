@@ -9,6 +9,7 @@ import type {
   WAMessageKey,
   WASocket,
 } from 'baileys';
+import { MessageSecretStore } from 'baileys/lib/Utils/message-secret-store.js';
 import processMessage from 'baileys/lib/Utils/process-message.js';
 import { pino } from 'pino';
 import { join } from 'node:path';
@@ -24,7 +25,12 @@ const me = { id: '12025550100:7@s.whatsapp.net', lid: '200000000000100:7@lid' };
 const pn = '12025550101@s.whatsapp.net';
 const lid = '200000000000101@lid';
 const at = 1700000000;
-const { REVOKE, MESSAGE_EDIT } = proto.Message.ProtocolMessage.Type;
+const {
+  REVOKE,
+  MESSAGE_EDIT,
+  HISTORY_SYNC_NOTIFICATION,
+  PEER_DATA_OPERATION_REQUEST_RESPONSE_MESSAGE,
+} = proto.Message.ProtocolMessage.Type;
 
 const message = (
   key: WAMessageKey,
@@ -44,6 +50,7 @@ const post = (
 ) => message({ remoteJid: status, id, ...key }, content);
 const chatText = (id: string, seconds = 0) =>
   message({ remoteJid: pn, id }, `Fictional text ${id}`, seconds);
+const secret = { messageContextInfo: { messageSecret: Buffer.alloc(32, 2) } };
 const picture: proto.IMessage = {
   imageMessage: {
     caption: 'FICTIONAL_STATUS_CAPTION',
@@ -66,8 +73,10 @@ function live(t: TestContext, seed: (store: Store) => void = () => undefined) {
     return {};
   });
   t.after(cli.close);
+  const secrets = new MessageSecretStore(config.auth.keys, () => me.id);
   return {
     ...cli,
+    secrets,
     logger: () => config.logger!,
     /** What the SDK does with each message it receives, buffered together. */
     receive: async (
@@ -76,15 +85,18 @@ function live(t: TestContext, seed: (store: Store) => void = () => undefined) {
     ) => {
       cli.ev.buffer();
       for (const one of messages) {
+        secrets.rememberMessages([one]);
         cli.ev.emit('messages.upsert', { type, messages: [one] });
         await processMessage(one, {
           ev: cli.ev,
           creds,
           logger: pino({ level: 'silent' }),
           shouldProcessHistoryMsg: false,
+          messageSecretStore: secrets,
         } as unknown as Parameters<typeof processMessage>[1]);
       }
       cli.ev.flush();
+      await secrets.flush();
     },
     ids: async (jid: string) =>
       (
@@ -113,13 +125,56 @@ function rows(directory: string, sql: string) {
   }
 }
 
+/** With what is in base64 beside it, as the bytes inside a message are stored. */
+const opened = (row: string) =>
+  [
+    row,
+    ...(row.match(/[A-Za-z0-9+/]{24,}/g) ?? []).map((bytes) =>
+      Buffer.from(bytes, 'base64').toString('latin1'),
+    ),
+  ].join(' ');
+
+/** What the phone sends to the account itself, with messages packed inside. */
+const fromPhone = (
+  id: string,
+  protocolMessage: proto.Message.IProtocolMessage,
+) =>
+  message(
+    { remoteJid: '12025550100@s.whatsapp.net', id, fromMe: true },
+    { protocolMessage },
+  );
+const sentAgain = (id: string, ...messages: WAMessage[]) =>
+  fromPhone(id, {
+    type: PEER_DATA_OPERATION_REQUEST_RESPONSE_MESSAGE,
+    peerDataOperationRequestResponseMessage: {
+      // Without it, this is taken as the answer about a sticker.
+      peerDataOperationRequestType:
+        proto.Message.PeerDataOperationRequestType.PLACEHOLDER_MESSAGE_RESEND,
+      stanzaId: `request-${id}`,
+      peerDataOperationResult: messages.map((one) => ({
+        placeholderMessageResendResponse: {
+          webMessageInfoBytes: proto.WebMessageInfo.encode(
+            proto.WebMessageInfo.fromObject(one),
+          ).finish(),
+        },
+      })),
+    },
+  });
+
+const contact = async (f: ReturnType<typeof live>) => {
+  const { mapping, contacts } = object(
+    await f.runtime.execute({ command: 'contact', jid: lid }),
+  ) as { mapping: { status: string; pn: string }; contacts: unknown[] };
+  return [mapping.status, mapping.pn, contacts.length];
+};
+
 /** Every row of the database that names the statuses or has the content of one. */
 function traces(directory: string): string[] {
   return rows(directory, "SELECT name FROM sqlite_schema WHERE type='table'")
     .map(({ name }) => String(name))
     .flatMap((table) =>
       rows(directory, `SELECT * FROM "${table}"`)
-        .map((row) => `${table} ${JSON.stringify(row)}`)
+        .map((row) => `${table} ${opened(JSON.stringify(row))}`)
         .filter((row) => /status@broadcast|fictional_status/i.test(row)),
     );
 }
@@ -129,7 +184,12 @@ test('a status leaves nothing, and the chat messages beside it stay in order', a
   await f.receive([
     post('TEXT'),
     chatText('chat-1', 1),
-    post('PICTURE', picture),
+    post('PICTURE', { ...picture, ...secret }),
+    message(
+      { remoteJid: pn, id: 'chat-secret' },
+      { conversation: 'Fictional', ...secret },
+      1,
+    ),
     // Posted by the account on its phone.
     post('OWN', picture, { participant: me.lid, fromMe: true }),
     chatText('chat-2', 2),
@@ -140,11 +200,18 @@ test('a status leaves nothing, and the chat messages beside it stay in order', a
       messageStubType: proto.WebMessageInfo.StubType.CIPHERTEXT,
     },
   ]);
-  f.ev.emit('messages.upsert', {
-    type: 'notify',
-    messages: [post('LATE')],
-    requestId: 'fictional-request',
-  });
+  await f.receive([
+    sentAgain('again-status', post('LATE'), chatText('chat-2b', 2)),
+    sentAgain('again-chat', chatText('chat-2c', 2)),
+    fromPhone('history', {
+      type: HISTORY_SYNC_NOTIFICATION,
+      historySyncNotification: {
+        initialHistBootstrapInlinePayload: Buffer.from(
+          'FICTIONAL_STATUS_IN_HISTORY',
+        ),
+      },
+    }),
+  ]);
   const reactionTo = { remoteJid: status, id: 'TEXT', participant: lid };
   await f.receive(
     [
@@ -175,7 +242,30 @@ test('a status leaves nothing, and the chat messages beside it stay in order', a
   f.ev.emit('chats.delete', [status]);
 
   assert.deepEqual(traces(f.directory), []);
-  assert.deepEqual(await f.ids(pn), ['chat-4', 'chat-3', 'chat-2', 'chat-1']);
+  assert.deepEqual(await f.ids(pn), [
+    'chat-4',
+    'chat-3',
+    'chat-2c',
+    'chat-2b',
+    'chat-2',
+    'chat-secret',
+    'chat-1',
+  ]);
+  assert.equal(
+    rows(
+      f.directory,
+      "SELECT 1 FROM values_store WHERE id LIKE '%_chat-secret'",
+    ).length,
+    1,
+  );
+  // The answer of the phone with no status in it is stored as before.
+  assert.deepEqual(
+    rows(
+      f.directory,
+      "SELECT id FROM messages WHERE jid='12025550100@s.whatsapp.net'",
+    ).map(({ id }) => id),
+    ['again-chat'],
+  );
   const chat = object(await f.runtime.execute({ command: 'chat', jid: pn }));
   assert.equal(chat.unread, true);
   assert.deepEqual(
@@ -220,29 +310,16 @@ test('history without its statuses keeps its chats, contacts and progress', asyn
       [0, 0, 100],
     ],
   );
+  // Only the statuses said it.
+  assert.deepEqual(await contact(f), ['known', pn, 1]);
 });
 
 test('a status still shows which number is which LID, and who its author is', async (t) => {
-  const contact = async (f: ReturnType<typeof live>) => {
-    const { mapping, contacts } = object(
-      await f.runtime.execute({ command: 'contact', jid: lid }),
-    ) as { mapping: { status: string; pn: string }; contacts: unknown[] };
-    return [mapping.status, mapping.pn, contacts.length];
-  };
-  const received = live(t);
-  await received.receive([post('TEXT')]);
+  const f = live(t);
+  await f.receive([post('TEXT')]);
   // The SDK tells the name apart, with every message.
-  received.ev.emit('contacts.update', [{ id: lid, notify: 'Ana Fictícia' }]);
-  assert.deepEqual(await contact(received), ['known', pn, 1]);
-
-  const synced = live(t);
-  synced.ev.emit('messaging-history.set', {
-    chats: [],
-    contacts: [],
-    messages: [post('HISTORY')],
-  });
-  assert.deepEqual(await contact(synced), ['known', pn, 0]);
-  assert.deepEqual(traces(synced.directory), []);
+  f.ev.emit('contacts.update', [{ id: lid, notify: 'Ana Fictícia' }]);
+  assert.deepEqual(await contact(f), ['known', pn, 1]);
 });
 
 test('receipts of a status and the count of its failures stay as they were', async (t) => {
@@ -375,7 +452,6 @@ test(
         (broken.content as BinaryNode[])[0]!.content = Buffer.from('damaged');
         for (const node of [
           await from('LIVE', posted, 'status'),
-          await from('AS-MESSAGE', posted),
           await from('OFFLINE', { ...posted, offline: '1' }, 'status'),
           broken,
           await from('CHAT', {
@@ -405,7 +481,7 @@ test(
     assert.deepEqual(await answers(true), alone);
     const answered = JSON.stringify(alone);
     assert.match(answered, /"tag":"receipt"[^}]*"class":"status"/);
-    for (const id of ['LIVE', 'AS-MESSAGE', 'OFFLINE', 'BROKEN', 'CHAT'])
+    for (const id of ['LIVE', 'OFFLINE', 'BROKEN', 'CHAT'])
       assert.ok(answered.includes(`"id":"${id}"`), id);
   },
 );

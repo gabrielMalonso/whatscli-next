@@ -1,5 +1,5 @@
-import { isJidStatusBroadcast } from 'baileys';
-import type { BaileysEventMap, WAMessageKey } from 'baileys';
+import { isJidStatusBroadcast, normalizeMessageContent, proto } from 'baileys';
+import type { BaileysEventMap, WAMessage, WAMessageKey } from 'baileys';
 
 /**
  * An event of the SDK without the statuses of `status@broadcast`, which are not
@@ -30,8 +30,10 @@ export function withoutStatuses(
   switch (event) {
     case 'messages.upsert': {
       const upsert = value as BaileysEventMap['messages.upsert'];
-      const messages = withoutPosts(upsert.messages);
-      if (messages === upsert.messages) return upsert;
+      const messages = withoutPosts(upsert.messages).filter(
+        (message) => !mayCarryStatus(message),
+      );
+      if (messages.length === upsert.messages.length) return upsert;
       return messages.length ? { ...upsert, messages } : undefined;
     }
     case 'messaging-history.set': {
@@ -70,6 +72,32 @@ type JidOf<Item> = (item: Item) => string | null | undefined;
 
 const isStatus = (jid: string | null | undefined): boolean =>
   !!jid && isJidStatusBroadcast(jid);
+
+/** The id of the secret of a message starts with its chat. */
+export const isStatusSecret = (category: string, id: string): boolean =>
+  category === 'message-secret' && id.startsWith('status@broadcast_');
+
+/**
+ * What the phone of the account sends to this device with messages packed inside:
+ * a status sent again, or a part of the history, whose bytes are not opened here.
+ * The SDK opens both after this event, and announces each message by itself.
+ */
+function mayCarryStatus({ message }: WAMessage): boolean {
+  const protocol = normalizeMessageContent(message)?.protocolMessage;
+  if (protocol?.historySyncNotification?.initialHistBootstrapInlinePayload)
+    return true;
+  const results =
+    protocol?.peerDataOperationRequestResponseMessage?.peerDataOperationResult;
+  return !!results?.some(({ placeholderMessageResendResponse: again }) => {
+    if (!again?.webMessageInfoBytes) return false;
+    try {
+      const { key } = proto.WebMessageInfo.decode(again.webMessageInfoBytes);
+      return isStatus(key?.remoteJid);
+    } catch {
+      return false; // The SDK cannot open it either.
+    }
+  });
+}
 
 /** The same list when nothing was taken out of it. */
 function without<Item>(items: Item[], jid: JidOf<Item>): Item[] {
