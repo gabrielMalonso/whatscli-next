@@ -67,8 +67,10 @@ type Key = keyof typeof keys | (string & {});
 const shifted = /[A-Z~!@#$%^&*()_+{}|:"<>?]/;
 
 /** What a click says when the page was drawn again meanwhile. Nothing was clicked. */
-export const moved =
+const moved =
   /stale element|no such element|not interactable|intercepted|not reached/;
+/** The same for a row of a list, which slides over another as things arrive: a press alone does nothing. */
+export const movedRow = new RegExp(`${moved.source}|let go over`);
 
 /**
  * Says what keeps the pointer from an element, or null. When its middle is out of what scrolls
@@ -92,6 +94,39 @@ const reaching = `const [element, done] = arguments;
     element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     done('under ' + (there ? there.outerHTML.slice(0, 80) : 'nothing'));
   }));`;
+
+/**
+ * Keeps the next click for an element, until `clicked` says what was wrong with it, or null. The page
+ * can move between the last look and the press, or between it and the release. A press on something
+ * else is kept from the app, but for what already listens on the whole window, such as an open menu.
+ */
+const guarding = (element: HTMLElement): void => {
+  const names = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
+  let wrong: string | null = null;
+  let isKept = false;
+  const hear = (event: Event) => {
+    const target = event.target as HTMLElement;
+    const isThere = element.contains(target);
+    const it = target.outerHTML.slice(0, 80);
+    if (event.type === 'pointerdown' && !isThere) {
+      isKept = true;
+      wrong = `not reached: under ${it}`;
+    }
+    // One that leaves as it is pressed did what it does.
+    if (event.type === 'click' && !isThere && element.isConnected)
+      wrong ??= `let go over ${it}`;
+    if (!isKept) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  for (const name of names) window.addEventListener(name, hear, true);
+  Object.assign(window, {
+    clicked: () => {
+      for (const name of names) window.removeEventListener(name, hear, true);
+      return wrong;
+    },
+  });
+};
 
 /** The app's window, through WebKit's own WebDriver, as a person sees and uses it. */
 export class Page {
@@ -261,7 +296,7 @@ export class Page {
         return true;
       },
       undefined,
-      moved,
+      role === 'option' ? movedRow : moved,
     );
   }
 
@@ -270,14 +305,31 @@ export class Page {
   }
 
   async clickOn(element: Element): Promise<void> {
-    await this.reach(element);
-    await this.clickNow(element);
+    await until(
+      'a click on an element',
+      async () => {
+        await this.reachNow(element);
+        await this.clickNow(element);
+        return true;
+      },
+      undefined,
+      /not reached|intercepted/,
+    );
   }
 
-  /** The driver's own click. */
+  /** The driver's own click. Fails when it does not fall on the element. */
   private async clickNow(element: Element): Promise<void> {
+    await this.run(guarding, element);
     const url = `${this.url}/element/${element[reference]}`;
-    await request('POST', `${url}/click`, {});
+    const refused = await request('POST', `${url}/click`, {}).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    const wrong = await this.run(() =>
+      (window as unknown as { clicked: () => string | null }).clicked(),
+    );
+    if (refused) throw refused as Error;
+    if (wrong !== null) throw new Error(wrong);
   }
 
   /** Waits for the pointer to be able to go to an element. */

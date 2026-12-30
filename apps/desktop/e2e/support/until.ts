@@ -7,13 +7,13 @@ export async function until<T>(
   passing = /stale element|no such (element|frame)/,
 ): Promise<NonNullable<Exclude<T, false>>> {
   const end = performance.now() + limitMs;
+  /** The last error says more than no answer after it. */
   let last: unknown;
   for (;;) {
     try {
       const answer = await ask();
       if (answer !== false && answer != null)
         return answer as NonNullable<Exclude<T, false>>;
-      last = undefined;
     } catch (error) {
       if (!passing.test(String(error))) throw error;
       last = error;

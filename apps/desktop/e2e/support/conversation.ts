@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { moved } from './page.ts';
+import { movedRow } from './page.ts';
 import type { Element, Page } from './page.ts';
 import { until } from './until.ts';
 
@@ -35,7 +35,7 @@ const clickChat = (page: Page, name: RegExp): Promise<true> =>
       return true as const;
     },
     undefined,
-    moved,
+    movedRow,
   );
 
 /**
