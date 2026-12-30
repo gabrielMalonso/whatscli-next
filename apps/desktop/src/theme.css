@@ -726,6 +726,7 @@
     --time-toast-back: 80ms;
     --grow-message: 1;
     --pop: 1;
+    --passing: 0s;
   }
 }
 
@@ -736,11 +737,5 @@
     --writing: 40px;
     --edge: 2px;
     --avatar-small: 32px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --passing: 0s;
   }
 }

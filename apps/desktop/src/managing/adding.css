@@ -29,11 +29,6 @@
     width: 100%;
   }
 
-  h2,
-  p {
-    margin: 0;
-  }
-
   h2 {
     font-size: var(--font-size-title);
   }
@@ -97,7 +92,6 @@
   }
 
   input {
-    box-sizing: border-box;
     width: 100%;
     min-height: var(--control);
     padding: 0 var(--space-large);

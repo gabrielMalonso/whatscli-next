@@ -9,7 +9,6 @@
   input {
     position: absolute;
     inset: 0;
-    margin: 0;
     border: var(--outline) solid var(--text-soft);
     border-radius: var(--radius-paper);
     outline-offset: var(--ring);
