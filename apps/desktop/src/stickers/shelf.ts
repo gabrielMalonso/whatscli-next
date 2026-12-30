@@ -14,6 +14,8 @@ export type Sticker = {
   readonly animated: boolean;
   /** What its maker says that it shows. */
   readonly label: string | null;
+  /** Whether it has a sound. When nobody knows, sending it says so. */
+  readonly sound: boolean;
 };
 
 /** What the runtime knows of one list. */
@@ -39,6 +41,7 @@ const stickerOf = (value: unknown): Sticker[] => {
           sha256,
           animated: row!.animated === true,
           label: text(row!.label)?.trim() || null,
+          sound: record(row!.sound) !== null,
         },
       ]
     : [];
@@ -78,15 +81,17 @@ export function arranged(
 
 /**
  * The same with what came later, in a list on screen. Those there stay where they are, also one that
- * is no longer a favorite, or a click could be for the one that took the place of another.
+ * is no longer a favorite, or a click could be for the one that took the place of another. Only what
+ * is known of each is new: whether it has a sound can come after its picture.
  */
 export function joined(
   before: readonly Sticker[],
   now: readonly Sticker[],
 ): readonly Sticker[] {
-  const there = new Set(before.map(({ sha256 }) => sha256));
-  const more = now.filter(({ sha256 }) => !there.has(sha256));
-  return more.length ? [...before, ...more] : before;
+  const all = new Map(before.map((one) => [one.sha256, one]));
+  // A key that is there already keeps its place.
+  for (const one of now) all.set(one.sha256, one);
+  return [...all.values()];
 }
 
 const reasons: Record<string, string> = {

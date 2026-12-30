@@ -242,6 +242,8 @@ scenario(
       const all = await page.all('button', add);
       return all.length === 2 && all;
     });
+    /** Those that the account likes already are other stickers, further down. */
+    const others = (await page.all('button', takeOut)).length;
     // So slow that the answer comes on the way.
     await page.run(() =>
       document.documentElement.style.setProperty('--time-heart', '60s'),
@@ -249,7 +251,7 @@ scenario(
     await page.clickOn(heart!);
     await until(
       'both, before the answer',
-      async () => (await page.all('button', takeOut)).length === 2,
+      async () => (await page.all('button', takeOut)).length === others + 2,
     );
     letGo();
     const panel = await openPanel(page);
@@ -279,7 +281,7 @@ scenario(
     await page.rightClick(on!);
     await page.click('menuitem', takeOut);
     await page.see('Sem confirmação ao tirar figurinha das favoritas.');
-    assert.equal((await page.all('button', takeOut)).length, 2);
+    assert.equal((await page.all('button', takeOut)).length, others + 2);
     assert.equal(account.actions.length, 2);
 
     // Nobody read the favorites of the other account yet: the app asks once.

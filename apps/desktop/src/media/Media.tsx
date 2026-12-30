@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useContext,
   useEffect,
   useEffectEvent,
@@ -7,7 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { History } from '../conversation/history.ts';
 import { whenLabel } from '../conversation/message.ts';
@@ -17,8 +18,11 @@ import { Avatar } from '../list/Avatar.tsx';
 import { Icon } from '../list/icons.tsx';
 import { ownJid } from '../list/pictures.ts';
 import { recordings } from '../recording/all.ts';
+import { soundKey, useSounding } from '../stickers/sounding.ts';
+import { Speaker, speakerWords } from '../stickers/Speaker.tsx';
 import { Document, DocumentViewer, SaveFile } from './Document.tsx';
 import { enlarge } from './enlarge.ts';
+import { requestOf } from './files.ts';
 import { goBack, growFrom } from './grow.ts';
 import { inPlace, ratioOf } from './look.ts';
 import {
@@ -208,6 +212,16 @@ function Sticker({ message }: { message: Message }) {
   const box = useRef<HTMLDivElement>(null);
   const near = useNear(box);
   const { url, onError, pending } = useImage(message, near);
+  if (message.media!.sound)
+    return (
+      <div ref={box} className="sticker">
+        {url ? (
+          <Sounding message={message} url={url} onError={onError} box={box} />
+        ) : (
+          pending
+        )}
+      </div>
+    );
   return (
     <div ref={box} className="sticker">
       {url ? (
@@ -216,6 +230,48 @@ function Sticker({ message }: { message: Message }) {
         pending
       )}
     </div>
+  );
+}
+
+/** One that has a sound: a click on it plays both from their beginning, and another one stops. */
+function Sounding({
+  message,
+  url,
+  onError,
+  box,
+}: {
+  message: Message;
+  url: string;
+  onError: () => void;
+  box: RefObject<HTMLElement | null>;
+}) {
+  const { files } = useScene();
+  const { key } = message;
+  const want = useCallback(
+    () =>
+      files.wantAs(soundKey(key), {
+        ...requestOf(message),
+        show: 'audio',
+        sound: true,
+      }),
+    [files, key, message],
+  );
+  // It comes with the picture, as a voice message does, so a click finds it here.
+  useEffect(want, [want]);
+  const sound = useSounding(key, files, want, url, box);
+  const says = speakerWords(sound.state, sound.trouble, 'da figurinha');
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={says}
+        title={says}
+        onClick={sound.toggle}
+      >
+        <img src={sound.url!} alt="" draggable={false} onError={onError} />
+      </button>
+      <Speaker state={sound.state} trouble={sound.trouble} />
+    </>
   );
 }
 

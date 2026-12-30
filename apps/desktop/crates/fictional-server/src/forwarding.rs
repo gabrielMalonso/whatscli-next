@@ -75,6 +75,11 @@ impl World {
         if row["media"]["viewOnce"] == true {
             return Err(json!("view-once"));
         }
+        if !row["media"]["sound"].is_null()
+            && let Some(reason) = self.silenced()
+        {
+            return Err(json!(reason));
+        }
         let known = KINDS.iter().any(|kind| row["contentType"] == *kind);
         if !known || (row["text"].is_null() && row["media"].is_null()) {
             return Err(json!("not-forwardable"));

@@ -155,6 +155,9 @@ const source = {
     // src/sticker-favorite.ts: only with `include`, of a sticker that can be a favorite.
     { media: { sticker: { sha256: '', favorite: true } } },
     { media: { sticker: { sha256: '', favorite: null } } },
+    // src/sticker-sound.ts: only of a sticker that came with a sound.
+    { media: { sound: { kept: true, seconds: 0 } } },
+    { media: { sound: { kept: true, seconds: null } } },
     // src/message-cards.ts, also only with `include`.
     {
       linkPreview: { url: '', title: '', description: '', thumbnail: '' },

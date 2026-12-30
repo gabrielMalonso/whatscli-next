@@ -6,6 +6,8 @@ import { canRetry } from '../media/scene.tsx';
 import type { Look } from './favoring.ts';
 import { Heart } from './Heart.tsx';
 import type { Sticker } from './shelf.ts';
+import { soundKey, useSounding } from './sounding.ts';
+import { Speaker, speakerWords } from './Speaker.tsx';
 
 /** The first picture of a sticker, still. The web view plays every one that is an image. */
 function Still({
@@ -48,9 +50,9 @@ function Still({
   return <canvas ref={canvas} className={hidden ? 'away' : undefined} />;
 }
 
-/** One sticker to send, with its heart. Its file comes when it is near what is seen. */
+/** One sticker to send, with its heart, and its sound to hear. Its file comes when it is near what is seen. */
 export function Cell({
-  sticker: { sha256, animated, label },
+  sticker,
   place,
   files,
   grid,
@@ -71,18 +73,15 @@ export function Cell({
   /** It is no longer a favorite, and only keeps its place in their list: it is not sent. */
   out: boolean;
   onHeart: () => void;
-  onSend: (sha256: string, url: string, picture: Element) => void;
+  onSend: (sticker: Sticker, url: string, picture: Element) => void;
 }) {
+  const { sha256, animated, label } = sticker;
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   /** The mouse, or the keyboard, is on it. */
   const [on, setOn] = useState(false);
   /** What moves is drawn, so the still one can go: until then there would be nothing. */
   const [plays, setPlays] = useState(false);
-  const leave = () => {
-    setOn(false);
-    setPlays(false);
-  };
   const [broken, setBroken] = useState(false);
   const [breaks] = useState(() => () => setBroken(true));
   useEffect(() => {
@@ -103,6 +102,17 @@ export function Cell({
   const failed = file?.state === 'failed' ? file : null;
   // Not held while it is far, so its address may stop working.
   const url = near && !broken && file?.state === 'ready' ? file.url : null;
+  const key = `sticker ${sha256}`;
+  const want = () =>
+    files.wantAs(soundKey(key), {
+      sticker: sha256,
+      show: 'audio',
+      sound: true,
+    });
+  const sound = useSounding(key, files, want, url, box);
+  // Its sound takes its picture along, also when the mouse goes elsewhere.
+  const moves = on || sound.state === 'sounds';
+  if (!moves && plays) setPlays(false);
   const retry = failed && canRetry(failed);
   const name = label ?? `Figurinha ${place + 1}`;
   const says = retry
@@ -110,15 +120,20 @@ export function Cell({
     : failed || broken
       ? `${name}: não está disponível`
       : `Enviar ${label ? `figurinha: ${label}` : name.toLowerCase()}`;
+  const hears = speakerWords(
+    sound.state,
+    sound.trouble,
+    label ? `de ${label}` : `da ${name.toLowerCase()}`,
+  );
   return (
     <div
       ref={box}
       className={out ? 'keeps out' : 'keeps'}
       onPointerEnter={() => setOn(true)}
-      onPointerLeave={leave}
+      onPointerLeave={() => setOn(false)}
       onFocus={() => setOn(true)}
       onBlur={({ currentTarget, relatedTarget }) => {
-        if (!currentTarget.contains(relatedTarget)) leave();
+        if (!currentTarget.contains(relatedTarget)) setOn(false);
       }}
     >
       <button
@@ -131,16 +146,16 @@ export function Cell({
         aria-disabled={out || (!url && !retry)}
         onClick={({ currentTarget }) => {
           if (url && !out)
-            onSend(sha256, url, currentTarget.firstElementChild!);
+            onSend(sticker, url, currentTarget.firstElementChild!);
           else if (retry) files.retry(sha256, failed.code === 'MEDIA_EXPIRED');
         }}
       >
         {url && animated && (
-          <Still url={url} hidden={on && plays} onBroken={breaks} />
+          <Still url={url} hidden={moves && plays} onBroken={breaks} />
         )}
-        {url && (!animated || on) && (
+        {url && (!animated || moves) && (
           <img
-            src={url}
+            src={sound.url!}
             alt=""
             draggable={false}
             onLoad={() => setPlays(true)}
@@ -152,6 +167,18 @@ export function Cell({
         )}
       </button>
       {heart && <Heart look={heart} name={name} onPress={onHeart} />}
+      {sticker.sound && url && (
+        <button
+          type="button"
+          className="hears"
+          tabIndex={-1}
+          aria-label={hears}
+          title={hears}
+          onClick={sound.toggle}
+        >
+          <Speaker state={sound.state} trouble={sound.trouble} />
+        </button>
+      )}
     </div>
   );
 }

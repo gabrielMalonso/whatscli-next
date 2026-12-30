@@ -135,6 +135,11 @@ impl World {
             .take(number("limit", 20))
             .cloned()
             .map(|mut message| {
+                if self.mood == Mood::Older
+                    && let Some(media) = message["media"].as_object_mut()
+                {
+                    media.remove("sound");
+                }
                 if preview {
                     media::preview(&mut message);
                     self.mark_sticker(&mut message);

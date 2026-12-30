@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncReadExt};
 use tokio::time::{Instant, timeout};
 
@@ -38,6 +39,9 @@ pub struct MessageFile {
     /// None for a file that the person saves: it can be of any type, and is not shown.
     #[serde(default)]
     show: Option<Show>,
+    /// The sound of a sticker, in place of its picture.
+    #[serde(default)]
+    sound: bool,
 }
 
 /// A sticker by the SHA-256 of its file: a favorite one can be of no message.
@@ -48,6 +52,9 @@ pub struct StickerFile {
     #[serde(default)]
     reupload: bool,
     show: Show,
+    /// Its sound, in place of its picture.
+    #[serde(default)]
+    sound: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -62,10 +69,13 @@ pub enum Show {
 #[derive(Serialize)]
 struct Download<'a> {
     command: &'static str,
-    stream: bool,
+    /// True, or which of the two files of a sticker.
+    stream: Value,
     #[serde(flatten)]
     of: Of<'a>,
-    reupload: bool,
+    /// Not of a sound, which the phone does not send again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reupload: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -126,7 +136,7 @@ pub async fn fetch(
     wait: Duration,
     arrived: impl Fn(usize),
 ) -> Result<Media, Fault> {
-    let (of, reupload, show) = match request {
+    let (of, reupload, show, sound) = match request {
         MediaRequest::Message(file) => (
             Of::Message {
                 jid: &file.jid,
@@ -136,6 +146,7 @@ pub async fn fetch(
             },
             file.reupload,
             file.show,
+            file.sound,
         ),
         MediaRequest::Sticker(file) if valid_hash(&file.sticker) => (
             Of::Sticker {
@@ -143,14 +154,18 @@ pub async fn fetch(
             },
             file.reupload,
             Some(file.show),
+            file.sound,
         ),
         MediaRequest::Sticker(_) => return Err(Fault::NotAllowed),
     };
+    if sound && (reupload || show != Some(Show::Audio)) {
+        return Err(Fault::NotAllowed);
+    }
     let command = Download {
         command: "download",
-        stream: true,
+        stream: if sound { json!("sound") } else { json!(true) },
         of,
-        reupload,
+        reupload: (!sound).then_some(reupload),
     };
     let (id, mut stream) = send(prepare(socket, &command, Some(expect)).await?).await?;
     let first = if reupload { wait * 2 } else { wait };
@@ -189,7 +204,7 @@ async fn answer(stream: &mut (impl AsyncBufRead + Unpin), id: &str) -> Result<Re
     }
     Err(match (response.reason(), response.code.as_deref()) {
         (Some("media-expired"), _) => Fault::MediaExpired,
-        (Some("media-unavailable" | "sticker-not-kept"), _) => Fault::MediaGone,
+        (Some("media-unavailable" | "sticker-not-kept" | "no-sound"), _) => Fault::MediaGone,
         (Some("media-reupload-timeout"), _) => Fault::MediaLate,
         (Some("too-many-media-streams"), _) => Fault::MediaBusy,
         (Some("view-once"), _) => Fault::ViewOnce,

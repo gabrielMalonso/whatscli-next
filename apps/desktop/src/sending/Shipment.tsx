@@ -11,6 +11,7 @@ import { Icon } from '../list/icons.tsx';
 import { Card, End } from '../media/Card.tsx';
 import { duration, levelsOf, ratioOf } from '../media/look.ts';
 import { Ribbon } from '../media/Ribbon.tsx';
+import { Speaker } from '../stickers/Speaker.tsx';
 import type { Shipment, Shipping } from './shipping.ts';
 import './sending.css';
 
@@ -19,13 +20,23 @@ export const ShippingContext = createContext<Shipping | null>(null);
 type Of = { item: Shipment; shipping: Shipping };
 
 /** Why it did not leave, and what the person can do about it. */
-const Refused = ({ item: { key, refusal }, shipping }: Of) => (
+const Refused = ({ item: { key, refusal, again }, shipping }: Of) => (
   <span className="trouble" role="alert">
     Não enviada: {refusal}
     <span className="choices">
-      <button type="button" onClick={() => shipping.retry(key)}>
-        Tentar de novo
-      </button>
+      {again.includes('same') && (
+        <button type="button" onClick={() => shipping.retry(key)}>
+          Tentar de novo
+        </button>
+      )}
+      {again.includes('without-sound') && (
+        <button
+          type="button"
+          onClick={() => shipping.retry(key, 'without-sound')}
+        >
+          Enviar sem som
+        </button>
+      )}
       <button type="button" onClick={() => shipping.discard(key)}>
         Descartar
       </button>
@@ -108,6 +119,7 @@ export function ShipmentBody({ message }: { message: Message }) {
         {/* Its hour says that it is on its way. */}
         <div className="sticker">
           <img src={picture!.url} alt="Figurinha" draggable={false} />
+          {message.media?.sound && <Speaker />}
         </div>
         {refused}
       </>

@@ -42,6 +42,8 @@ export type MediaInfo = {
    * Without it, there is nothing to offer, also with an older runtime.
    */
   sticker: { sha256: string; favorite: boolean | null } | null;
+  /** Whether it is a sticker that came with a sound, in another file. */
+  sound: boolean;
 };
 export type Quote = {
   /** The chat it is in, which can be another one. Null when nobody said. */
@@ -235,6 +237,7 @@ export const readMessages = (answer: unknown, chat: string): Message[] =>
         thumbnail: string(media.thumbnail),
         waveform: string(media.waveform),
         sticker: stickerOf(media.sticker),
+        sound: fields(media.sound) !== null,
       },
       reactions,
       reaction: reactions.find(({ fromMe }) => fromMe)?.emoji ?? null,

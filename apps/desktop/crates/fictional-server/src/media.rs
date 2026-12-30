@@ -127,6 +127,16 @@ pub fn sticker() -> Value {
     })
 }
 
+/// One whose sound came with it, in a file of its own.
+pub fn sounding(name: &str) -> Value {
+    let mut content = sticker();
+    if let Some(one) = stickers::by_label(name) {
+        content["media"]["bytes"] = json!(one.bytes.len());
+        content["media"]["sound"] = one.sound_shape();
+    }
+    content
+}
+
 pub fn voice(short: bool) -> Value {
     let (bytes, seconds) = if short { (SHORT, 3) } else { (VOICE, 8) };
     json!({
@@ -350,7 +360,9 @@ impl World {
             .sent
             .iter()
             .find(|(id, _)| message["id"] == id.as_str());
-        sent.map_or_else(|| bytes_of(message), |(_, bytes)| Some(bytes))
+        sent.map(|(_, bytes)| *bytes)
+            .or_else(|| bytes_of(message))
+            .or_else(|| stickers::by_size(message))
     }
 
     /// The message a download names.
@@ -367,10 +379,13 @@ impl World {
     /// The first line of a streamed answer, or the `code` and `details.reason` of a refusal.
     pub fn download(&self, request: &Value) -> Result<Value, (&'static str, &'static str)> {
         if let Some(hash) = request["sticker"].as_str() {
-            return self.brought(hash);
+            return self.brought(hash, request);
         }
         let none = ("PRECONDITION_FAILED", "no-media");
         let message = self.wanted(request).ok_or(none)?;
+        if request["stream"] == "sound" {
+            return self.sound_brought(self.sound_in(message), request);
+        }
         if message["media"]["viewOnce"] == true {
             return Err(("PRECONDITION_FAILED", "view-once"));
         }
@@ -389,8 +404,14 @@ impl World {
     /// The file that a request line asks for, if it is a download.
     pub fn file(&self, line: &str) -> Option<File> {
         let request: Value = serde_json::from_str(line).ok()?;
+        let sound = request["stream"] == "sound";
         if let Some(hash) = request["sticker"].as_str() {
-            let bytes = stickers::by_hash(hash)?.bytes;
+            let sticker = stickers::by_hash(hash)?;
+            let bytes = if sound {
+                sticker.sound()?
+            } else {
+                sticker.bytes
+            };
             return (request["command"] == "download").then_some(File {
                 bytes,
                 trouble: None,
@@ -398,7 +419,11 @@ impl World {
         }
         let message = self.wanted(&request)?;
         (request["command"] == "download").then_some(File {
-            bytes: self.bytes(message)?,
+            bytes: if sound {
+                self.sound_in(message)?
+            } else {
+                self.bytes(message)?
+            },
             trouble: trouble_of(message),
         })
     }

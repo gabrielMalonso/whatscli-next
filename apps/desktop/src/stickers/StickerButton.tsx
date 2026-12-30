@@ -3,16 +3,14 @@ import type { RefObject } from 'react';
 import { opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
 import { Icon } from '../list/icons.tsx';
+import type { SentSticker } from '../sending/attached.ts';
 import type { Favoring } from './favoring.ts';
 import { blobOf } from './files.ts';
 import { dropSecondClick, fly } from './leaving.ts';
 import { StickerPanel } from './StickerPanel.tsx';
 
 /** Sends one, and returns the key of its message in the chat, or null when it did not leave. */
-export type OnSticker = (sticker: {
-  sha256: string;
-  blob: Blob;
-}) => string | null;
+export type OnSticker = (sticker: SentSticker) => string | null;
 
 /** Beside the microphone: as an audio, a sticker is a whole message, and the text stays. */
 export function StickerButton({
@@ -63,10 +61,10 @@ export function StickerButton({
           account={account}
           at={at}
           favoring={favoring}
-          onSend={(sha256, url, picture) => {
+          onSend={({ sha256, sound }, url, picture) => {
             const blob = blobOf(url);
             const from = picture.getBoundingClientRect();
-            const key = blob && onSticker({ sha256, blob });
+            const key = blob && onSticker({ sha256, blob, sound });
             dropSecondClick();
             onClose();
             if (key) fly(key, from);

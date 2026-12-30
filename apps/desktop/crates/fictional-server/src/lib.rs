@@ -503,6 +503,8 @@ impl World {
                 false,
                 answer("Resposta a algo que não está aqui", 9999, "videoMessage"),
             ),
+            (false, media::sounding("Tambor")),
+            (true, media::sounding("Cronômetro")),
             (false, media::program()),
             (true, media::invitation()),
             (false, media::slides()),

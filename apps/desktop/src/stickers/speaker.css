@@ -1,0 +1,55 @@
+/* The sound of a sticker, on its lower corner: in the conversation, in the panel, and beside the list. */
+.speaker {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  gap: calc(var(--space) / 2);
+  align-items: center;
+  max-width: 100%;
+  padding: calc(var(--space) * 0.75);
+  border-radius: var(--radius-small);
+  background: var(--over-photo);
+  color: var(--text);
+  font-size: var(--font-size-small);
+  line-height: 1.2;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+  transition:
+    background-color var(--time-over),
+    color var(--time-over);
+}
+
+.speaker .icon {
+  flex: none;
+}
+
+.speaker > .drawn {
+  display: grid;
+}
+
+.speaker > .drawn > .icon {
+  grid-area: 1 / 1;
+}
+
+.speaker[data-state='sounds'] {
+  background: var(--main);
+  color: var(--on-main);
+}
+
+.speaker[data-state='waits'] {
+  color: var(--text-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .speaker[data-state='sounds'] .waves {
+    animation: speaker-sounds 0.5s ease-in-out infinite alternate;
+  }
+
+  @keyframes speaker-sounds {
+    from {
+      opacity: 0.25;
+    }
+  }
+}

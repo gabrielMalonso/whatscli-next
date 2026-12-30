@@ -23,6 +23,6 @@ A click on the card opens the chat, as one on its row. Nothing else in it answer
 ## What it shows
 
 - The messages that wait, whole, with what the account sent between them, up to a page of 100. When the runtime only knows that there are at least so many, it shows those. Without any, or when nobody knows how many, the last five. The end is in sight, and the rest scrolls.
-- Only bubbles, smaller than in the conversation: who wrote, in a group; what is quoted; "Encaminhada"; what is left of a deleted one. A video has its preview and length, an audio its drawing and length, and its words only if they were asked for before; a document has its name. No ticks, reactions or days.
+- Only bubbles, smaller than in the conversation: who wrote, in a group; what is quoted; "Encaminhada"; what is left of a deleted one. A video has its preview and length, an audio its drawing and length, and its words only if they were asked for before; a sticker with a sound has its speaker; a document has its name. No ticks, reactions or days.
 - In "Todas" and in "Adiadas" too, each chat in its account and in its color.
 - The last 30 chats that were looked at stay in memory, until something changes in their account. While an account has no connection, that is all that shows.

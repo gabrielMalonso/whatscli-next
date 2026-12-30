@@ -16,7 +16,7 @@ import { record as fields } from '../json.ts';
 import { text as string } from '../list/rows.ts';
 import type { Voice } from '../recording/recordings.ts';
 import { attach, describe, spoken, stuck, takesText } from './attached.ts';
-import type { Attached, Camera } from './attached.ts';
+import type { Attached, Camera, SentSticker } from './attached.ts';
 import type { SentSound } from './sent.ts';
 
 /** As many as WhatsApp takes at once. */
@@ -44,7 +44,11 @@ export type Shipment = Outgoing & {
   readonly left: number;
   /** Why it was not sent, when that is proven. */
   readonly refusal: string | null;
+  /** How it can be sent again, once it was refused. */
+  readonly again: readonly Again[];
 };
+/** As it is, or a sticker as a picture alone. */
+type Again = 'same' | 'without-sound';
 
 /** Keeps a sticker that was sent for its message, which would bring it again. */
 type Stuck = { keep: (messageId: string, blob: Blob) => void };
@@ -67,6 +71,19 @@ export const whyNotNow = (
       : quote && !quote.selector
         ? 'Esta mensagem não pode mais ser citada. Cancele a resposta.'
         : null;
+
+/** What a refusal of the runtime leaves to try. It never sends a sticker without its sound by itself. */
+const againAfter = (error: unknown): readonly Again[] => {
+  switch (refusalOf(error)?.reason) {
+    case 'sound-not-brought':
+    case 'sound-unknown':
+      return ['same', 'without-sound'];
+    case 'unsupported-sound':
+      return ['without-sound'];
+    default:
+      return ['same'];
+  }
+};
 
 const reasonOf = (error: unknown): string | null => {
   const refusal = refusalOf(error);
@@ -304,11 +321,11 @@ export class Shipping {
   stick(
     jid: string,
     joined: boolean,
-    { sha256, blob }: { sha256: string; blob: Blob },
+    sticker: SentSticker,
     quote: Answered,
   ): string {
-    const sticker = stuck(sha256, blob, (blob) => this.camera.toUrl(blob));
-    this.queue(jid, joined, [sticker], quote, '');
+    const file = stuck(sticker, (blob) => this.camera.toUrl(blob));
+    this.queue(jid, joined, [file], quote, '');
     return this.shipments.at(-1)!.key;
   }
 
@@ -342,6 +359,7 @@ export class Shipping {
           step: 'queued',
           left: 0,
           refusal: null,
+          again: ['same'],
         };
       }),
     ];
@@ -383,7 +401,7 @@ export class Shipping {
         );
       }
       const reason = reasonOf(error);
-      if (reason) return this.refuse(key, reason);
+      if (reason) return this.refuse(key, reason, againAfter(error));
       this.update(key, { step: 'done', state: 'uncertain' });
       // The runtime may have finished it, and its change was heard before this failure.
       await this.check();
@@ -398,6 +416,7 @@ export class Shipping {
       return this.act(this.account, {
         command: 'send-sticker',
         sticker: file.sha256,
+        ...(file.sound === 'left-out' ? { withoutSound: true } : {}),
         ...to,
       });
     }
@@ -425,8 +444,12 @@ export class Shipping {
     this.changed();
   }
 
-  private refuse(key: string, refusal: string): void {
-    this.update(key, { step: 'done', state: 'refused', refusal });
+  private refuse(
+    key: string,
+    refusal: string,
+    again: readonly Again[] = ['same'],
+  ): void {
+    this.update(key, { step: 'done', state: 'refused', refusal, again });
   }
 
   private learn(key: string, record: Record<string, unknown> | null): void {
@@ -451,9 +474,10 @@ export class Shipping {
   }
 
   /** Sends again, as a new one, what is proven not to have left. */
-  retry(key: string): void {
+  retry(key: string, how: Again = 'same'): void {
     const item = this.find(key);
-    if (item?.state !== 'refused') return;
+    if (item?.state !== 'refused' || !item.again.includes(how)) return;
+    const { file } = item;
     const again = newKey();
     this.sound?.leaves(again);
     this.shipments = [
@@ -461,6 +485,10 @@ export class Shipping {
       {
         ...item,
         key: again,
+        file:
+          how === 'without-sound' && file.kind === 'sticker'
+            ? { ...file, sound: 'left-out' }
+            : file,
         at: Math.floor(this.now() / 1000),
         state: 'sending',
         step: 'queued',
