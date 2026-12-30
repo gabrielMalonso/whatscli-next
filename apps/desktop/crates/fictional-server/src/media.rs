@@ -257,6 +257,9 @@ fn is(message: &Value, kind: &str) -> bool {
     message["contentType"] == kind && message["media"]["viewOnce"].is_null()
 }
 
+/// A link to a person, which comes with a preview.
+const TO_SOMEONE: &str = "https://wa.me/12025550199?text=Oi";
+
 /// The link preview, the location or the poll of a message, which also comes only with `include`.
 fn card(message: &mut Value) {
     let page = "https://exemplo.invalid/caminho_com_sublinhado?x=1";
@@ -270,6 +273,11 @@ fn card(message: &mut Value) {
             "description": "Três dias de balões, com oficina para crianças e um desfile que nunca houve.",
             "thumbnail": WIDE_THUMB.trim_end(),
         });
+    } else if message["text"]
+        .as_str()
+        .is_some_and(|text| text.contains(TO_SOMEONE))
+    {
+        message["linkPreview"] = json!({ "url": TO_SOMEONE, "title": "Conversa inventada" });
     } else if message["contentType"] == "locationMessage" {
         message["location"] = json!({
             "latitude": -10.5, "longitude": 20.25,

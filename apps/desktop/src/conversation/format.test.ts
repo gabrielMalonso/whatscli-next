@@ -150,6 +150,26 @@ test('no text is lost, whatever looks like an address or a mark', async () => {
   );
 });
 
+test('a telephone number is apart from the words, and not in code or an address', () => {
+  const phone = {
+    type: 'phone',
+    text: '11 98765-4321',
+    phone: '+5511987654321',
+  };
+  assert.deepEqual(parseInline('Davi: 11 98765-4321, *11 98765-4321*'), [
+    'Davi: ',
+    phone,
+    ', ',
+    { type: 'bold', children: [phone] },
+  ]);
+  assert.deepEqual(parseInline('`11 98765-4321`'), [
+    { type: 'code', text: '11 98765-4321' },
+  ]);
+  const address = 'https://a.invalid/?a=11987654321';
+  assert.deepEqual(parseInline(address), [{ type: 'link', text: address }]);
+  assert.deepEqual(parseInline('oi @5511987654321'), ['oi @5511987654321']);
+});
+
 test('a long text without an address costs little', () => {
   for (const part of [
     'a',

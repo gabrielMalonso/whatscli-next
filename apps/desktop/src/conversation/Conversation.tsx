@@ -34,14 +34,13 @@ import type { History, Place } from './history.ts';
 import { silent, trimmed } from './mentions.ts';
 import { pinKey } from './message.ts';
 import type { Item, Message } from './message.ts';
-import { SharingContext } from './Contacts.tsx';
 import { peopleOf } from './people.ts';
 import { originals } from './quoted.ts';
 import { useReading } from './reading.ts';
 import { useSeen } from './seen.ts';
 import { Row } from './Row.tsx';
 import { Scroller } from './Scroller.tsx';
-import { LinkContext, PeopleContext } from './Text.tsx';
+import { LinkContext, PeopleContext, SharingContext } from './Text.tsx';
 import { writable } from './address.ts';
 import type { ChatAddress } from './address.ts';
 import { clickedAround, giveBack, takeAway } from './typing.ts';
@@ -203,10 +202,11 @@ function Open({
     jid: string;
     at: MenuPlace;
     called?: string | null;
+    text?: string;
   } | null>(null);
   const onAuthor = useCallback(
-    (jid: string, at: MenuPlace, called: string | null = null) =>
-      setAuthor({ jid, at, called }),
+    (jid: string, at: MenuPlace, called: string | null = null, text = '') =>
+      setAuthor({ jid, at, called, text }),
     [],
   );
   const sharing = useMemo(
@@ -586,7 +586,11 @@ function Open({
             account={account}
             people={people}
             doing={doing}
-            onChat={onChat}
+            onChat={(jid) => {
+              if (author.text) writing.offer(jid, author.text);
+              closeAuthor();
+              onChat(jid);
+            }}
             onMore={() => {
               closeAuthor();
               openPanel({ person: author.jid }, 'header button');

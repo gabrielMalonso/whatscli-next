@@ -57,12 +57,20 @@ In a group, a click on the name or the picture of who wrote opens a small card t
 
 "Conversar", in the card and in the panel, goes to the chat of the person, under the LID or under the number that WhatsApp gave beside it, when this account has one with a message or a missed call. Without one it begins one (owner, 2026-12-29; the owner has not reviewed this text yet). Before, the app started none. `src/panel/someone.ts` has the rules, and `opening.ts` what every "Conversar" does with them, which are those of [the identity](../../../docs/user/identity.md):
 
-- **Only the number that WhatsApp or the runtime gave, or one of a [shared contact](#what-it-shows)** with its country (owner, 2026-12-30), or one written in the [search window](../README.md#a-number-in-the-search), which shows it whole first (owner, 2026-12-30), never the digits of a LID and never a name. Without one, with one in conflict, or with your own, there is no "Conversar". The country code of a shared contact is never guessed: one that was not written is only what the card itself says, in a whole number that ends as the written one, and then the whole number shows. In the search, a number without one is of Brazil, and shows it.
+- **Only the number that WhatsApp or the runtime gave, or one of a [shared contact](#what-it-shows)** with its country (owner, 2026-12-30), or one written in the [search window](../README.md#a-number-in-the-search), which shows it whole first (owner, 2026-12-30), or [one in a message](#a-number-in-a-message), never the digits of a LID and never a name. Without one, with one in conflict, or with your own, there is no "Conversar". The country code of a shared contact is never guessed: one that was not written is only what the card itself says, in a whole number that ends as the written one, and then the whole number shows. In the search and in a message, a number without one is of Brazil, and shows it.
 - **WhatsApp is asked only on that click, or on the choice of the number in the search**, once, with [`resolve`](../../../docs/user/identity.md): not as the card or the panel opens, and never for several. Closing the card before the answer, or doing anything else, as writing here, takes the click back: the answer then opens nothing.
 - **A doubt opens nothing.** A short line says that WhatsApp did not confirm the number, that no answer came ("Não deu para saber agora."), that there is no connection, or that the runtime has to be updated.
 - **It opens empty**, with "Diga oi" and the text box ready. Nothing is sent, and the list has nothing of it until something is: a text, files or a voice message. To leave without sending leaves no row.
 - **It stays one chat.** The runtime keeps what was sent under the LID of the person, which takes nothing until they answer. Until then the app writes to the number, and shows, marks and edits the messages as one chat; the answer comes in the same one.
 - On the rare number without a proven LID, the runtime makes the chat only with the first answer, or as WhatsApp repeats the message: it stays open and works, but the list shows it only then.
+
+### A number in a message
+
+A telephone number in a message, and a `wa.me` or `whatsapp.com/send` link with one, also by its preview, open the card of who it is, with the number whole and "Conversar" (the owner approved this rule and the one of the text below on 2026-12-30, and has not read this text). That click asks WhatsApp nothing and opens no browser.
+
+- `src/list/typed.ts` finds it, by the rules of [the search](../README.md#a-number-in-the-search) for a text: only with an area code or a country. One in code, in the message that an answer quotes or in a longer word stays plain text, and so does one broken over two lines. So do those of the description of a group and of a photo seen large, where a link goes to the browser as before. Known limit: after a number with `+`, digits that follow on the same line count as part of it.
+- **The text that a link brings** enters the box once "Conversar" opens the chat, and nothing sends it: it is the word of who wrote the link. It never takes the place of a draft or of an answer begun there, under either address of the person, and a line above the box says that it was left out.
+- A link without a number, as those of a business or of a group, goes to the browser.
 
 ## The panel
 
