@@ -42,6 +42,24 @@ export function sameBrazilMobile(phone: string, jid: string): boolean {
   );
 }
 
+/**
+ * The whole number that a shared contact claims (`waid`) for one written without its country, or
+ * null when what is written is not the end of it. A Brazilian mobile can lack the ninth digit in
+ * either, and keeps the spelling that was written. It is the sender's word: it names nobody, and only `resolve` confirms it.
+ */
+export function claimedPhone(written: string, waid: string): string | null {
+  // A leading zero is for calls inside the country. Fewer digits than a number has prove nothing.
+  const digits = written.replace(/\D/g, '').replace(/^0+/, '');
+  if (written.startsWith('+') || digits.length < 7) return null;
+  if (!/^[1-9]\d{7,14}$/.test(waid)) return null;
+  const key = brazilMobileKey(waid);
+  const spellings = key
+    ? [waid, key, `${key.slice(0, 4)}9${key.slice(4)}`]
+    : [waid];
+  const whole = spellings.find((spelling) => spelling.endsWith(digits));
+  return whole ? `+${whole}` : null;
+}
+
 // Both PN spellings of a Brazilian mobile, so an inconclusive lookup can revoke
 // a verification stored under either one.
 export function brazilMobileJids(phone: string): string[] {

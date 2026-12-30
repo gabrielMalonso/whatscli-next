@@ -5,7 +5,7 @@ import { formatPhone, oneLine } from '../list/text.ts';
 /** A contact that someone shared. The name and the numbers are their word, and prove no identity. */
 export type SharedContact = {
   name: string | null;
-  /** As they were written. */
+  /** As they were written, or whole when the card completes one without its country. */
   phones: readonly string[];
 };
 
@@ -18,7 +18,8 @@ export const contactsOf = (row: Record<string, unknown>): SharedContact[] =>
       oneLine(string(card?.name) ?? '') ||
       null;
     const phones = list(card?.phones).flatMap((phone) => {
-      const written = oneLine(string(phone) ?? '');
+      const whole = fields(card?.wholePhones)?.[string(phone) ?? ''];
+      const written = oneLine(string(whole) ?? string(phone) ?? '');
       return written ? formatPhone(written) : [];
     });
     // One number can be there twice, written in two ways.

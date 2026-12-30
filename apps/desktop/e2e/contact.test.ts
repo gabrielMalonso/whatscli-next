@@ -297,7 +297,8 @@ scenario(
     await toCards();
     await page.click('button', 'Ver mais 2');
     await page.see('Portaria do Castelo');
-    // Without its country, a number begins nothing.
+    // Without its country a number begins nothing, unless the card completes it.
+    await page.find('button', 'Conversar: +1 202 555-0197');
     assert.deepEqual(await page.all('button', 'Conversar: 555-0195'), []);
     await page.click('button', 'Ver menos');
     await page.gone('button', 'Conversar: +1 202 555 0196');

@@ -6,7 +6,7 @@ import {
   toNumber,
 } from 'baileys';
 import type { ChatUpdate, WAMessage } from 'baileys';
-import { isLid, isPn } from './identity.js';
+import { claimedPhone, isLid, isPn } from './identity.js';
 import { bytesOf, messageCards, thumbnailOf } from './message-cards.js';
 import type { ReceiptTimes } from './message-receipts.js';
 import type { MessagePin, PinNotice } from './store-message-pins.js';
@@ -271,9 +271,13 @@ export function textStart(text: string | null): {
   };
 }
 
-/** Parse only shared display fields. vCard parameters (including waid) confer no identity authority. */
+/**
+ * Parse only shared display fields. vCard parameters confer no identity authority: `waid` only
+ * completes, in `wholePhones`, a number written without its country.
+ */
 function contactCard(card: proto.Message.IContactMessage) {
   const phones: string[] = [];
+  const wholePhones: Record<string, string> = {};
   let name: string | null = null;
   let malformed = false;
   const lines =
@@ -306,9 +310,12 @@ function contactCard(card: proto.Message.IContactMessage) {
     if (property === 'TEL') {
       const phone = value.replace(/^tel:/i, '');
       // Preserve the shared spelling; do not derive a PN JID or normalize local numbers.
-      if (/^\+?[\d ().-]+(?:;ext=\d+)?$/.test(phone) && /\d/.test(phone))
+      if (/^\+?[\d ().-]+(?:;ext=\d+)?$/.test(phone) && /\d/.test(phone)) {
         phones.push(phone);
-      else malformed = true;
+        const waid = /;waid=(\d+)(?:;|$)/i.exec(header)?.[1];
+        const whole = waid && claimedPhone(phone, waid);
+        if (whole) wholePhones[phone] ??= whole;
+      } else malformed = true;
     }
   }
   const framed =
@@ -318,6 +325,7 @@ function contactCard(card: proto.Message.IContactMessage) {
     displayName: card.displayName ?? null,
     name,
     phones: [...new Set(phones)],
+    ...(Object.keys(wholePhones).length ? { wholePhones } : {}),
     state: !card.vcard
       ? 'missing'
       : !framed || malformed
