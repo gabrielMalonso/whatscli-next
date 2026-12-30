@@ -1,6 +1,6 @@
 # The page of the agents
 
-The robot at the foot of the list, beside the settings, opens what agents did in every account. Asked for by the owner on 2026-12-29, who approved a sample and has not reviewed this text yet. The page only shows: nothing is sent, repeated or marked from it. It takes all of the window, and Esc or its arrow goes back.
+The robot at the foot of the list, beside the settings, opens what agents did in every account. Asked for by the owner on 2026-12-29, who approved a sample and has not reviewed this text yet. The page only shows: nothing is sent, repeated or marked from it. Since 2026-12-30 it is a window over the list and the conversation, as the [settings](settings.md), and no longer takes all of the app (owner, chosen in a sample). Its X, Esc and a click around it close it.
 
 ## Who is an agent
 
@@ -18,7 +18,7 @@ One reader, `src/agents/journal.ts`, goes through the journal once for each acco
 - **Three filters**: everything, only messages, only what needs the person.
 - **An account that is off, not connected, or with a runtime that does not say what agents did** is named above the fields, with the reason. What was read from it before stays, unless it was turned off.
 
-A click on a balloon opens the conversation at that message, and one on the rest of the field at the last. A message that never came back from the send is in no conversation: that opens at its end. The arrow leads back to the same place.
+A click on a balloon opens the conversation at that message, and one on the rest of the field at the last. A message that never came back from the send is in no conversation: that opens at its end. The chat opens in its own place, beside the list, and an arrow in its head leads back to the same place of the page, until another chat is opened.
 
 What comes shows at once at the top of the page. Further down, nothing that comes or grows above moves what is being read, and no field changes its place.
 

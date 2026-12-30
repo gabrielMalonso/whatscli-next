@@ -204,6 +204,7 @@ function Chats({
   onMessage,
   onKey,
   onBack,
+  onElsewhere,
   onAlone,
 }: {
   /** One account, or all of them for the list of all. */
@@ -228,8 +229,10 @@ function Chats({
   onMessage: Choices['openAt'];
   /** Goes to where the key of Groq is kept. Always the same function. */
   onKey: () => void;
-  /** Goes back to the page of the agents, which the chat came from: then no list is beside it. */
+  /** Goes back to the window of the agents, which the chat came from. */
   onBack: (() => void) | null;
+  /** The chat that came from there is no longer the open one. Always the same function. */
+  onElsewhere: () => void;
   /** Whether the conversation has all of the window, without the list. Always the same function. */
   onAlone: (alone: boolean) => void;
 }) {
@@ -246,8 +249,7 @@ function Chats({
     });
   const [reading, setReading] = useState(clicked);
   const [panel, setPanel] = useState<PanelKind | null>(null);
-  const isNarrow = useSyncExternalStore(onNarrow, () => narrow.matches);
-  const onePane = isNarrow || onBack !== null;
+  const onePane = useSyncExternalStore(onNarrow, () => narrow.matches);
   // Before the list is drawn in the place of the chat, so that nothing moves once it is there.
   const aside = onePane && !reading && onBack === null;
   useLayoutEffect(() => model.setAside(aside), [model, aside]);
@@ -266,6 +268,15 @@ function Chats({
     if (box.current && (clicked || !narrow.matches)) write(box.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Only as it appears.
   }, []);
+  const [first] = useState(opened);
+  const isFirst =
+    !!first &&
+    !!opened?.jids.includes(first.jid) &&
+    partOf(parts, first) === partOf(parts, opened);
+  const wentElsewhere = onBack !== null && !isFirst;
+  useEffect(() => {
+    if (wentElsewhere) onElsewhere();
+  }, [wentElsewhere, onElsewhere]);
   const shown = (reading || !onePane) && !covered;
   // The open chat stays with the account it is in, and so does all that is done there.
   const part = partOf(parts, opened);
@@ -335,6 +346,7 @@ function Chats({
         'chats',
         (reading || onBack) && 'reading',
         onePane && 'one-pane',
+        onBack && 'leads-back',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -457,7 +469,7 @@ function useOver(choices: Choices, over: boolean) {
       if (event.shiftKey || event.altKey) return;
       event.preventDefault();
       // What is open over the window comes first, also the settings themselves.
-      if (!document.querySelector('dialog[open]:not(.agents), .menu'))
+      if (!document.querySelector('dialog[open]:not(:has(> .agents)), .menu'))
         onSettings(true);
     };
     window.addEventListener('keydown', onKey);
@@ -637,13 +649,7 @@ export function App({
   );
   return (
     <div
-      className={[
-        'layout',
-        tabbed && 'tabbed',
-        alone && 'reading',
-        (alone || agentsPage) && 'alone',
-        agentsPage && 'under-page',
-      ]
+      className={['layout', tabbed && 'tabbed', alone && 'reading']
         .filter(Boolean)
         .join(' ')}
     >
@@ -713,7 +719,11 @@ export function App({
             onOther={choices.open}
             onMessage={choices.openAt}
             onKey={onKey}
-            onBack={choice.agents === 'chat' ? () => onAgents(true) : null}
+            // The arrow goes with the chat, and cannot have the keyboard again.
+            onBack={
+              choice.agents === 'chat' ? () => choices.showAgents(true) : null
+            }
+            onElsewhere={onAgentsClose}
             onAlone={setAlone}
           />
         ) : (
@@ -750,6 +760,7 @@ export function App({
             color: colorOf(values, views, account),
             called: nameIn(views, account),
           }))}
+          playing={nowPlaying}
           onOpen={openAct}
           onClose={onAgentsClose}
         />
@@ -765,7 +776,7 @@ export function App({
           playing={nowPlaying}
         />
       )}
-      {!settings && (agentsPage || !showsChats) && nowPlaying}
+      {!covered && !showsChats && nowPlaying}
       <Toaster toasts={toasts} parts={parts} />
     </div>
   );

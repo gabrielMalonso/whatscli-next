@@ -20,6 +20,12 @@ const ofList = /^( |Arrow(Up|Down)|Page(Up|Down)|Home|End)$/;
 /** Pressed alone they do nothing yet. */
 const modifiers = /^(Shift|Control|Alt|Meta|CapsLock|Fn)$/;
 
+/**
+ * Where the mouse is, also for a list that takes the place of another: it can come under a mouse
+ * that only pressed something in a window over it.
+ */
+const mouse = { x: NaN, y: NaN };
+
 /** What is drawn for a chat that is looked at has this mark, wherever it stands. */
 const inPeeked = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest('[data-peeked]') !== null;
@@ -34,7 +40,6 @@ const keyAt = (rows: Element, target: EventTarget | null): string | null =>
 function follow(
   peek: Peek<unknown>,
   rows: HTMLElement,
-  mouse: { x: number; y: number },
   /** Where the app itself last took the list to. */
   scroll: () => number,
 ): () => void {
@@ -109,7 +114,6 @@ export function usePeek(
   /** The rows. */
   box: RefObject<HTMLElement | null>,
 ) {
-  const [mouse] = useState(() => ({ x: NaN, y: NaN }));
   const [looking] = useState(
     () =>
       new Looking(
@@ -139,12 +143,14 @@ export function usePeek(
   const view = useSyncExternalStore(peek.subscribe, peek.snapshot);
   useLayoutEffect(() => looking.look(chatAt));
   useEffect(() => {
-    const over = follow(peek, box.current!, mouse, () => model.scroll);
+    // Until the hand moves, as after any press.
+    if (!Number.isNaN(mouse.x)) peek.press({ ...mouse });
+    const over = follow(peek, box.current!, () => model.scroll);
     return () => {
       over();
       peek.stop();
     };
-  }, [peek, box, mouse, model]);
+  }, [peek, box, model]);
   useEffect(() => looking.hear(), [looking]);
   return { peek, peeked: drawnOf(view, chatAt) };
 }

@@ -1,14 +1,33 @@
-/* In the place of the list and the conversation, as the settings. */
+.large:has(> .agents) {
+  --large-width: var(--agents-width);
+}
+
 .agents {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  animation: motion-show var(--time-page) ease-out;
+
+  /* Its filters stand beside the X of the window. */
+  > header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: var(--bar);
+    padding: 0 calc(var(--control) + 2 * var(--space)) 0 var(--space-page);
+  }
 
   > header > div {
-    margin-left: auto;
     display: flex;
     gap: calc(var(--space) / 2);
+    margin-left: auto;
+    padding-right: calc(var(--space) / 2);
+    border-right: var(--separator) solid var(--line);
+  }
+
+  > header button {
+    display: flex;
+    padding: var(--space);
+    border: 0;
   }
 
   /* The one in use, as the filter of the list. */
@@ -21,18 +40,15 @@
     font-weight: var(--font-weight-strong);
   }
 
-  /* One column, in the middle. */
   > .day,
   .area > * {
-    width: 100%;
-    max-width: calc(var(--reading-width) + 8 * var(--space));
-    margin: 0 auto;
-    padding: 0 var(--space-large);
+    margin: 0;
+    padding: 0 var(--space-page);
   }
 
   > .day {
     flex: none;
-    padding-top: var(--space-large);
+    padding-top: var(--space);
     padding-bottom: var(--space);
     user-select: none;
   }
@@ -154,7 +170,7 @@
   }
 
   .did:hover {
-    background: var(--pointed);
+    background: var(--hover);
   }
 
   .of-it {
@@ -399,6 +415,15 @@
 
 /* There the icon is enough. Its word stays under the mouse and for a screen reader. */
 @media (max-width: 760px) {
+  .agents > .day,
+  .agents .area > * {
+    padding-inline: var(--space-large);
+  }
+
+  .agents > header {
+    padding-left: var(--space-large);
+  }
+
   .agents .why > span {
     position: absolute;
     clip-path: inset(50%);
