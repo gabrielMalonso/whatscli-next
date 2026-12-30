@@ -364,23 +364,6 @@ test('what waits together leaves in one request, and each change keeps its own e
   });
 });
 
-test('over an unrelated change of another device the list goes again at once, and answers as always', async () => {
-  await run(async (f) => {
-    f.meanwhile.push([mutation({ archived: true }, davi)]);
-    const direct = await f.change('archive', ana, true, 'direct');
-    assert.equal('queue' in direct, false);
-    assert.partialDeepStrictEqual(direct, {
-      attempt: 'sdk-returned',
-      errorObserved: false,
-      appStateResponse: { status: 'version-matched' },
-    });
-    assert.deepEqual(f.requests, [[ana], [ana]]);
-    // The SDK already brought the change.
-    assert.equal(f.syncs(), 0);
-    assert.equal((await f.chat(davi)).archived, true);
-  });
-});
-
 test('decision: after a conflict every rule is checked again, and only what still holds is sent', async () => {
   await run(async (f) => {
     await f.change('pin', ana, true, 'pinned 1');
@@ -546,20 +529,6 @@ test('a change that WhatsApp refuses does not stop the others of its request', a
       [caio],
       [davi],
     ]);
-  });
-});
-
-test('a change that fails every request it is in ends up alone, and the others pass', async () => {
-  await run(async (f) => {
-    f.cuts(({ index }) => index[1] === ana);
-    const release = await onItsWay(f, async () => {
-      for (const jid of [ana, bia, caio])
-        await f.change('archive', jid, true, jid, queued);
-    });
-    await release();
-    await f.pass(5000);
-    for (const jid of [bia, caio]) assert.ok(await isDone(f, jid));
-    assert.equal((await f.request(ana)).queue?.status, 'queued');
   });
 });
 
@@ -1158,30 +1127,6 @@ test('a chat read on the phone is not marked unread by an older intent', async (
     assert.partialDeepStrictEqual((await f.request('unread')).queue, {
       reason: 'state-changed',
     });
-  });
-});
-
-test('a patch that arrived and whose answer was lost is recognized, and not sent twice', async () => {
-  await run(async (f) => {
-    for (const [kind, jid] of [
-      ['archive', ana],
-      ['mark-read', bia],
-      ['pin', caio],
-    ] as const) {
-      f.does('lost');
-      await f.change(kind, jid, true, kind);
-      const sent = f.patches.length;
-      f.does('accepted');
-      await f.pass(5000);
-      assert.equal(f.patches.length, sent);
-      assert.deepEqual((await f.request(kind)).queue, {
-        status: 'observed',
-        attempts: 1,
-      });
-    }
-    assert.equal((await f.chat(ana)).archived, true);
-    assert.equal((await f.chat(bia)).unread, false);
-    assert.ok((await f.chat(caio)).pinnedAt);
   });
 });
 

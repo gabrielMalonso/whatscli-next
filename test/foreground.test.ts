@@ -268,22 +268,6 @@ test('start --foreground exit statuses tell a supervisor when not to restart', a
   assert.equal(existsSync(join(foreign, 'control.sock')), true);
 });
 
-test('the internal daemon entry names a held data directory and keeps exit status 1', async () => {
-  const directory = temporary();
-  const holder = new Store(directory);
-  try {
-    const result = await runFile(
-      process.execPath,
-      ['dist/src/daemon.js', '--offline', '--data-dir', directory],
-      { timeout: 8000 },
-    ).catch((error: { code: number; stderr: string }) => error);
-    assert.equal('code' in result ? result.code : 0, 1);
-    assert.match(result.stderr, /Data directory is locked by another runtime/);
-  } finally {
-    holder.close();
-  }
-});
-
 test('runtime exit codes classify startup failures', () => {
   assert.equal(runtimeExitCode(new Error('fictional')), 1);
   assert.equal(

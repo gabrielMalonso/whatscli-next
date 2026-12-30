@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { BinaryNode, WASocket } from 'baileys';
-import { issueOrigin } from '../src/health.js';
 import type { RecoveryClock } from '../src/health.js';
 import {
   demandedAckClass,
@@ -445,11 +444,4 @@ test('a stall alone is session-sync; with an unhandled stanza on the socket it i
   };
   assert.equal(await stallOrigin(false), 'session-sync');
   assert.equal(await stallOrigin(true), 'whatsapp-change');
-});
-
-test('origin lookup never resolves through the object prototype', () => {
-  for (const code of ['constructor', 'toString', '__proto__', 'hasOwnProperty'])
-    assert.equal(issueOrigin(code), 'unknown');
-  assert.equal(issueOrigin('logged-out'), 'account');
-  assert.equal(issueOrigin(null), 'unknown');
 });

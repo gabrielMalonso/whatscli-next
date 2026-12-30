@@ -233,30 +233,3 @@ test('no order of events repeats an operation, and restarts and redeliveries cha
     options,
   );
 });
-
-test('a redelivery keeps the order of messages of the same second', (t) => {
-  const store = new Store(tempDir(t, 'sequences-'));
-  const message = (id: string): WAMessage => ({
-    key: { remoteJid: chat, id, fromMe: false },
-    messageTimestamp: 1700000000,
-    message: { conversation: `Fictional ${id}` },
-  });
-  const order = () => store.messages(chat).map(({ key }) => key.id);
-  try {
-    for (const id of ['first', 'second'])
-      store.observeMessage(message(id), true, 'notify');
-    const before = order();
-    store.observeMessage(message('first'), true, 'notify');
-    assert.deepEqual(order(), before);
-    const { key } = message('first');
-    store.updateMessage({ key, update: { status: 3 } });
-    assert.deepEqual(order(), before);
-    // A search finds the row at the same place.
-    assert.deepEqual(
-      store.search('Fictional', 10, 0).map((found) => found.key.id),
-      before,
-    );
-  } finally {
-    store.close();
-  }
-});

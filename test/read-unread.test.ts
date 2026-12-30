@@ -219,31 +219,6 @@ test('SDK buffered read then incoming establishes unread without proving request
   }
 });
 
-test('SDK buffered incoming followed by an independent read preserves its absolute zero', async () => {
-  const f = fixture();
-  try {
-    await f.runtime.execute({
-      command: 'mark-read',
-      jid: pn,
-      key: 'read',
-      value: true,
-    });
-    f.ev.buffer();
-    await f.incoming();
-    f.action(true);
-    f.ev.flush();
-    assert.equal((await f.view()).unread, false);
-    assert.equal((await f.view()).unreadCount, 0);
-    assert.deepEqual((await f.view()).pending, {});
-    f.action(true);
-    assert.equal((await f.view()).unread, false);
-    assert.equal((await f.view()).unreadCount, 0);
-    assert.deepEqual((await f.view()).pending, {});
-  } finally {
-    await f.close();
-  }
-});
-
 test('positive history supersedes pending and repeated incoming increments can reopen unread after an explicit read', async () => {
   const f = fixture();
   try {

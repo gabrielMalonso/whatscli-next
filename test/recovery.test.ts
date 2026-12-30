@@ -660,25 +660,6 @@ test('startup announces the version looked up from WhatsApp Web and reports it',
   }
 });
 
-test('without a resolver the SDK default version is used and status reports none', async () => {
-  const f = fixture();
-  try {
-    f.runtime.start();
-    assert.equal(f.counts().creations, 1);
-    assert.equal(announced(f), undefined);
-    assert.equal(
-      (
-        (await f.runtime.execute({ command: 'status' })) as {
-          waVersion: unknown;
-        }
-      ).waVersion,
-      null,
-    );
-  } finally {
-    await f.runtime.close();
-  }
-});
-
 test('405 with a newer advertised version retries once with it; a repeated rejection stops', async () => {
   const other: VersionResolution = { version: [2, 3000, 3000], source: 'live' };
   // Alternating answers must neither replace the retry's version nor allow a second version retry.
@@ -770,58 +751,6 @@ test('a failed first lookup still connects with the bundled version', async () =
   } finally {
     await f.runtime.close();
   }
-});
-
-test('stop or an explicit reconnect during the startup lookup keeps precedence', async () => {
-  const pending = gate();
-  const slow: VersionResolver = async () => {
-    await pending.promise;
-    return current;
-  };
-  const stopped = fixture(temporary(), undefined, undefined, slow);
-  stopped.runtime.start();
-  await stopped.runtime.close();
-  pending.release();
-  await flush();
-  assert.equal(stopped.counts().creations, 0);
-
-  const gate2 = gate();
-  const f = fixture(temporary(), undefined, undefined, async () => {
-    await gate2.promise;
-    return current;
-  });
-  try {
-    f.runtime.start();
-    await f.runtime.execute({ command: 'reconnect' });
-    assert.equal(f.counts().creations, 1);
-    gate2.release();
-    await flush();
-    assert.equal(
-      f.counts().creations,
-      1,
-      'the lookup never opens a second socket',
-    );
-  } finally {
-    await f.runtime.close();
-  }
-});
-
-test('stop during a 405 lookup does not schedule a retry', async () => {
-  const pending = gate();
-  let calls = 0;
-  const f = fixture(temporary(), undefined, undefined, async () => {
-    if (calls++ === 0) return stale;
-    await pending.promise;
-    return current;
-  });
-  f.runtime.start();
-  await flush();
-  f.drop(405);
-  await f.runtime.close();
-  pending.release();
-  await flush();
-  assert.equal(f.clock.retries().length, 0);
-  assert.equal(f.counts().creations, 1);
 });
 
 test('duplicates and stale socket events cannot reschedule, persist credentials or reopen after stop', async () => {

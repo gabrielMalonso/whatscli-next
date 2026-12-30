@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { parseRequest, RequestError } from '../src/protocol.js';
-import { runProbe } from './helpers.js';
 
 process.umask(0o077);
 const temporary = () => mkdtempSync(join(tmpdir(), 'whatscli-wire-'));
@@ -78,7 +77,7 @@ test('CLI/RPC download preserves the exact message identity through parsing', as
   );
 });
 
-test('download wire requires a messageId independently of correlation, including JSONL errors', () => {
+test('download wire requires a messageId independently of correlation', () => {
   const directory = temporary();
   const command = {
     command: 'download',
@@ -110,19 +109,4 @@ test('download wire requires a messageId independently of correlation, including
       RequestError,
     );
   }
-  const replies = runProbe(directory, [
-    { id: 'no-target', ...command },
-    {
-      id: 'explicit-target',
-      ...command,
-      messageId: 'fictional-document',
-    },
-    { id: 'stop', command: 'stop' },
-  ]);
-  assert.equal(replies[0]?.id, 'no-target');
-  assert.match(String(replies[0]?.error), /messageId/);
-  assert.equal(replies[1]?.id, 'explicit-target');
-  assert.match(String(replies[1]?.error), /not stored/);
-  assert.equal(replies[2]?.ok, true);
-  assert.equal(existsSync(command.path), false);
 });

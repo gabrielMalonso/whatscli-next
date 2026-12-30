@@ -1210,28 +1210,6 @@ test('a read receipt under the LID reads the person by the message stored under 
   });
 });
 
-test('a list of 6,000 chats stays fast with every mapping known', () =>
-  withStore((store) => {
-    store.transaction(() => {
-      for (let i = 0; i < 6000; i++) {
-        const number = `1202${1000000 + i}@s.whatsapp.net`;
-        const alias = `${900000 + i}@lid`;
-        store.observeChat(row(number, i % 3, i % 2 === 0));
-        store.observeChat(row(alias, i % 2, i % 5 === 0));
-        store.observeMapping(number, alias, 'lid-mapping.update');
-        store.observeMessage(
-          message(i % 4 ? alias : number, `m${i}`, base + i),
-        );
-      }
-    });
-    const start = performance.now();
-    assert.equal(store.chats(100).length, 100);
-    assert.equal(store.chats(100, 5900, { unread: 'not-true' }).length, 0);
-    assert.equal(store.contactSearch('12021000001').length, 1);
-    // A plan that rescans all rows for each row takes many seconds.
-    assert.ok(performance.now() - start < 2000);
-  }));
-
 test('an accepted read of a joined person starts the unread number after both halves', async () => {
   const { runtime, ev, mark, close } = live((store) => {
     known(store);

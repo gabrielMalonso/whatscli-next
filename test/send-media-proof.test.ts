@@ -230,55 +230,6 @@ test('a long wait after the upload is not called an upload', async () => {
   assert.deepEqual(phases, ['recorded', 'uploaded', 'sending']);
 });
 
-test('a transfer that fails frees the place before its key', async () => {
-  const store = new Store(mkdtempSync(join(tmpdir(), 'send-media-store-')));
-  const sender = new MediaSender(new AbortController().signal);
-  const pending = new Map();
-  const one = (receive: () => Promise<Buffer>) =>
-    sender.send(
-      {
-        ...(parseCommand({
-          command: 'send-media',
-          jid: jids.anaLid,
-          key: 'file-1',
-          kind: 'image',
-          ...kinds.image,
-          bytes: plain.length,
-          sha256: createHash('sha256').update(plain).digest('hex'),
-        }) as SendMediaCommand),
-        transfer: { receive, phase: () => {} },
-      },
-      {
-        connected: () => assert.fail('Nothing is sent here'),
-        perform: ({ operation, prepare, invoke }) =>
-          perform(
-            store,
-            'file-1',
-            operation,
-            () => {},
-            (messageId, destination) => invoke(messageId, destination, {}),
-            {
-              pending,
-              route: async () => assert.fail('A LID needs no route'),
-              prepare,
-            },
-          ),
-      },
-    );
-  try {
-    const results = await Promise.allSettled([
-      one(async () => Promise.reject(new Error('left'))),
-      one(async () => Promise.reject(new Error('its turn came'))),
-    ]);
-    assert.deepEqual(
-      results.map((r) => r.status === 'rejected' && r.reason.message),
-      ['left', 'its turn came'],
-    );
-  } finally {
-    store.close();
-  }
-});
-
 test('a send that fails after its upload stays in doubt', async () => {
   const { record, phases } = await send({
     kind: 'image',

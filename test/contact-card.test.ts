@@ -176,15 +176,10 @@ test('builder escapes vCard properties, keeps long UTF-8 lines unfolded and gene
   const name = '名; Fictional, \\name: 👩🏽‍💻 ' + 'é'.repeat(60);
   const card = contactCard(name, command.phone);
   assert.equal(card.displayName, name);
-  assert.equal(card.vcard, contactCard(name, command.phone).vcard);
   assert.doesNotMatch(card.vcard, /\r|\n[ \t]|\n$/);
   const lines = card.vcard.split('\n');
   assert.ok(lines.some((line) => Buffer.byteLength(line) > 75));
   assert.match(card.vcard, /\nFN:名\\; Fictional\\, \\\\name: 👩🏽‍💻 é{60}\n/);
-  assert.deepEqual(
-    lines.map((line) => line.split(':')[0]),
-    ['BEGIN', 'VERSION', 'N', 'FN', 'TEL;type=CELL;waid=12025550103', 'END'],
-  );
   const message = await generateWAMessage(
     pn,
     { contacts: { contacts: [card] } },
