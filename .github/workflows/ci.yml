@@ -128,6 +128,8 @@ jobs:
       - name: Verify the pinned compiled SDK provenance and integrity
         run: pnpm sdk:verify
 
+  # Branch protection and `scripts/baileys-land.ts` know this job by its name. The tests it names
+  # run in `tests`, and both also require `All checks`, which passes only when `tests` did.
   verify:
     name: Lint, format, types, tests and build
     runs-on: ubuntu-24.04
@@ -152,23 +154,31 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      # None of these needs another. Not with `parallel`, which would hide its steps from the test
+      # of what a workflow may run (`test/baileys-land.test.ts`).
       - name: Lint
+        id: lint
+        background: true
         run: pnpm lint
 
       - name: Find unused code
+        id: knip
+        background: true
         run: pnpm knip
 
       - name: Check documentation, imports and file sizes
+        id: health
+        background: true
         run: pnpm health
 
       - name: Check formatting
+        id: format
+        background: true
         run: pnpm format:check
 
-      - name: Check types
-        run: pnpm check
-
-      - name: Build and test offline fixtures
-        run: pnpm test
+      # It checks the types too: it is the same compiler, with the same settings.
+      - name: Build
+        run: pnpm build
 
       - name: Check the size of help and compact responses
         run: pnpm health:tokens
@@ -176,10 +186,45 @@ jobs:
       - name: Verify final build
         run: pnpm verify:build
 
+      - name: Wait for the checks that ran beside the build
+        wait: [lint, knip, health, format]
+
+  # The tests are most of the time, so each machine takes a quarter of their files.
+  tests:
+    name: Tests of the CLI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.18.0'
+          package-manager-cache: false
+
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          run_install: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build and test offline fixtures
+        run: pnpm test --test-shard=${{ matrix.part }}/4
+
   # The one job that can stand for all of them in branch protection.
   all:
     name: All checks
-    needs: [changes, tui, desktop, sdk, verify]
+    needs: [changes, tui, desktop, sdk, verify, tests]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -190,6 +235,6 @@ jobs:
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$NEEDS" | jq -e '
-            all(.changes, .sdk, .verify; .result == "success") and
+            all(.changes, .sdk, .verify, .tests; .result == "success") and
             all(.tui, .desktop; .result | IN("success", "skipped"))
           ' > /dev/null
