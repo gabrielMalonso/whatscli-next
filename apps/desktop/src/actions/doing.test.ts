@@ -369,6 +369,23 @@ test('an edit is asked once, and what did not go is kept for the same text', asy
   assert.deepEqual([problemsOf(doing), doing.unsaved(one)], [[], null]);
 });
 
+test('an edit saved while the message is being changed is not sent, and keeps its text', async () => {
+  const { doing, asked, answers } = setup();
+  const one = message({ fromMe: true, status: 3, timestamp: 1 });
+  const target = { id: 'm1', fromMe: true };
+  const reread = async () => {};
+  const star = doing.star([{ message: one, target }], false, true, reread);
+  await doing.edit(one, target, { text: 'Olá', typed: 'Olá' }, true, reread);
+  assert.deepEqual(
+    asked.map(({ command }) => command),
+    ['star'],
+  );
+  assert.match(problemsOf(doing)[0]!, /ainda está sendo mudada/);
+  assert.equal(doing.unsaved(one)?.text, 'Olá');
+  answers[0]!.ok({});
+  await star;
+});
+
 test('closing is held while any account has messages to delete', async () => {
   const answers: ((data: unknown) => void)[] = [];
   const held: boolean[] = [];
