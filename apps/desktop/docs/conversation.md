@@ -66,7 +66,7 @@ In a group, a click on the name or the picture of who wrote opens a small card t
 
 ### A number in a message
 
-A telephone number in a message, and a `wa.me` or `whatsapp.com/send` link with one, also by its preview, open the card of who it is, with the number whole and "Conversar" (owner, 2026-12-30; the owner has not reviewed this text yet). That click asks WhatsApp nothing and opens no browser.
+A telephone number in a message, and a `wa.me` or `whatsapp.com/send` link with one, also by its preview, open the card of who it is, with the number whole and "Conversar" (the owner approved this rule and the one of the text below on 2026-12-30, and has not read this text). That click asks WhatsApp nothing and opens no browser.
 
 - `src/list/typed.ts` finds it, by the rules of [the search](../README.md#a-number-in-the-search) for a text: only with an area code or a country. One in code, in the message that an answer quotes or in a longer word stays plain text, and so does one broken over two lines. So do those of the description of a group and of a photo seen large, where a link goes to the browser as before. Known limit: after a number with `+`, digits that follow on the same line count as part of it.
 - **The text that a link brings** enters the box once "Conversar" opens the chat, and nothing sends it: it is the word of who wrote the link. It never takes the place of a draft or of an answer begun there, under either address of the person, and a line above the box says that it was left out.

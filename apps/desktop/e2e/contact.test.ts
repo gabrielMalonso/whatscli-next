@@ -402,6 +402,14 @@ scenario(
     await page.find('region', '+1 202 555-0188');
     await page.see('já há um rascunho aqui');
     assert.equal(await draft(page), 'Quero a escada azul');
+
+    // The preview of such a link says the same, and is no page to open.
+    await openChat(page, 'Dona Marmota');
+    await account.receive('Dona Marmota', 'https://wa.me/12025550199?text=Oi');
+    await page.click('link', /^Conversa inventada/);
+    card = await page.find('dialog', '+1 202 555-0199');
+    await page.find('button', 'Conversar', card);
+    assert.deepEqual(world.opened, []);
     assert.deepEqual(
       account.actions.map(({ command, phone }) => [command, phone]),
       [
