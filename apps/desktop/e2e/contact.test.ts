@@ -308,6 +308,15 @@ scenario(
     await page.see('+1 202 555-0196', card);
     await page.press('Escape');
     await closed(page);
+    // What is typed with the name in focus goes to the text box.
+    await page.run(
+      (name) => {
+        name.focus();
+      },
+      await page.find('button', 'Capitã Pipoca'),
+    );
+    await page.type('Só');
+    assert.equal(await draft(page), 'Só');
     assert.deepEqual(account.actions, []);
 
     await account.order('refuse');
@@ -320,7 +329,7 @@ scenario(
     await page.click('button', 'Conversar: +1 202 555 0196');
     await until('the question', () => account.actions.length === 2);
     await page.click('textbox', 'Mensagem');
-    await page.type('Só um');
+    await page.type(' um');
     release();
     await until('the answer', () => account.pending.length === 0);
     await page.drawn();

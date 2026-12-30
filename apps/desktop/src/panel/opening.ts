@@ -42,9 +42,13 @@ export function useOpening(
       giveUp.current = null;
       setAsking(null);
     };
-    const onOther = ({ target }: Event) => {
-      const pressed = target instanceof Element && target.closest('button');
-      if (!pressed || pressed.ariaBusy !== 'true') end();
+    const onOther = (event: Event) => {
+      const { target } = event;
+      // Pressed again, the same button changes nothing. Any other key there is something else.
+      const presses =
+        !(event instanceof KeyboardEvent) || ['Enter', ' '].includes(event.key);
+      const button = target instanceof Element && target.closest('button');
+      if (!presses || !button || button.ariaBusy !== 'true') end();
     };
     const listening = { capture: true, signal: stop.signal };
     window.addEventListener('pointerdown', onOther, listening);
