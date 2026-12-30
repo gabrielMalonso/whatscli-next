@@ -5,7 +5,7 @@ import model from '@sapphi-red/web-noise-suppressor/gtcrn.wasm?url&inline';
 import { played } from './connect.ts';
 import { rate } from './ogg.ts';
 
-/** 1530 samples stay in the filter, 32 ms, and `tap` hands over only whole blocks of 960. */
+/** 1530 samples stay in the filter, 32 ms. The rest is room, so that none of them is left there. */
 export const held = 2560 / rate;
 
 const pause = () => new Promise((done) => setTimeout(done, 5));

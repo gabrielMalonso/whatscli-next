@@ -164,6 +164,23 @@ impl TryFrom<String> for Microphone {
     }
 }
 
+/// How much louder a voice message is recorded, in dB.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u8")]
+pub struct Volume(u8);
+
+impl TryFrom<u8> for Volume {
+    type Error = &'static str;
+
+    fn try_from(decibels: u8) -> Result<Self, Self::Error> {
+        if decibels <= 30 {
+            Ok(Self(decibels))
+        } else {
+            Err("too loud")
+        }
+    }
+}
+
 /// The emoji used of late, the last one first. The page draws only those that it knows.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Vec<String>")]
@@ -290,6 +307,7 @@ pub struct Preferences {
     pub quiet_from: Hour,
     pub quiet_to: Hour,
     pub microphone: Microphone,
+    pub recording_volume: Volume,
     /// Takes the noise out of what is recorded.
     pub reduce_noise: bool,
     /// The person hears the others from speakers, which the microphone hears too.
@@ -338,6 +356,8 @@ impl Default for Preferences {
             quiet_from: Hour(20),
             quiet_to: Hour(7),
             microphone: Microphone::default(),
+            // What the microphone of a Mac at its lowest level lacked, in the voice messages measured.
+            recording_volume: Volume(20),
             reduce_noise: false,
             speakers: false,
             voice_rate: VoiceRate::Usual,
@@ -466,6 +486,7 @@ mod tests {
             quiet: true,
             quiet_from: Hour(22),
             microphone: Microphone("Microfone Exemplo".to_owned()),
+            recording_volume: Volume(0),
             reduce_noise: true,
             speakers: true,
             voice_rate: VoiceRate::Faster,
@@ -531,7 +552,7 @@ mod tests {
                 &quieter,
             ),
             (
-                r#"{ "color": "sand", "theme": "sepia", "background": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "enterSends": 1, "spelling": null, "smileys": "no", "photoQuality": "best", "soundSent": "yes", "microphone": "a\nb", "emojiUsed": [""], "emojiReacted": "🎉", "emojiOwn": ["✅", "🎉", "✅"], "emojiTones": { "👍": "6" }, "agentsSeen": { "oi, tudo bem?": 1 }, "text": false }"#,
+                r#"{ "color": "sand", "theme": "sepia", "background": "plaid", "pace": "wild", "zoom": 105, "quietTo": 24, "sound": "no", "later": 1, "voiceRate": 3, "enterSends": 1, "spelling": null, "smileys": "no", "photoQuality": "best", "soundSent": "yes", "microphone": "a\nb", "recordingVolume": 31, "emojiUsed": [""], "emojiReacted": "🎉", "emojiOwn": ["✅", "🎉", "✅"], "emojiTones": { "👍": "6" }, "agentsSeen": { "oi, tudo bem?": 1 }, "text": false }"#,
                 &quieter,
             ),
         ] {

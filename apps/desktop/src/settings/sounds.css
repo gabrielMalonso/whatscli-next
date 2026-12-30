@@ -79,6 +79,51 @@
     }
   }
 
+  .gain {
+    display: flex;
+    flex: 0 1 calc(var(--page-width) / 2);
+    gap: calc(var(--space) * 1.75);
+    align-items: center;
+
+    output {
+      /* As wide with one digit as with two. */
+      min-width: calc(var(--space) * 6);
+      color: var(--text-soft);
+      text-align: end;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  /* A line, in the color of the app until the knob, whose middle stops half of it before each end. */
+  .gain input {
+    --knob-size: calc(var(--icon) * 1.25);
+    --until: calc(
+      var(--knob-size) / 2 + var(--part) * (100% - var(--knob-size))
+    );
+
+    flex: 1;
+    min-width: 0;
+    height: var(--knob-size);
+    margin: 0;
+    border-radius: var(--radius-small);
+    background: linear-gradient(
+        to right,
+        var(--main) var(--until),
+        var(--selected) var(--until)
+      )
+      center / 100% var(--space) no-repeat;
+    appearance: none;
+  }
+
+  .gain input::-webkit-slider-thumb {
+    width: var(--knob-size);
+    height: var(--knob-size);
+    border-radius: var(--radius-small);
+    background: var(--knob);
+    box-shadow: var(--knob-shadow);
+    appearance: none;
+  }
+
   .rate {
     display: flex;
     gap: calc(var(--space) * 1.75);

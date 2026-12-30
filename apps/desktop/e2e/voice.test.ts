@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import {
   findChat,
   chooseAccount,
@@ -167,6 +168,10 @@ scenario(
 scenario(
   'the noise is taken out of the next voice message once the settings say so',
   async (world) => {
+    // Raised, both would be as high as a bar goes.
+    writeFileSync(world.preferences, '{ "recordingVolume": 0 }', {
+      mode: 0o600,
+    });
     const page = await world.open();
     const [account] = world.accounts;
     // A microphone in an empty and noisy room, which the system gives a second before it listens.
@@ -267,6 +272,193 @@ scenario(
     assert.ok(Math.min(...bars) > 40, `${[...bars]}`);
   },
   { actions: ['send-media', 'send-media', 'send-media'] },
+);
+
+scenario(
+  'a voice message goes as loud as the settings say, all of it, and never over the ceiling',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    // An invented voice in syllables, in a room with a little noise, as loud as `level` in dB.
+    await page.run(() => {
+      const seen = Object.assign(window, {
+        level: -40,
+        files: [] as Blob[],
+        /** What came each time that the microphone was open, before the volume. */
+        came: [] as number[][],
+        /** The highest that went to the encoder. */
+        most: 0,
+      });
+      MediaDevices.prototype.getUserMedia = () => {
+        const context = new AudioContext();
+        const end = context.createMediaStreamDestination();
+        const buffer = context.createBuffer(1, 48_000 * 0.3, 48_000);
+        const sound = buffer.getChannelData(0);
+        for (let at = 0; at < sound.length; at++)
+          if (at < 48_000 * 0.2)
+            for (const part of [1, 2, 3, 4, 5])
+              sound[at]! +=
+                Math.sin((2 * Math.PI * 140 * part * at) / 48_000) / part;
+        const power = sound.reduce((sum, one) => sum + one * one, 0);
+        const loud = 10 ** (seen.level / 20) / Math.sqrt(power / sound.length);
+        for (let at = 0; at < sound.length; at++)
+          sound[at] = sound[at]! * loud + (Math.random() - 0.5) / 5000;
+        const voice = new AudioBufferSourceNode(context, {
+          buffer,
+          loop: true,
+        });
+        voice.connect(end);
+        voice.start();
+        // Many of these at once would be too much for a busy machine.
+        const [track] = end.stream.getTracks();
+        const stop = track!.stop.bind(track);
+        track!.stop = () => {
+          stop();
+          void context.close();
+        };
+        return Promise.resolve(end.stream);
+      };
+      // Each 20 ms with sound that came from the microphone, and that went to the encoder.
+      const blocks = { heard: 0, kept: 0 };
+      Object.assign(window, { blocks });
+      window.AudioWorkletNode = class extends AudioWorkletNode {
+        constructor(...given: ConstructorParameters<typeof AudioWorkletNode>) {
+          super(...given);
+          if (given[1] !== 'tap') return;
+          const came: number[] = [];
+          seen.came.push(came);
+          this.port.addEventListener('message', ({ data }) => {
+            if (data?.some(Boolean)) blocks.heard++;
+            came.push(...(data ?? []));
+          });
+        }
+      };
+      const { encode } = AudioEncoder.prototype;
+      AudioEncoder.prototype.encode = function (sound) {
+        const samples = new Float32Array(sound.numberOfFrames);
+        sound.copyTo(samples, { planeIndex: 0 });
+        if (samples.some(Boolean)) blocks.kept++;
+        for (const one of samples)
+          seen.most = Math.max(seen.most, Math.abs(one));
+        return encode.call(this, sound);
+      };
+      const { createObjectURL } = URL;
+      URL.createObjectURL = (blob: Blob) => {
+        if (blob.type.startsWith('audio/ogg')) seen.files.push(blob);
+        return createObjectURL(blob);
+      };
+    });
+    await openChat(page, 'Capitão Cenoura');
+    /**
+     * Records in two parts, and sends it. In dB: how much louder than what came from the microphone
+     * the file is, in its first syllable and in all of it, and how loud it is. Then its highest before Opus, and the
+     * middle of the waveform, from 0 to 100.
+     */
+    const record = async (level: number) => {
+      const sent = account.actions.length;
+      await page.run(
+        (level) => Object.assign(window, { level, most: 0 }) && null,
+        level,
+      );
+      await page.click('button', 'Gravar áudio');
+      await reaches(page, 1);
+      await page.click('button', 'Pausar');
+      await page.click('button', 'Continuar gravando');
+      await reaches(page, 2);
+      await page.click('button', 'Pausar');
+      await page.click('button', 'Ouvir');
+      await page.find('button', 'Parar de ouvir');
+      await page.run(() => {
+        const seen = window as unknown as {
+          files: Blob[];
+          came: number[][];
+          most: number;
+          heard?: number[];
+        };
+        delete seen.heard;
+        void (async () => {
+          const file = await seen.files.at(-1)!.arrayBuffer();
+          const sound = await new OfflineAudioContext(
+            1,
+            1,
+            48_000,
+          ).decodeAudioData(file);
+          const all = sound.getChannelData(0);
+          const loud = (some: Float32Array | number[]) =>
+            10 *
+            Math.log10(
+              [...some].reduce((sum, one) => sum + one * one, 0) / some.length,
+            );
+          const syllable = 48_000 * 0.3;
+          // Its two parts: the settings listened before.
+          const came = seen.came.slice(-2).flat();
+          seen.heard = [
+            loud(all.slice(0, syllable)) - loud(came.slice(0, syllable)),
+            loud(all) - loud(came),
+            loud(all),
+            seen.most,
+          ];
+        })();
+      });
+      const heard = await until('the file to be read', () =>
+        page.run(
+          () => (window as unknown as { heard?: number[] }).heard ?? null,
+        ),
+      );
+      await page.click('button', 'Enviar');
+      await until('it to leave', () => account.actions.length > sent);
+      await page.find('textbox', 'Mensagem');
+      const bars = Buffer.from(
+        String(account.actions.at(-1)!.waveform),
+        'base64',
+      );
+      const middle = bars.reduce((sum, one) => sum + one, 0) / bars.length;
+      return [...heard, middle] as [number, number, number, number, number];
+    };
+    /** Nothing is left behind where a part ends. */
+    const whole = async () => {
+      const { heard, kept } = await page.run(
+        () =>
+          (window as unknown as { blocks: { heard: number; kept: number } })
+            .blocks,
+      );
+      assert.ok(heard > 0);
+      assert.equal(kept, heard);
+    };
+    const near = (one: number, other: number) => Math.abs(one - other) < 1;
+    // Without anything chosen, 20 dB more.
+    const quiet = await record(-40);
+    await whole();
+    assert.ok(near(quiet[0], 20) && near(quiet[1], 20), `${quiet}`);
+    const loud = await record(-18);
+    await whole();
+    // Sent while the person still speaks, without a pause.
+    await page.click('button', 'Gravar áudio');
+    await reaches(page, 1);
+    await page.click('button', 'Enviar');
+    await until('it to leave', () => account.actions.length > 2);
+    await page.find('textbox', 'Mensagem');
+    await whole();
+    assert.ok(loud[2] > -14 && loud[3] < 0.71, `${loud}`);
+
+    await page.press('Control', ',');
+    await page.click('button', 'Áudio');
+    await page.click('slider', 'Volume da gravação');
+    const meter = () =>
+      page.run(() =>
+        Number(document.querySelector('[role=meter]')!.ariaValueNow),
+      );
+    await page.press('End');
+    await until('a high level', async () => (await meter()) > 16);
+    await page.press('Home');
+    await until('a lower level', async () => (await meter()) < 16);
+    await page.press('Escape');
+    await page.gone('dialog', 'Configurações');
+    const asItIs = await record(-40);
+    assert.ok(near(asItIs[0], 0) && near(asItIs[1], 0), `${asItIs}`);
+    assert.ok(quiet[4] > asItIs[4] + 25, `${quiet[4]} and ${asItIs[4]}`);
+  },
+  { actions: ['send-media', 'send-media', 'send-media', 'send-media'] },
 );
 
 scenario(

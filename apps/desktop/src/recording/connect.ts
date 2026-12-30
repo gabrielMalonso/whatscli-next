@@ -48,6 +48,8 @@ export async function connectVoice(
   hold: AudioWorkletNode,
   recorder: AudioNode,
   loading: Promise<Filtered | null> | null,
+  /** Ends once `recorder` had all that comes until then, in the time of the context. */
+  end: (time: number) => Promise<void>,
 ): Promise<() => Promise<void>> {
   const filtered = await loading;
   const filter = filtered?.filter;
@@ -68,7 +70,7 @@ export async function connectVoice(
     hold.port.postMessage('go');
   });
   return async () => {
-    await played(hold.context, late + inside);
+    await end(hold.context.currentTime + late + inside);
     filter?.disconnect();
     filter?.port.postMessage('destroy');
   };

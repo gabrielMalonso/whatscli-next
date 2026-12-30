@@ -165,6 +165,9 @@ scenario(
     await keeps('reduceNoise', true);
     await page.click('switch', 'Tirar o som das caixas ao gravar');
     await keeps('speakers', true);
+    await page.click('slider', 'Volume da gravação');
+    await page.press('End');
+    await keeps('recordingVolume', 30);
 
     await page.press('Escape');
     await findChat(page, /^Clube do Balão/);
@@ -189,6 +192,7 @@ scenario(
       quietFrom: 20,
       quietTo: 7,
       microphone: '',
+      recordingVolume: 30,
       reduceNoise: true,
       speakers: true,
       voiceRate: '1',
