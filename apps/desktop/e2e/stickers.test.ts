@@ -147,7 +147,7 @@ scenario(
     // An older runtime says what to do, and sends nothing.
     await other.order('older');
     await page.see(
-      'Atualize o runtime desta conta para usar figurinhas',
+      'Esta conta precisa ser atualizada para usar figurinhas',
       await openPanel(page),
     );
     assert.equal(other.actions.length, 0);

@@ -169,7 +169,7 @@ test('a refusal says why, keeps what was written, and the other chats still get 
   forwarding.send([source], [chat(1), chat(2)], 'Veja');
   await fail({ sent: 'no', code: 'FORWARD_OUTDATED' });
   assert.deepEqual(problemsOf(doing), [
-    'Não encaminhada para “Pessoa 1”: atualize o runtime desta conta para encaminhar. O que você escreveu não foi enviado: “Veja”',
+    'Não encaminhada para “Pessoa 1”: esta conta precisa ser atualizada para encaminhar. O que você escreveu não foi enviado: “Veja”',
   ]);
   await answer(sent);
   await fail({ sent: 'no', code: 'NOT_CONNECTED' });

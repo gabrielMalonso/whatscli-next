@@ -55,4 +55,4 @@ export function originals(messages: readonly Message[]) {
 export const unquotable = ({ text }: Message) =>
   text
     ? 'esta mensagem não pode ser citada'
-    : 'esta mensagem não pode ser citada: ela pode ter sido apagada, ou o runtime desta conta é antigo e só cita texto';
+    : 'esta mensagem não pode ser citada: ela pode ter sido apagada, ou esta conta está com uma versão antiga, que só cita texto';

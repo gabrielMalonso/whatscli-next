@@ -166,7 +166,7 @@ export class SharedMessages extends Listeners {
 /** It ignores what is asked for, and gives every message. */
 const outdated = {
   code: 'SHARED_OUTDATED',
-  message: 'Atualize o runtime desta conta para ver o que foi enviado.',
+  message: 'Esta conta precisa ser atualizada para ver o que foi enviado.',
 };
 
 /** The addresses of the web in a message, each one once. */

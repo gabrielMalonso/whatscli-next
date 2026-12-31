@@ -95,7 +95,7 @@ function late({ status, online, reason }: AccountView): string | null {
     return `As mensagens podem estar atrasadas.\n${reason ?? 'Conta desconectada.'}`;
   return online
     ? null
-    : 'O runtime está sem conexão com o WhatsApp. As mensagens podem estar atrasadas.';
+    : 'Esta conta está sem conexão com o WhatsApp. As mensagens podem estar atrasadas.';
 }
 
 /** What the person must know of the messages below: late, being looked for, or not read. */

@@ -97,7 +97,7 @@ scenario(
     await second.order('offline');
     await chooseAccount(page, second.name);
     await openChat(page, 'Dona Marmota');
-    await page.see('O runtime está sem conexão com o WhatsApp.');
+    await page.see('Esta conta está sem conexão com o WhatsApp.');
     await page.click('textbox', 'Mensagem');
     await page.type('Guarde o mapa');
     await page.press('Enter');

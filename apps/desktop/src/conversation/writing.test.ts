@@ -397,7 +397,7 @@ test('an own message is quoted under any identity of the account, whatever it is
 test('an older runtime that refuses to quote a photo is told, and the text stays', async () => {
   const { writing, answers, rest, send } = setup();
   for (const [text, reason] of [
-    [null, /apagada, ou o runtime desta conta é antigo/],
+    [null, /apagada, ou esta conta está com uma versão antiga/],
     ['Legenda', /não pode ser citada\. Cancele/],
   ] as const) {
     writing.quote(

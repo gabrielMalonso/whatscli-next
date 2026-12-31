@@ -252,7 +252,7 @@ scenario(
     await page.press('Escape');
     await page.click('button', violeta);
     await page.click('button', 'Conversar');
-    await page.see('Atualize o runtime desta conta.');
+    await page.see('Esta conta precisa ser atualizada.');
     await page.press('Escape');
 
     // Closed before the answer.

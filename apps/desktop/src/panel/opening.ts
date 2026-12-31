@@ -12,7 +12,7 @@ function whyNot(error: unknown): string {
   const code = text(failure?.code);
   if (code === 'PRECONDITION_FAILED') return 'Sem conexão com o WhatsApp.';
   if (code === 'NO_ANSWER') return 'Não deu para saber agora.';
-  if (code === 'INVALID_ARGUMENT') return 'Atualize o runtime desta conta.';
+  if (code === 'INVALID_ARGUMENT') return 'Esta conta precisa ser atualizada.';
   return (code && text(failure?.message)) || 'Não deu para abrir a conversa.';
 }
 

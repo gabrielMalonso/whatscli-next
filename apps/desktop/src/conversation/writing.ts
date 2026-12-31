@@ -659,7 +659,7 @@ export class Writing extends Listeners {
     const problem =
       quote && refusal.code === 'PRECONDITION_FAILED' && !refusal.reason
         ? `Não enviada: ${unquotable(quote)}. Cancele a resposta para enviar sem ela.`
-        : `${others}: ${explain(refusal, 'o runtime recusou a mensagem.')}`;
+        : `${others}: ${explain(refusal, 'a conta recusou a mensagem.')}`;
     this.notices.set(from, problem);
     // The two addresses can have separated while it was on its way.
     if (this.shown !== null) this.join(this.shown, this.pairs.get(this.shown)!);
