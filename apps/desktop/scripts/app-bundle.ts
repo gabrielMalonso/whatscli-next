@@ -115,7 +115,7 @@ if (process.platform === 'darwin') {
   const config = JSON.stringify({ bundle });
   run(
     'pnpm',
-    ['tauri', 'bundle', '--bundles', 'app', '--config', config],
+    ['tauri', 'bundle', '--bundles', 'app', '--no-sign', '--config', config],
     root,
   );
   app = join(release, 'bundle/macos/WhatsNext.app');

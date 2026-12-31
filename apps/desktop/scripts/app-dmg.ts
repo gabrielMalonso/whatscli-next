@@ -22,12 +22,12 @@ const root = resolve(import.meta.dirname, '..');
 const target = resolve(root, process.env.CARGO_TARGET_DIR ?? 'target');
 const bundle = join(target, 'release/bundle');
 const design = join(root, 'src-tauri/dmg');
-const work = join(root, '.tmp/app-dmg');
+/** On the disk of `bundle`, so that the image goes there at once. */
+const work = join(target, 'app-dmg');
 /** What the image has in it. */
 const content = join(work, 'content');
 const app = join(content, 'WhatsNext.app');
-/** `codesign` takes the only certificate whose name begins so. */
-const certificate = 'Developer ID Application';
+const identifier = 'com.gabrielmalonso.whatscli-desktop';
 
 const local = process.argv[2] === '--local';
 if (process.argv.length > (local ? 3 : 2))
@@ -39,7 +39,13 @@ const run = (file: string, args: string[]): void => {
   execFileSync(file, args, { cwd: root, stdio: ['ignore', 2, 2] });
 };
 
-type Notary = { key: string; keyId: string; issuer: string };
+type Notary = {
+  key: string;
+  keyId: string;
+  issuer: string;
+  /** The hash of it: with its name, an error of `codesign` would say whose it is. */
+  certificate: string;
+};
 
 /** All that Apple needs, before the minutes that a build takes. */
 function readNotary(): Notary {
@@ -62,11 +68,15 @@ function readNotary(): Notary {
     ['find-identity', '-v', '-p', 'codesigning'],
     { encoding: 'utf8' },
   );
-  if (!found.includes(`"${certificate}`))
+  const certificates = Array.from(
+    found.matchAll(/([0-9A-F]{40}) "Developer ID Application: /g),
+    ([, hash]) => hash!,
+  );
+  if (certificates.length !== 1)
     throw new Error(
-      `There is no valid "${certificate}" certificate in the keychain.`,
+      `The keychain must have one valid "Developer ID Application" certificate, and has ${certificates.length}.`,
     );
-  return { key, keyId, issuer };
+  return { key, keyId, issuer, certificate: certificates[0]! };
 }
 
 /** Asks Apple. No error says the command, which has what identifies the account. */
@@ -114,7 +124,7 @@ function notarize(notary: Notary, file: string, stapled: string): void {
 }
 
 function sign(path: string, ...options: string[]): void {
-  const by = local ? ['-'] : [certificate, '--timestamp'];
+  const by = notary ? [notary.certificate, '--timestamp'] : ['-'];
   run('codesign', [
     ...['--force', '--options', 'runtime', '--sign', ...by],
     ...[...options, path],
@@ -147,7 +157,7 @@ run('ditto', [join(bundle, 'macos/WhatsNext.app'), app]);
 // lets any program debug it, which Apple refuses to notarize.
 sign(
   join(app, 'Contents/Resources/runtime/node'),
-  ...['--identifier', 'com.gabrielmalonso.whatscli-desktop.node'],
+  ...['--identifier', `${identifier}.node`],
   ...['--entitlements', join(design, 'Node.entitlements')],
 );
 sign(app, '--entitlements', join(design, 'App.entitlements'));
@@ -162,14 +172,14 @@ if (notary) {
 symlinkSync('/Applications', join(content, 'Aplicativos'));
 cpSync(join(design, 'background.png'), join(content, '.background.png'));
 cpSync(join(design, 'DS_Store'), join(content, '.DS_Store'));
-const image = join(work, name);
+const image = join(work, 'unchecked.dmg');
 run('hdiutil', [
   'create',
   ...['-volname', 'WhatsNext', '-srcfolder', content],
   ...['-fs', 'HFS+', '-format', 'ULMO', image],
 ]);
 if (notary) {
-  sign(image);
+  sign(image, '--identifier', `${identifier}.dmg`);
   notarize(notary, image, image);
   assess(app, '--type', 'execute');
   assess(

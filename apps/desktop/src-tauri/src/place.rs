@@ -6,6 +6,10 @@ use std::mem::MaybeUninit;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
+use objc2::MainThreadMarker;
+use objc2_app_kit::{NSAlert, NSApplication};
+use objc2_foundation::NSString;
+
 /// The disk image is read-only, and so is the place of a random name that macOS runs a downloaded
 /// app from until Finder moves it ("App Translocation"). A disk that the person chose is not.
 fn is_read_only(path: &Path) -> bool {
@@ -25,11 +29,15 @@ fn is_read_only(path: &Path) -> bool {
 /// reads or writes anything.
 pub fn must_move() -> bool {
     let must = std::env::current_exe().is_ok_and(|path| is_read_only(&path));
-    if must {
-        rfd::MessageDialog::new()
-            .set_title("Arraste o WhatsNext para Aplicativos")
-            .set_description("Depois, abra por lá.")
-            .show();
+    if must && let Some(thread) = MainThreadMarker::new() {
+        // It may have been opened behind another app. Not with `rfd`, whose notice without a window
+        // is of another program, without the name and the icon of the app.
+        #[allow(deprecated, reason = "what replaces it only asks, and can be refused")]
+        NSApplication::sharedApplication(thread).activateIgnoringOtherApps(true);
+        let alert = NSAlert::new(thread);
+        alert.setMessageText(&NSString::from_str("Arraste o WhatsNext para Aplicativos"));
+        alert.setInformativeText(&NSString::from_str("Depois, abra por lá."));
+        alert.runModal();
     }
     must
 }
