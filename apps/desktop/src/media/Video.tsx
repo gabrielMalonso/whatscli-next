@@ -200,6 +200,12 @@ export function Playing({
     },
     [url, gif, bare, start, timeRef, videoRef],
   );
+  const refuse = (video: HTMLVideoElement) => {
+    if (!video.hasAttribute('src')) return;
+    // In the same element: a new one, so long after the click, would not start by itself.
+    if (refused.current++ < againAlone) video.src = url!;
+    else onBroken();
+  };
   return (
     <video
       ref={hold}
@@ -218,7 +224,7 @@ export function Playing({
       loop={gif}
       controls={!bare}
       // Without those, it would not take the keyboard.
-      tabIndex={bare ? -1 : undefined}
+      tabIndex={videoRef && !gif ? -1 : undefined}
       playsInline
       // Neither to another screen of the house nor to a file of its own.
       disableRemotePlayback
@@ -251,12 +257,11 @@ export function Playing({
         video.focus({ preventScroll: true });
         clicked.current = !bare;
       }}
-      onError={(event) => {
-        const video = event.currentTarget;
-        if (!video.hasAttribute('src')) return;
-        // In the same element: a new one, so long after the click, would not start by itself.
-        if (refused.current++ < againAlone) video.src = url!;
-        else onBroken();
+      onError={(event) => refuse(event.currentTarget)}
+      onStalled={(event) => {
+        // A busy WebKitGTK can tell only this of what it refuses. All of the file is here, so
+        // nothing more would come.
+        if (!event.currentTarget.readyState) refuse(event.currentTarget);
       }}
     />
   );

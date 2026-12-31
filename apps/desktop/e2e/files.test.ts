@@ -584,6 +584,19 @@ scenario(
     await until('5 seconds more', async () => {
       return Math.abs((await video())!.time - time - 5) < 0.1;
     });
+    // Dragged, and let go over the video, it goes there and closes nothing.
+    const [left, middle, width] = await page.run((line) => {
+      const { left, top, width, height } = line.getBoundingClientRect();
+      return [left, top + height / 2, width] as const;
+    }, line);
+    await page.point({ x: left + width * 0.8, y: middle }, 'down');
+    await page.point({ x: left + width * 0.3, y: middle - 200 });
+    await page.point({ x: left + width * 0.3, y: middle - 200 }, 'up');
+    await until('the place it was let go at', async () => {
+      const now = await video();
+      return now !== null && now.time > 3 && now.time < 5;
+    });
+    await page.find('dialog', 'Vídeo');
     await page.click('button', 'Tirar o som', viewer);
     assert.equal((await video())!.muted, true);
     // The mouse left the keyboard on that button, and the space bar is still of the video.
@@ -591,13 +604,15 @@ scenario(
     await plays();
     assert.equal((await video())!.muted, true);
     await page.click('button', 'Ligar o som', viewer);
+    await until('some way to go back', async () => (await video())!.time > 4);
 
     // Esc leaves the full screen first.
     const isFull = () => page.run(() => document.fullscreenElement !== null);
     await page.click('button', 'Tela cheia', viewer);
     await until('the full screen', isFull);
     await page.find('button', 'Sair da tela cheia');
-    // The arrows stay in the video there.
+    // The arrows stay in the video there, also after a click on the bar.
+    await page.click('button', 'Tirar o som');
     const before = (await video())!.time;
     await page.press('ArrowLeft');
     await until('5 seconds less', async () => {
@@ -628,8 +643,24 @@ scenario(
 
     await page.click('button', 'Anterior', viewer);
     await page.type(' ');
-    await page.see('O vídeo não abriu.', viewer);
+    const says = () => page.sees('O vídeo não abriu.', viewer);
+    await until('that it does not play', says, 30_000);
     await page.find('button', 'Baixar balao-murcho.mp4', viewer);
+    // A busy WebKit at times tells no error, and only that nothing more comes.
+    await page.run(() =>
+      addEventListener(
+        'error',
+        (event) => event.stopImmediatePropagation(),
+        true,
+      ),
+    );
+    await page.click('button', 'Tentar de novo', viewer);
+    await until('the same without an error', async () => {
+      await page.run(() =>
+        document.querySelector('video')?.dispatchEvent(new Event('stalled')),
+      );
+      return says();
+    });
     await page.press('Escape');
     await page.gone('dialog', 'Vídeo');
   },

@@ -88,7 +88,7 @@ export function Film({
         if (!event.repeat) toggle();
       } else if (
         /^Arrow(Left|Right)$/.test(key) &&
-        target.matches('video, .seek')
+        (document.fullscreenElement || target.matches('video, .seek'))
       ) {
         if (url)
           videoRef.current!.currentTime += key === 'ArrowLeft' ? -step : step;
@@ -185,6 +185,7 @@ export function Film({
             name={playing ? 'Pausar' : 'Tocar'}
             icon={playing ? 'pause' : 'play'}
             className="turn only-icon"
+            disabled={file?.state === 'failed'}
             onClick={toggle}
           />
           <Seek
@@ -280,13 +281,13 @@ function Seek({
     let next = 0;
     const draw = () => {
       const { currentTime, duration: whole } = video;
-      if (!Number.isFinite(whole) || !whole) return;
       const slider = line.current!;
+      slider.ariaValueText = now.current!.textContent = duration(currentTime);
+      if (!Number.isFinite(whole) || !whole) return;
       setLength(whole);
       slider.max = String(whole);
       slider.value = String(currentTime);
       slider.style.setProperty('--part', String(currentTime / whole));
-      slider.ariaValueText = now.current!.textContent = duration(currentTime);
     };
     const follow = () => {
       draw();
