@@ -22,6 +22,8 @@ It builds the app, puts [the runtime and Node.js](../README.md#install-and-use) 
 
 Without one of these, or when Apple or a check says no, it fails and leaves no image. The last check is what a Mac asks of a file that was downloaded: both must be "Notarized Developer ID".
 
+It also fails when a file of the app says in which folder it was made: that has the name of the person, and anybody can read it. Rust writes such paths, so the build replaces them.
+
 `pnpm app:dmg --local` asks for none of them and makes `WhatsNext-local.dmg`, only to try it on the Mac that made it: another one refuses to open the app.
 
 ## What it asks of macOS

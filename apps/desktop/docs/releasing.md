@@ -76,6 +76,8 @@ launchctl print "gui/$(id -u)/app-release" | grep 'last exit code'  # 0 is good
 launchctl bootout "gui/$(id -u)/app-release"; rm -r "$job"
 ```
 
+This is a rehearsal. To publish, take `--rehearse` out; `--promote` goes the same way, with its own arguments.
+
 Not with `launchctl submit`: that one runs a command again each time it ends.
 
 ## What the updates will need

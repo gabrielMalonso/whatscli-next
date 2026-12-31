@@ -11,13 +11,15 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
-  cpSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
+  rmdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { assessApp, assessImage, type Ask } from './gatekeeper.ts';
@@ -192,15 +194,20 @@ function openImage(
   ask('xcrun', ['stapler', 'validate', file]);
   assessImage(ask, file);
   const folder = emptyFolder(target, 'app-release/opened');
-  const volume = join(folder, 'volume');
+  // Not in `target`: macOS mounts nothing inside an external disk.
+  const volume = mkdtempSync(join(tmpdir(), 'app-release-'));
   const app = join(folder, 'WhatsNext.app');
-  ask('hdiutil', [
-    ...['attach', '-readonly', '-nobrowse', '-mountpoint', volume, file],
-  ]);
   try {
-    ask('ditto', [join(volume, 'WhatsNext.app'), app]);
+    ask('hdiutil', [
+      ...['attach', '-readonly', '-nobrowse', '-mountpoint', volume, file],
+    ]);
+    try {
+      ask('ditto', [join(volume, 'WhatsNext.app'), app]);
+    } finally {
+      ask('hdiutil', ['detach', '-force', volume]);
+    }
   } finally {
-    ask('hdiutil', ['detach', '-force', volume]);
+    rmdirSync(volume);
   }
   ask('codesign', ['--verify', '--deep', '--strict', app]);
   ask('xcrun', ['stapler', 'validate', app]);
@@ -265,9 +272,6 @@ export function publish(
   writeFileSync(join(upload, sums), list);
 
   if (rehearse) {
-    const folder = emptyFolder(target, 'app-release/downloaded');
-    cpSync(upload, folder, { recursive: true });
-    checkFiles(folder, list);
     tools.say(
       `Rehearsed ${tag}, and wrote nothing on GitHub. The files are in ${upload}, and the notes would be:\n${notes}`,
     );

@@ -11,11 +11,14 @@ import {
   accessSync,
   cpSync,
   mkdirSync,
+  readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   statSync,
   symlinkSync,
 } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { assessApp, assessImage, type Ask } from './gatekeeper.ts';
 
@@ -36,9 +39,31 @@ if (process.argv.length > (local ? 3 : 2))
 const name = local ? 'WhatsNext-local.dmg' : 'WhatsNext.dmg';
 
 /** What the commands say goes with the diagnostics. */
-const run = (file: string, args: string[]): void => {
-  execFileSync(file, args, { cwd: root, stdio: ['ignore', 2, 2] });
+const run = (
+  file: string,
+  args: string[],
+  env?: Record<string, string>,
+): void => {
+  execFileSync(file, args, {
+    cwd: root,
+    stdio: ['ignore', 2, 2],
+    env: { ...process.env, ...env },
+  });
 };
+
+/** Anybody can read what is in the app: not where it was made, which has the name of a person. */
+function checkPlaces(folder: string): void {
+  const places = [homedir(), resolve(root, '../..')];
+  for (const entry of readdirSync(folder, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (!entry.isFile()) continue;
+    const bytes = readFileSync(join(entry.parentPath, entry.name));
+    if (places.some((place) => bytes.includes(place)))
+      throw new Error(`${entry.name} says in which folder it was made.`);
+  }
+}
 
 type Notary = {
   key: string;
@@ -137,12 +162,16 @@ if (process.platform !== 'darwin' || process.arch !== 'arm64')
 const made = join(bundle, 'dmg', name);
 rmSync(made, { force: true });
 const notary = local ? undefined : readNotary();
-run('pnpm', ['app:build']);
+// Rust writes the path of each library in what it makes.
+run('pnpm', ['app:build'], {
+  CARGO_ENCODED_RUSTFLAGS: `--remap-path-prefix=${homedir()}=/build`,
+});
 run('pnpm', ['app:bundle']);
 
 rmSync(work, { recursive: true, force: true });
 mkdirSync(content, { recursive: true });
 run('ditto', [join(bundle, 'macos/WhatsNext.app'), app]);
+checkPlaces(app);
 // From the inside out: the signature of the app covers that of Node.js. The one that came with it
 // lets any program debug it, which Apple refuses to notarize.
 sign(
