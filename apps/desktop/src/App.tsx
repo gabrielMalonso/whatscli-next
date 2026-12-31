@@ -633,7 +633,9 @@ export function App({
   ];
   const showsChats =
     all ||
-    (isOn(current) && (current.status === 'connected' || !!model.opened));
+    (isOn(current) &&
+      current.next !== 'relink' &&
+      (current.status === 'connected' || !!model.opened));
   const nowPlaying = (
     <NowPlaying
       partOf={playingIn}

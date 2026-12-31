@@ -127,7 +127,7 @@ The app asks each runtime to answer when [something changes](../../../docs/inter
 
 ## When an account does not connect
 
-The app tells these cases apart, and shows a command for you to copy and run, which it never runs, or a button for what it does itself. An account that the app turned on, or added, never shows a command: whoever has it only in the app knows no terminal.
+The app tells these cases apart, and shows a command for you to copy and run, which it never runs, or a button for what it does itself. An account that the app turned on never shows a command: whoever has it only in the app knows no terminal. Nor does one that the app added, unless something else turned on a runtime that is too old, which the app must not stop.
 
 | Case                                        | How it knows                                                                                                                                                        |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
