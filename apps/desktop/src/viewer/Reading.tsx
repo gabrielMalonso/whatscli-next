@@ -39,7 +39,7 @@ export function Reading({
   return (
     <Frame
       name={name}
-      className="reading"
+      className="reading pdf"
       title={
         <span className="file" dir="auto">
           {name}

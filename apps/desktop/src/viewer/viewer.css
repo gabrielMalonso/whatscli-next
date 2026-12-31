@@ -270,7 +270,7 @@
   }
 
   /* From edge to edge: the pages scroll there. */
-  &.reading {
+  &.pdf {
     padding: 0;
 
     > header {
@@ -278,13 +278,13 @@
     }
   }
 
-  &.reading[open] {
+  &.pdf[open] {
     grid-template-rows: auto minmax(0, 1fr);
     grid-template-columns: auto minmax(0, 1fr);
     column-gap: 0;
   }
 
-  &.reading > .loading {
+  &.pdf > .loading {
     grid-column: 2;
   }
 
