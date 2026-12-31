@@ -228,7 +228,7 @@ async fn where_the_usual_path_is_too_long_an_account_is_added_opens_and_is_turne
 
 #[tokio::test]
 async fn where_the_usual_path_fits_the_name_is_free_in_both_places() {
-    let home = Home::new(40).await;
+    let home = Home::new(30).await;
     fs::create_dir_all(home.short("app-1")).unwrap();
     let _runtime = Runtime::new(&home.usual("app-2"));
     let app = home.open();
