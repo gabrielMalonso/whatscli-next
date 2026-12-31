@@ -205,6 +205,21 @@ scenario(
     await until('its page, drawn', () =>
       page.run(() => document.querySelector('.pages canvas') !== null),
     );
+    await page.find('group', 'Miniaturas');
+    // The blank paper was where the page is, between the arrows too.
+    await page.resize(960, 850);
+    await until('the page where its blank paper was', () =>
+      page.run(() => {
+        const [blank, paper] = ['.blank', '.pages [data-page]'].map((one) =>
+          document.querySelector(`.viewer ${one}`)!.getBoundingClientRect(),
+        );
+        return (
+          Math.abs(blank!.left - paper!.left) < 2 &&
+          Math.abs(blank!.width - paper!.width) < 2
+        );
+      }),
+    );
+    await page.resize(1100, 850);
     await page.press('End');
     await page.see('3 de 3', viewer);
     // The arrows are of what is written and of what is selected, and Esc of the search first.

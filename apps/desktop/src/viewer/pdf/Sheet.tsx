@@ -17,12 +17,18 @@ export function Sheet({
   page,
   turns,
   size: { width, height },
+  waits = false,
+  onDrawn,
   onLost,
 }: {
   book: Book;
   page: number;
   turns: number;
   size: Size;
+  /** Others are drawn before it. */
+  waits?: boolean;
+  /** Also when it could not be. */
+  onDrawn?: () => void;
   /** It could not be drawn. */
   onLost: () => void;
 }) {
@@ -45,6 +51,7 @@ export function Sheet({
     });
   }, [turns, width, height]);
   useEffect(() => {
+    if (waits) return;
     const place = paper.current!;
     const stopping = new AbortController();
     const { signal } = stopping;
@@ -66,6 +73,7 @@ export function Sheet({
       } catch {
         if (!signal.aborted) onLost();
       }
+      if (!signal.aborted) onDrawn?.();
     };
     const timer = setTimeout(
       () => void draw(),
@@ -77,6 +85,6 @@ export function Sheet({
       // Gone, and not only of another size.
       if (!place.isConnected) swap();
     };
-  }, [book, page, turns, width, onLost]);
+  }, [book, page, turns, width, waits, onDrawn, onLost]);
   return <div ref={paper} className="paper-sheet" style={{ width, height }} />;
 }

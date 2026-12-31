@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Message } from '../conversation/message.ts';
 import { SaveFile } from '../media/Document.tsx';
 import { fileNameOf, isPdf } from '../media/look.ts';
@@ -53,12 +53,24 @@ export function Reading({
   );
 }
 
+/** Where the small pages fit beside the others: a window that shows the list and a chat. */
+const wide = matchMedia('(min-width: 761px)');
+const onWide = (listener: () => void): (() => void) => {
+  wide.addEventListener('change', listener);
+  return () => wide.removeEventListener('change', listener);
+};
+
 /** A PDF, once it is here. */
 export function Book({ message }: { message: Message }) {
-  const { files } = useScene();
+  const { files, messages, takeOut } = useScene();
   const file = useFile(message, 'pdf', true);
   const [pdf, setPdf] = useState<Awaited<ReturnType<typeof load>> | null>(null);
   const [trouble, setTrouble] = useState<Trouble | null>(null);
+  const isWide = useSyncExternalStore(onWide, () => wide.matches);
+  /** The room of the small pages, so that the page comes where the blank one is. */
+  const beside = isWide && message.media!.pages !== 1 && (
+    <div className="leaves" style={{ width: 'var(--leaves-width)' }} />
+  );
   useEffect(() => {
     load().then(setPdf, () => setTrouble('broken'));
   }, []);
@@ -74,15 +86,34 @@ export function Book({ message }: { message: Message }) {
     </div>
   ) : (
     <>
-      <div className="blank" />
+      <div
+        className="blank"
+        style={
+          beside
+            ? {
+                left: 'var(--leaves-width)',
+                // Between the arrows, where there are other files.
+                maxWidth: `calc(100% - var(--leaves-width) - 2 * ${takeOut && messages().length > 1 ? '(var(--chip) + 3 * var(--space-large))' : 'var(--space-large)'})`,
+              }
+            : {}
+        }
+      />
       {pdf && file?.state === 'held' ? (
-        <pdf.Pages blob={file.blob} onTrouble={setTrouble} />
-      ) : (
-        <Arriving
-          arrived={file?.state === 'waiting' ? file.arrived : 0}
-          message={message}
-          onCancel={closeOver}
+        <pdf.Pages
+          blob={file.blob}
+          isWide={isWide}
+          beside={beside}
+          onTrouble={setTrouble}
         />
+      ) : (
+        <>
+          {beside}
+          <Arriving
+            arrived={file?.state === 'waiting' ? file.arrived : 0}
+            message={message}
+            onCancel={closeOver}
+          />
+        </>
       )}
     </>
   );

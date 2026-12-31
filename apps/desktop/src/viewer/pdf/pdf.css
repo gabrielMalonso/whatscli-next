@@ -147,10 +147,13 @@
   height: 100%;
   padding: var(--space) 0 var(--space-large);
   overflow: hidden auto;
-  animation:
-    pdf-come var(--time-panel) var(--ease),
-    motion-show var(--time-panel) ease-out;
   scrollbar-width: none;
+
+  &[data-comes='true'] {
+    animation:
+      pdf-come var(--time-panel) var(--ease),
+      motion-show var(--time-panel) ease-out;
+  }
 
   &.leaving {
     position: fixed;

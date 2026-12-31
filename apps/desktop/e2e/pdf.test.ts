@@ -16,17 +16,20 @@ import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 import type { World } from './support/world.ts';
 
-/** Opens a PDF with these bytes, over the message of an invented one. */
-async function open(world: World, page: Page, bytes: Buffer): Promise<Element> {
+/** Opens a PDF with these bytes, over the message of an invented one, in a window of this width. */
+async function open(
+  world: World,
+  page: Page,
+  bytes: Buffer,
+  width?: number,
+): Promise<Element> {
   world.accounts[0].fileIs(bytes);
   // Another chat lets go of the file that was here.
   await openChat(page, 'Clube do Balão');
   await goTo(page, 'Mostruário de Mensagens', 'Só o celular ainda tem este');
-  await page.click(
-    'button',
-    /^Abrir relatorio/,
-    await messageWith(page, 'relatorio-ficticio'),
-  );
+  const card = await messageWith(page, 'relatorio-ficticio');
+  if (width) await page.resize(width, 850);
+  await page.click('button', /^Abrir relatorio/, card);
   return page.find('dialog', /^relatorio-ficticio/);
 }
 
@@ -146,7 +149,6 @@ scenario(
       return [from, area.scrollTop];
     });
     assert.ok(to - from > 600, `${from} to ${to}`);
-    await page.click('button', 'Miniaturas', viewer);
 
     const small = await page.find('group', 'Miniaturas');
     await page.find('button', 'Página 3', small);
@@ -313,6 +315,101 @@ scenario(
     } finally {
       site.close();
     }
+  },
+);
+
+scenario(
+  'the small pages of a PDF are there where they fit, until the person says otherwise',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1100, 850);
+    const isThere = async () =>
+      (await page.all('group', 'Miniaturas')).length === 1;
+    /** Where the paper is in each frame, without its movement, and what is drawn first. */
+    await page.run(() => {
+      const seen = { places: [] as string[], first: '' };
+      Object.assign(window, { seen });
+      const look = () => {
+        const sheet = document.querySelector<HTMLElement>('.pages [data-page]');
+        const area = document.querySelector<HTMLElement>('.pages');
+        if (sheet && area) {
+          const { offsetLeft, offsetWidth } = sheet;
+          const place = `${area.offsetLeft + offsetLeft}, ${offsetWidth}`;
+          if (seen.places.at(-1) !== place) seen.places.push(place);
+          seen.first ||=
+            document.querySelector('.viewer canvas')?.closest('.pages, .leaves')
+              ?.className ?? '';
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    let viewer = await open(world, page, book(3));
+    await page.find(
+      'button',
+      'Página 3',
+      await page.find('group', 'Miniaturas'),
+    );
+    await sheet(page, 1);
+    await until('the small ones, drawn', () =>
+      page.run(() => document.querySelectorAll('.leaves canvas').length === 3),
+    );
+    const { places, first, blank, paper } = await page.run(() => {
+      const placeOf = (one: string) => {
+        const { left, width } = document
+          .querySelector(one)!
+          .getBoundingClientRect();
+        return { left, width };
+      };
+      return {
+        ...(window as unknown as { seen: { places: string[]; first: string } })
+          .seen,
+        blank: placeOf('.viewer .blank'),
+        paper: placeOf('.pages [data-page]'),
+      };
+    });
+    // From the first drawing, where the blank paper was, and before the small ones.
+    assert.equal(places.length, 1, places.join('; '));
+    near(blank.left, paper.left);
+    near(blank.width, paper.width);
+    assert.equal(first, 'pages');
+    await page.press('End');
+    await page.see('3 de 3', viewer);
+
+    // They follow the window.
+    await page.resize(700, 850);
+    await page.gone('group', 'Miniaturas');
+    await page.resize(1100, 850);
+    await page.find('group', 'Miniaturas');
+    // Closed, they stay so.
+    await page.click('button', 'Miniaturas', viewer);
+    await page.gone('group', 'Miniaturas');
+    await page.resize(700, 850);
+    await page.resize(1100, 850);
+    await sheet(page, 3);
+    assert.equal(await isThere(), false);
+    await close(page);
+
+    // The next one begins again. In a narrow window it is without them, and opened they stay.
+    viewer = await open(world, page, book(3), 700);
+    await sheet(page, 1);
+    assert.equal(await isThere(), false);
+    await page.click('button', 'Miniaturas', viewer);
+    await page.find('group', 'Miniaturas');
+    await page.resize(1100, 850);
+    await page.resize(700, 850);
+    await sheet(page, 1);
+    assert.equal(await isThere(), true);
+    await close(page);
+    await page.resize(1100, 850);
+
+    // Of one page there is nowhere to go.
+    viewer = await open(world, page, book(1));
+    await sheet(page, 1);
+    assert.equal(await isThere(), false);
+    await page.click('button', 'Miniaturas', viewer);
+    await page.find('group', 'Miniaturas');
+    await close(page);
   },
 );
 

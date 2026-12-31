@@ -231,6 +231,8 @@ scenario(
     assert.ok(before > 100);
     await page.press('Control', '+');
     await page.click('button', 'Miniaturas', viewer);
+    await page.gone('group', 'Miniaturas');
+    await page.click('button', 'Miniaturas', viewer);
     await page.find(
       'button',
       'Página 1',
