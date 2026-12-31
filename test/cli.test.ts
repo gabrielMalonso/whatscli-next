@@ -53,6 +53,13 @@ test('CLI/socket and JSONL expose server response and pending queue membership i
   t.after(async () => {
     await cli(directory, 'stop');
   });
+  // One for each account is on all day, so V8 is asked to take less memory.
+  const { stdout: command } = spawnSync(
+    'ps',
+    ['-o', 'args=', '-p', String(start.pid)],
+    { encoding: 'utf8' },
+  );
+  assert.match(command, /--optimize-for-size .*daemon\.js/);
   const queue = await cli(
     directory,
     'chats',

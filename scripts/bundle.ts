@@ -98,6 +98,19 @@ export function unlicensedCrates(wasm: Buffer, notices: string): string[] {
   );
 }
 
+/**
+ * The same JavaScript, with each character that is not ASCII written as an escape. V8 keeps the
+ * source of what runs, and Node.js gives it two bytes for each character of a file that has only
+ * one of them. After a backslash an escape would say something else: such a one stays, and the
+ * test finds it.
+ */
+const ascii = (source: string): string =>
+  source.replace(
+    /(?<!\\)[^\0-\x7f]/g,
+    (character) =>
+      `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+
 /** Writes the bundle in an empty or new directory, and returns the packages in it. */
 export async function bundle(directory: string): Promise<Package[]> {
   const build = await rolldown({
@@ -115,6 +128,11 @@ export async function bundle(directory: string): Promise<Package[]> {
     chunkFileNames: '[name].js',
   });
   await build.close();
+  for (const { type, fileName } of output)
+    if (type === 'chunk') {
+      const file = join(directory, fileName);
+      writeFileSync(file, ascii(readFileSync(file, 'utf8')));
+    }
   const modules = output.flatMap((file) =>
     file.type === 'chunk' ? file.moduleIds : [],
   );

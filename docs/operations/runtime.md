@@ -90,6 +90,22 @@ node dist/src/cli.js relink --phone 12025550100 --cancel
 
 Background `start` appends stderr to private `daemon.log` (no rotation/cap). [`start --foreground`](systemd.md) writes the same JSON lines to stderr instead. Lifecycle lines carry `level: "lifecycle"` and `event`: `startup`, `ready`, `wa-version`, `connection`, `signal`, `shutdown-started`, `shutdown-complete`, `shutdown-failed`, `exit`. After `shutdown-failed` (SDK or SQLite cleanup failed) the process stops serving requests and exits with code `1` within seconds, which frees the writer lock. A log ending without `exit` indicates an abrupt kill (`SIGKILL`/OOM).
 
+## Memory
+
+A runtime is on all day, once for each account, so it is asked to keep little memory for itself:
+
+- **`--optimize-for-size`**, an option of V8, on every way to start one. `start` puts it in the command line of the background process. `start --foreground` turns it on in its own process, because `NODE_OPTIONS` refuses this one and a service has its own command line: a unit file needs no change.
+- **The [bundle](release.md#the-bundle) is all ASCII**, so V8 keeps its source in half the memory.
+
+Private memory on Linux, with 60,000 fictional messages, offline, the median of three:
+
+| The bundle                  | Before | `start` | `start --foreground` |
+| --------------------------- | ------ | ------- | -------------------- |
+| On, with nothing to do      | 78 MB  | 56 MB   | 60 MB                |
+| After 90 lists and searches | 86 MB  | 64 MB   | 61 MB                |
+
+The cost is processor time when much is stored at once: a first history of 60,000 messages takes about a quarter more of it, in about the same time on the clock, and its peak goes from 290 MB to 130 MB. Lists, searches and the encryption of a large file take the same. A runtime that is on changes only when it starts again.
+
 ## Shutdown and upgrades
 
 1. Run `stop` (keeps the socket answering with `recovery.state: "stopping"` until SDK cleanup, SQLite close, and lock release complete). If the 10s CLI wait times out, do not kill the process — check `status` and wait for PID exit.

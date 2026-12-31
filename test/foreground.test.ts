@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
+import { promisify } from 'node:util';
 import { CommandError, runtimeExitCode } from '../src/errors.js';
 import { Store } from '../src/store.js';
 import { runCli, temporary } from './helpers.js';
+
+const runFile = promisify(execFile);
 
 const invoke = (directory: string, ...args: string[]) =>
   runCli(directory, args);
@@ -206,6 +209,34 @@ test('start --foreground exits 0 after the stop command', async () => {
       .map(({ event }) => event),
     ['shutdown-started', 'shutdown-complete', 'exit'],
   );
+});
+
+test('start --foreground asks V8 for less memory, as the background one does', async () => {
+  // V8 does not say which flags it has, so this one looks at who asks for them.
+  const spy = `
+    import v8 from 'node:v8';
+    import { syncBuiltinESMExports } from 'node:module';
+    const set = v8.setFlagsFromString;
+    v8.setFlagsFromString = (flag) => {
+      process.stderr.write(JSON.stringify({ flag }) + '\\n');
+      set(flag);
+    };
+    syncBuiltinESMExports();`;
+  // It ends at this wrong option, after the flag and before it opens anything.
+  const { stderr } = await runFile(process.execPath, [
+    '--import',
+    `data:text/javascript,${encodeURIComponent(spy)}`,
+    'dist/src/cli.js',
+    '--data-dir',
+    temporary(),
+    'start',
+    '--foreground',
+    '--offline',
+    '--allow-jid',
+    'not a jid',
+  ]).catch((error: { stderr: string }) => error);
+  const [first] = stderr.split('\n');
+  assert.equal(first, '{"flag":"--optimize-for-size"}', stderr);
 });
 
 test('start --foreground exit statuses tell a supervisor when not to restart', async () => {
