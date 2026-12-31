@@ -1,5 +1,5 @@
 /** Cells that are drawn at most, and columns: with more of them, it is not a table for a person. */
-export const mostCells = 20_000;
+const mostCells = 20_000;
 const mostColumns = 1000;
 /** Rows that tell what separates the columns. */
 const sampled = 100;
