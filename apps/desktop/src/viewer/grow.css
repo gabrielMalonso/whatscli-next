@@ -6,6 +6,7 @@
 }
 
 .viewer > :not(figure),
+.viewer figure:not([data-moved]) + .bar,
 .viewer figure:not([data-moved]) figcaption {
   animation: motion-show var(--time-photo) ease-in;
 }

@@ -254,6 +254,16 @@ pub fn drawing() -> Value {
     document("Planta do farol.jpg", "image/jpeg", WIDE, None)
 }
 
+/// A video that goes as a file. It says neither its size nor its length.
+pub fn film() -> Value {
+    document("Passeio de balão.webm", "video/webm", NOTE, None)
+}
+
+/// Its first bytes are of a video, and nothing can play it.
+pub fn broken_film() -> Value {
+    document("balao-murcho.mp4", "video/mp4", BROKEN_CLIP, None)
+}
+
 fn is(message: &Value, kind: &str) -> bool {
     message["contentType"] == kind && message["media"]["viewOnce"].is_null()
 }
@@ -349,6 +359,8 @@ fn bytes_of(message: &Value) -> Option<&'static [u8]> {
         ("videoMessage", BROKEN_CLIP),
         ("ptvMessage", NOTE),
         ("documentMessage", WIDE),
+        ("documentMessage", NOTE),
+        ("documentMessage", BROKEN_CLIP),
         ("documentMessage", PAPER),
         ("documentMessage", PRETENDER),
         ("documentMessage", SHEET),

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent } from 'react';
+import type { CSSProperties, KeyboardEvent, RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import type { Message } from '../conversation/message.ts';
 import { size } from '../conversation/message.ts';
@@ -21,21 +21,14 @@ import {
 const againAlone = 2;
 
 /** Waits for a click, comes whole, and plays in its place. */
-export function Video({
-  message,
-  start = false,
-}: {
-  message: Message;
-  /** The click was already made. */
-  start?: boolean;
-}) {
+export function Video({ message }: { message: Message }) {
   const { files } = useScene();
   const { key } = message;
   const media = message.media!;
   const box = useRef<HTMLDivElement>(null);
   const near = useNear(box);
   // `keep`: asked for, and the person went on reading, so it comes but does not start.
-  const [asked, ask] = useState<'no' | 'play' | 'keep'>(start ? 'play' : 'no');
+  const [asked, ask] = useState<'no' | 'play' | 'keep'>('no');
   const [broken, setBroken] = useState(false);
   /** Its size as the player found it, when the message does not say. */
   const [found, setFound] = useState<Size | null>(null);
@@ -122,8 +115,14 @@ export function Video({
   );
 }
 
+/** Plays it, or pauses it. */
+export function turn(video: HTMLVideoElement): void {
+  if (video.paused) void video.play().catch(() => {});
+  else video.pause();
+}
+
 /** How far an arrow goes, in seconds. */
-const step = 5;
+export const step = 5;
 
 /**
  * The keys of a video that a click gave the keyboard to. WebKit does nothing with them on Linux,
@@ -133,10 +132,8 @@ function onVideoKey(event: KeyboardEvent<HTMLVideoElement>): void {
   const video = event.currentTarget;
   if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === ' ') {
-    if (event.repeat) {
-      // Held, it would start and stop it over and over.
-    } else if (video.paused) void video.play().catch(() => {});
-    else video.pause();
+    // Held, it would start and stop it over and over.
+    if (!event.repeat) turn(video);
   } else if (event.key === 'ArrowLeft') video.currentTime -= step;
   else if (event.key === 'ArrowRight') video.currentTime += step;
   else return;
@@ -144,11 +141,14 @@ function onVideoKey(event: KeyboardEvent<HTMLVideoElement>): void {
   event.stopPropagation();
 }
 
-function Playing({
+/** The player itself, with the controls of the system, or with none for who has a `videoRef`. */
+export function Playing({
   url,
   gif,
   start,
   timeRef,
+  videoRef,
+  onPlaying,
   onSize,
   onBroken,
 }: {
@@ -157,14 +157,19 @@ function Playing({
   gif: boolean;
   start: boolean;
   timeRef: { current: number };
+  /** Of who has controls of its own, and the keys with them. */
+  videoRef?: RefObject<HTMLVideoElement | null>;
+  onPlaying?: (playing: boolean) => void;
   onSize: (size: Size) => void;
   onBroken: () => void;
 }) {
   /** Tab goes on to the controls, and there the keys are theirs. */
   const clicked = useRef(false);
   const refused = useRef(0);
+  const bare = gif || videoRef !== undefined;
   const hold = useCallback(
     (video: HTMLVideoElement) => {
+      if (videoRef) videoRef.current = video;
       video.muted = gif;
       if (url === null) {
         // On Linux WebKit may refuse to start a video with sound, unless its player loaded during
@@ -179,10 +184,8 @@ function Playing({
       // and so does a selected text, which the focus would clear.
       if (
         start &&
-        !gif &&
-        document.activeElement?.matches(
-          'body, .area, .viewer [aria-label=Fechar]',
-        ) &&
+        !bare &&
+        document.activeElement?.matches('body, .area') &&
         getSelection()?.isCollapsed !== false
       ) {
         video.focus({ preventScroll: true });
@@ -195,8 +198,14 @@ function Playing({
         video.load();
       };
     },
-    [url, gif, start, timeRef],
+    [url, gif, bare, start, timeRef, videoRef],
   );
+  const refuse = (video: HTMLVideoElement) => {
+    if (!video.hasAttribute('src')) return;
+    // In the same element: a new one, so long after the click, would not start by itself.
+    if (refused.current++ < againAlone) video.src = url!;
+    else onBroken();
+  };
   return (
     <video
       ref={hold}
@@ -213,7 +222,9 @@ function Playing({
           clicked.current = false;
       }}
       loop={gif}
-      controls={!gif}
+      controls={!bare}
+      // Without those, it would not take the keyboard.
+      tabIndex={videoRef && !gif ? -1 : undefined}
       playsInline
       // Neither to another screen of the house nor to a file of its own.
       disableRemotePlayback
@@ -235,22 +246,22 @@ function Playing({
       }}
       onPlay={(event) => {
         if (!gif) player.give(event.currentTarget);
+        onPlaying?.(true);
       }}
+      onPause={() => onPlaying?.(false)}
       onClick={(event) => {
         const video = event.currentTarget;
-        if (!gif) {
-          // On a Mac a click leaves the keyboard with the messages.
-          video.focus({ preventScroll: true });
-          clicked.current = true;
-        } else if (video.paused) void video.play().catch(() => {});
-        else video.pause();
+        if (bare) turn(video);
+        if (gif) return;
+        // On a Mac a click leaves the keyboard with the messages.
+        video.focus({ preventScroll: true });
+        clicked.current = !bare;
       }}
-      onError={(event) => {
-        const video = event.currentTarget;
-        if (!video.hasAttribute('src')) return;
-        // In the same element: a new one, so long after the click, would not start by itself.
-        if (refused.current++ < againAlone) video.src = url!;
-        else onBroken();
+      onError={(event) => refuse(event.currentTarget)}
+      onStalled={(event) => {
+        // A busy WebKitGTK can tell only this of what it refuses. All of the file is here, so
+        // nothing more would come.
+        if (!event.currentTarget.readyState) refuse(event.currentTarget);
       }}
     />
   );

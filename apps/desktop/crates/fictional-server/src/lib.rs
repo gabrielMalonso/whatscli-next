@@ -523,6 +523,14 @@ impl World {
             (true, media::archive()),
             (
                 false,
+                captioned(media::broken_film(), "O balão que murchou"),
+            ),
+            (
+                true,
+                captioned(media::film(), "O passeio de balão, inteiro"),
+            ),
+            (
+                false,
                 captioned(
                     media::drawing(),
                     "O farol de chocolate, agora com três andares e uma varanda",
