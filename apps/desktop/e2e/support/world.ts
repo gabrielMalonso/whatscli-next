@@ -137,6 +137,12 @@ export class World {
     return JSON.parse(text).accounts;
   }
 
+  /** Whether the app runs `start` for the account that comes after the newcomer. */
+  get startsAnother(): boolean {
+    const account = '.local/state/whatscli-next/accounts/app-2';
+    return existsSync(join(this.root, account, 'started'));
+  }
+
   /** Where the app keeps the key of Groq. */
   get groqKey(): string {
     return join(this.root, 'groq.key');
@@ -169,15 +175,21 @@ export class World {
       : [];
   }
 
-  /** Opens the app and waits for the chats of the first account, which can be the only one. */
-  async open({ alone = false } = {}): Promise<Page> {
+  /**
+   * Opens the app and waits for the chats of the first account, which can be the only one. With
+   * `empty` there is none yet, and nothing to wait for.
+   */
+  async open({ alone = false, empty = false } = {}): Promise<Page> {
     const { root, processes } = this;
     const stopped = join(root, '3');
     mkdirSync(stopped, { mode: 0o700 });
     mkdirSync(this.folder);
-    writeFileSync(join(root, 'accounts.json'), this.settings(stopped, alone), {
-      mode: 0o600,
-    });
+    if (!empty)
+      writeFileSync(
+        join(root, 'accounts.json'),
+        this.settings(stopped, alone),
+        { mode: 0o600 },
+      );
     // Nothing that a test clicks reaches the browser of who runs it.
     const tools = join(root, 'bin');
     mkdirSync(tools);
@@ -205,7 +217,7 @@ export class World {
     this.driver = url;
     this.display = display;
     this.window = await Page.open(this.driver, app);
-    await this.window.find('option', /./);
+    if (!empty) await this.window.find('option', /./);
     return this.window;
   }
 

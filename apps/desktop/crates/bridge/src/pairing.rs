@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -30,10 +31,14 @@ const CODE: Duration = Duration::from_secs(30);
 pub enum Step {
     /// The runtime is on its way, or WhatsApp has not given a QR yet.
     Waiting,
+    /// WhatsApp cannot be reached. The runtime goes on trying.
+    Offline,
     /// The image, in base64.
     Qr { png: String },
     /// The code that was asked for is no longer good.
     CodeOver,
+    /// The window was hidden for too long: nothing is asked of WhatsApp until the person wants it.
+    Paused,
     /// The phone read it, and WhatsApp is being reached as the account.
     Linking,
     /// The number, digits only, as WhatsApp gave it.
@@ -63,12 +68,15 @@ struct Code {
 }
 
 /// Turns on the runtime of the new account and tells each step until it is linked. Then it gives
-/// the number, or [`Fault::NotPaired`] when the phone took it out before it had a name.
+/// the number, or [`Fault::NotPaired`] when the phone took it out before it had a name. `None`
+/// when nobody saw the window for `hidden` and the phone had not read anything: whoever asked
+/// turns the runtime off.
 pub async fn follow(
     power: &Arc<Power>,
     directory: &Path,
+    (visible, hidden): (&AtomicBool, Duration),
     tell: impl Fn(Step),
-) -> Result<String, Fault> {
+) -> Result<Option<String>, Fault> {
     tell(Step::Waiting);
     power.on_new(directory).await.map_err(|why| match why {
         Trouble::NoCli => Fault::NoCli,
@@ -77,6 +85,7 @@ pub async fn follow(
     })?;
     let mut shown = Step::Waiting;
     let mut answered = Instant::now();
+    let mut seen = Instant::now();
     let mut had_qr = false;
     let mut linking = None;
     loop {
@@ -84,12 +93,15 @@ pub async fn follow(
             Ok(step) => {
                 answered = Instant::now();
                 // The QR and the code go with the connection that they were for.
-                if step == Some(Step::Waiting) && had_qr {
+                if matches!(step, Some(Step::Waiting | Step::Offline)) && had_qr {
                     tell(Step::CodeOver);
                     had_qr = false;
                 }
                 if let Some(Step::Linked { number }) = step {
-                    return Ok(number);
+                    return Ok(Some(number));
+                }
+                if step == Some(Step::Offline) {
+                    linking = None;
                 }
                 if step == Some(Step::Linking)
                     && linking.get_or_insert_with(Instant::now).elapsed() > LINKING
@@ -107,6 +119,12 @@ pub async fn follow(
             }
             Err(_) if answered.elapsed() > LOST => return Err(Fault::NotStarted),
             Err(_) => {}
+        }
+        // What the phone has read goes to its end, seen or not.
+        if visible.load(Ordering::Relaxed) || linking.is_some() {
+            seen = Instant::now();
+        } else if seen.elapsed() > hidden && !is_linked(directory).await {
+            return Ok(None);
         }
         sleep(LOOK).await;
     }
@@ -127,14 +145,21 @@ async fn look(directory: &Path) -> Result<Option<Step>, Fault> {
         // A LID is never read as a number.
         let number = status.account_jid.as_deref().and_then(account_number);
         let number = number.filter(|_| told.is_open()).map(str::to_owned);
-        let linked = number.map(|number| Step::Linked { number });
-        return Ok(Some(linked.unwrap_or(Step::Linking)));
+        return Ok(Some(match number {
+            Some(number) => Step::Linked { number },
+            None if told.is_unreachable() => Step::Offline,
+            None => Step::Linking,
+        }));
     }
     if told.is("intervention-required") {
         return Err(Fault::NotStarted);
     }
     if !status.qr_available {
-        return Ok(Some(Step::Waiting));
+        return Ok(Some(if told.is_unreachable() {
+            Step::Offline
+        } else {
+            Step::Waiting
+        }));
     }
     let ask = PowerCommand::PairQr { inline: true };
     let (_, image) = ask_new::<Image>(directory, &ask, ANSWER).await?;
@@ -150,6 +175,13 @@ pub async fn is_linked(directory: &Path) -> bool {
     status(directory)
         .await
         .is_ok_and(|(told, status)| status.has_linked_credentials && !told.is_out())
+}
+
+/// The same, with WhatsApp in reach to say the number soon. Without it, whoever waits can leave.
+pub async fn is_arriving(directory: &Path) -> bool {
+    status(directory).await.is_ok_and(|(told, status)| {
+        status.has_linked_credentials && !told.is_out() && !told.is_unreachable()
+    })
 }
 
 /// A code to type in the phone with this number, in place of the QR.

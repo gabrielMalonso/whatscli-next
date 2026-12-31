@@ -80,6 +80,8 @@ pub(crate) struct Told {
 struct Recovery {
     state: Option<String>,
     reason: Option<String>,
+    #[serde(default)]
+    attempt: u64,
 }
 
 impl Told {
@@ -91,6 +93,15 @@ impl Told {
 
     pub fn is_open(&self) -> bool {
         self.connection.as_deref() == Some("open")
+    }
+
+    /// Whether WhatsApp could not be reached twice in a row. The first time can also be the end of
+    /// a connection that had no more QRs to give.
+    pub fn is_unreachable(&self) -> bool {
+        self.recovery.as_ref().is_some_and(|recovery| {
+            recovery.attempt > 1
+                && recovery.reason.as_deref() == Some("connection-lost-or-timed-out")
+        })
     }
 
     pub fn is_out(&self) -> bool {

@@ -29,12 +29,8 @@ scenario('an account comes in by its QR, or by its number', async (world) => {
   await until('the runtime to stop', () => Promise.resolve(!newcomer.isUp));
   assert.equal(world.listed.length, 1);
 
-  // The app starts with no account, and the first one changes all that is on screen.
-  await page.click('button', new RegExp(`^${first.name}`), settings);
-  await page.click('button', 'Remover conta');
-  await page.click('button', 'Remover');
-  await page.see('Nenhuma conta');
-  await page.click('button', 'Adicionar conta');
+  // By its number, with a name, which only the first account of the app does without.
+  await page.click('button', 'Adicionar conta', settings);
   await newcomer.up();
   await qr(page);
   await page.resize(480, 640);
@@ -59,16 +55,103 @@ scenario('an account comes in by its QR, or by its number', async (world) => {
   await page.press('Enter');
   await page.gone('dialog', 'Adicionar conta');
   await page.resize(1200, 800);
-  await page.see('Oficina Nova');
   await page.find('option', /^Dona Marmota/);
-  assert.deepEqual(world.listed[0], {
+  assert.deepEqual(world.listed[1], {
     name: 'Oficina Nova',
     account: 'app-1',
     expectAccount: second.number,
     addedHere: true,
   });
-  assert.equal(world.listed.length, 1);
+  assert.equal(world.listed.length, 2);
 });
+
+scenario(
+  'without an account the app opens at the QR, and the first one needs no name',
+  async (world) => {
+    const page = await world.open({ empty: true });
+    const { newcomer } = world;
+    const [, second] = world.accounts;
+    await page.see('Leia com o celular');
+    await newcomer.up();
+    await qr(page);
+    await page.resize(480, 480);
+    await fits(page);
+    await page.click('button', 'Saiba mais');
+    await until('the browser', () => Promise.resolve(world.opened.length > 0));
+    assert.deepEqual(world.opened, [
+      'https://github.com/gabrielMalonso/whatscli-next/blob/main/apps/desktop/docs/app-nao-oficial.md',
+    ]);
+    await page.click('button', 'Usar o número');
+    await page.find('textbox', 'Número com o código do país');
+    await page.click('button', 'Usar o QR code');
+    await qr(page);
+    await page.resize(1200, 800);
+    // The internet goes, and comes back.
+    newcomer.phone = 'unreached';
+    await page.see('Sem internet');
+    newcomer.phone = 'nothing';
+    await qr(page);
+    newcomer.phone = 'read';
+    await page.see('Conectando…');
+    newcomer.phone = 'confirmed';
+    await page.find('option', /^Dona Marmota/);
+    await page.see('WhatsApp');
+    assert.deepEqual(world.listed, [
+      {
+        name: 'WhatsApp',
+        account: 'app-1',
+        expectAccount: second.number,
+        addedHere: true,
+      },
+    ]);
+
+    // Its chats can be used while the others come.
+    const history = 'Conversas chegando';
+    await page.find('progressbar', history);
+    await second.order('history 40');
+    await until('the percentage', async () => (await percent(page)) === '40');
+    await page.click('option', /^Dona Marmota/);
+    await page.find('textbox', /^Mensagem/);
+    await second.order('history 100');
+    await page.gone('progressbar', history);
+
+    // Without the last one it is the same page, which now waits to be asked.
+    await page.click('button', 'Configurações');
+    await page.click('button', 'Contas');
+    const settings = await page.find('dialog', 'Configurações');
+    await page.click('button', /^WhatsApp/, settings);
+    await page.click('button', 'Remover conta');
+    await page.click('button', 'Remover');
+    await page.see('Leia com o celular');
+    await page.find('button', 'Mostrar o QR');
+    assert.deepEqual(world.listed, []);
+    assert.equal(world.startsAnother, false);
+    await page.click('button', 'Mostrar o QR');
+    await until('the next account to start', () =>
+      Promise.resolve(world.startsAnother),
+    );
+  },
+);
+
+scenario(
+  'an app that ended before the account came in finishes it by itself',
+  async (world) => {
+    let page = await world.open({ empty: true });
+    const { newcomer } = world;
+    await newcomer.up();
+    await qr(page);
+    newcomer.phone = 'read';
+    await page.see('Conectando…');
+    page = await world.reopen();
+    await newcomer.up();
+    await page.see('Conectando…');
+    newcomer.phone = 'confirmed';
+    await page.find('option', /^Dona Marmota/);
+    assert.equal(world.listed.length, 1);
+    assert.equal(world.listed[0]!.name, 'WhatsApp');
+    assert.equal(world.listed[0]!.account, 'app-1');
+  },
+);
 
 scenario(
   'a number that the app already has is not added, and stays as it was',
@@ -104,6 +187,13 @@ scenario(
     await page.find('button', new RegExp(`^${second.name}, Conectada`));
   },
 );
+
+const percent = (page: Page): Promise<string | null> =>
+  page.run(
+    () =>
+      document.querySelector('.arriving-line')?.getAttribute('aria-valuenow') ??
+      null,
+  );
 
 async function qr(page: Page): Promise<void> {
   await until('the QR', () =>

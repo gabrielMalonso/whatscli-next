@@ -32,6 +32,7 @@ import type { Writings } from './conversation/writing.ts';
 import { Finder } from './finder/Finder.tsx';
 import type { Action } from './finder/finding.ts';
 import type { Forwardings } from './forward/forwarding.ts';
+import { First } from './managing/First.tsx';
 import { Fix, Off } from './managing/Off.tsx';
 import { NowPlaying } from './media/NowPlaying.tsx';
 import type { Mutes } from './muting/mutes.ts';
@@ -568,14 +569,7 @@ export function App({
     [color],
   );
   if (!current)
-    return (
-      <main className="details turned-off">
-        <h1>Nenhuma conta</h1>
-        <button type="button" className="go" onClick={onAdd}>
-          Adicionar conta
-        </button>
-      </main>
-    );
+    return <First begins={!accounts.removed} onAdded={choices.choose} />;
   const everything = all
     ? lists.all(active.map(({ account }) => account))
     : null;

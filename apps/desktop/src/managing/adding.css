@@ -1,11 +1,14 @@
-/* The same place for the QR and for what comes before it, so nothing jumps. */
 .adding {
-  --square: calc(var(--space) * 30);
-
   width: calc(var(--square) + 6 * var(--space-large));
   max-width: calc(100% - 2 * var(--space-large));
   padding: calc(var(--space-large) * 1.5) var(--space-large);
   text-align: center;
+}
+
+/* In the window that adds an account, and in the page of the first one. */
+.linking {
+  /* The same place for the QR and for what comes before it, so nothing jumps. */
+  --square: calc(var(--space) * 30);
 
   /* Not the dialog itself, which WebKit then stretches to the whole window. */
   .step,
@@ -44,7 +47,19 @@
   }
 
   .blank {
+    display: grid;
+    gap: calc(var(--space) / 2);
+    place-content: center;
+    justify-items: center;
+    padding: var(--space-large);
     background: var(--hover);
+    color: var(--text-soft);
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  .blank strong {
+    color: var(--text);
   }
 
   .here {

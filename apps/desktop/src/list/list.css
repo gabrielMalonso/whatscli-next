@@ -122,6 +122,48 @@
   white-space: nowrap;
 }
 
+/* How much of the history of a new account is here. It takes no room, so nothing jumps when it goes. */
+.arriving-line {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  height: var(--ring);
+  margin: 0 var(--between-columns) calc(-1 * var(--ring)) 0;
+  overflow: clip;
+  border-radius: var(--radius-mark);
+  background: var(--line);
+
+  > i {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--main);
+    opacity: 0.5;
+  }
+
+  &[aria-valuenow] > i {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    &[aria-valuenow] > i {
+      transition: width var(--time-chat);
+    }
+
+    &:not([aria-valuenow]) > i {
+      width: 30%;
+      animation: arriving-line 1.6s ease-in-out infinite alternate;
+    }
+  }
+}
+
+@keyframes arriving-line {
+  to {
+    translate: 233%;
+  }
+}
+
 /* Around it, whoever has one says how much room there is. */
 .search {
   display: flex;
