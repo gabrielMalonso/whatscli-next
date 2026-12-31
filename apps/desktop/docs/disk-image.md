@@ -2,7 +2,7 @@
 
 `WhatsNext.dmg` is how a person installs the app on a Mac with Apple silicon: open it, drag WhatsNext to "Aplicativos", open it there. The app is signed and Apple notarized it, so macOS asks only whether to open what came from the internet.
 
-It is not published yet: do not link to one. [Releasing a version](releasing.md) says how it will be.
+It is not published yet: do not link to one. [Releasing a version](releasing.md) says how it will be. From then on [the app updates itself](updating.md).
 
 ## Making it
 

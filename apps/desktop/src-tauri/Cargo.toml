@@ -14,9 +14,14 @@ serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "=2.13.1", default-features = false, features = ["wry", "x11"] }
 rfd = { version = "=0.18.0", default-features = false, features = ["gtk3"] }
+# Only the Rust side uses it. The TLS is the system's, as for Groq.
+tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls"] }
 whatscli-bridge = { path = "../crates/bridge" }
 
-# Notifications, Cmd+Q, and where the app runs from. Tauri already brings all but the second.
+[dev-dependencies]
+tauri = { version = "=2.13.1", default-features = false, features = ["test"] }
+
+# Notifications, Cmd+Q, where the app runs from, and changing it for a newer one. Tauri already brings all but the second.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "=0.6.2"
 libc.workspace = true

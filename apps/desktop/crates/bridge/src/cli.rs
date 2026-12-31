@@ -131,6 +131,11 @@ async fn runs(node: &Path) -> bool {
     })
 }
 
+/// Whether this folder has all of the runtime and the Node.js that come inside the app.
+pub fn brings_runtime(folder: &Path) -> bool {
+    Cli::inside(folder).is_some()
+}
+
 impl Cli {
     /// The runtime and the Node.js that came inside the app, always both.
     fn inside(folder: &Path) -> Option<Self> {

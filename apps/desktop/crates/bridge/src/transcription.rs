@@ -102,7 +102,7 @@ pub struct Transcriber {
 }
 
 /// `only_https` is false only in the tests, whose Groq is on this computer.
-fn agent(only_https: bool, wait: Duration) -> Agent {
+pub(crate) fn agent(only_https: bool, wait: Duration) -> Agent {
     let tls = TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
         .root_certs(RootCerts::PlatformVerifier)

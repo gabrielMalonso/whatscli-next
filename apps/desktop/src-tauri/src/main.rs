@@ -13,28 +13,32 @@ mod look;
 mod notify;
 #[cfg(target_os = "macos")]
 mod place;
+mod sending;
 mod spelling;
+mod updating;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
 #[cfg(target_os = "macos")]
 use tauri::AppHandle;
 use tauri::http::HeaderValue;
 use tauri::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE};
-use tauri::ipc::{Channel, InvokeBody, JavaScriptChannelId, Request, Response};
+use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::webview::{PermissionKind, PermissionResponse};
-use tauri::{Manager, RunEvent, State, Webview, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{Manager, RunEvent, State, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use updating::Updates;
 use whatscli_bridge::downloads::Downloads;
+use whatscli_bridge::swapping::Told;
 use whatscli_bridge::transcription::{Transcriber, Untold, Words};
 use whatscli_bridge::{
     AccountState, Bridge, Event, Failed, Fault, Lasts, MediaRequest, Mute, Options, Preferences,
-    Progress, Sent, Show, Snooze, Until, links, saved, settings,
+    Sent, Show, Snooze, Until, links, saved, settings,
 };
 #[cfg(target_os = "macos")]
 use whatscli_bridge::{News, NewsSink, Status};
@@ -69,6 +73,11 @@ enum Message {
         r#type: &'static str,
         account: String,
         jid: String,
+    },
+    /// A newer version waits, or did not go in, or neither.
+    Update {
+        r#type: &'static str,
+        told: Option<Told>,
     },
     Event(Event),
 }
@@ -136,7 +145,11 @@ impl Shell {
 
 /// Replaces the listener of a page that was reloaded.
 #[tauri::command]
-fn subscribe(shell: State<'_, Shell>, channel: Channel<Message>) -> Result<(), String> {
+fn subscribe(
+    shell: State<'_, Shell>,
+    updates: State<'_, Updates>,
+    channel: Channel<Message>,
+) -> Result<(), String> {
     let bridge = shell.bridge.as_ref().map_err(Clone::clone)?;
     // Held while sending, so no event is lost between the first states and what follows.
     let mut listener = shell.listener.lock();
@@ -147,6 +160,8 @@ fn subscribe(shell: State<'_, Shell>, channel: Channel<Message>) -> Result<(), S
         snoozed: bridge.snoozed(),
     };
     channel.send(first).map_err(|error| error.to_string())?;
+    let (r#type, told) = ("update", updates.told());
+    let _ = channel.send(Message::Update { r#type, told });
     // A new page has nothing open.
     bridge.set_open_chat(None);
     #[cfg(target_os = "macos")]
@@ -294,7 +309,12 @@ fn set_preferences(
     shell: State<'_, Shell>,
     preferences: Preferences,
 ) -> Result<(), Failure> {
-    shell.bridge()?.set_preferences(preferences.clone())?;
+    let bridge = shell.bridge()?;
+    let tests = bridge.preferences().test_versions;
+    bridge.set_preferences(preferences.clone())?;
+    if preferences.test_versions != tests {
+        updating::change_channel(window.app_handle().clone());
+    }
     look::draw_at(window.as_ref(), preferences.zoom);
     look::dress(&window, &preferences);
     Ok(())
@@ -357,57 +377,6 @@ async fn act(
         Ok(bridge) => Ok(bridge.act(&account, command).await?),
         Err(_) => Err(Failed::unsent(Fault::UnknownAccount).into()),
     }
-}
-
-/// What comes before the bytes of a file to send.
-#[derive(Deserialize)]
-struct SendHead {
-    account: String,
-    ticket: String,
-    request: Value,
-    progress: String,
-}
-
-/// The length of the head, the head, and the file. In one body, because only a whole body
-/// arrives as bytes.
-fn parts(body: &InvokeBody) -> Option<(SendHead, &[u8])> {
-    let InvokeBody::Raw(body) = body else {
-        return None;
-    };
-    let (length, rest) = body.split_first_chunk::<4>()?;
-    let (head, file) = rest.split_at_checked(u32::from_be_bytes(*length) as usize)?;
-    Some((serde_json::from_slice(head).ok()?, file))
-}
-
-/// Sends one file that the person chose, at most once. `cancel_media` with its ticket gives it
-/// up until its last byte leaves.
-#[tauri::command]
-async fn send_media(
-    webview: Webview,
-    shell: State<'_, Shell>,
-    request: Request<'_>,
-) -> Result<Box<RawValue>, ActionFailure> {
-    let refused = || ActionFailure::from(Failed::unsent(Fault::NotAllowed));
-    let (head, file) = parts(request.body()).ok_or_else(refused)?;
-    let progress: JavaScriptChannelId = head.progress.parse().map_err(|_| refused())?;
-    let progress: Channel<Value> = progress.channel_on(webview);
-    let tell = |now| {
-        let _ = progress.send(match now {
-            Progress::Left(bytes) => bytes.into(),
-            Progress::Whole => "whole".into(),
-            Progress::Uploaded => "uploaded".into(),
-        });
-    };
-    let bridge = shell.bridge.as_ref();
-    let bridge = bridge.map_err(|_| Failed::unsent(Fault::UnknownAccount))?;
-    let sent = bridge.send_media(
-        &head.account,
-        head.ticket,
-        head.request,
-        file.to_vec(),
-        tell,
-    );
-    Ok(sent.await?)
 }
 
 /// What waits its turn in the page is on no socket yet, and closing would lose it unseen.
@@ -522,8 +491,12 @@ fn embedded(app: &tauri::App) -> Option<PathBuf> {
 }
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let listener = Arc::new(Listener::default());
     let path = settings_path(app)?;
+    // Before anything of an account.
+    if !updating::open(app, &path) {
+        std::process::exit(0);
+    }
+    let listener = Arc::new(Listener::default());
     #[cfg(target_os = "macos")]
     let badge = Badge::default();
     #[cfg(target_os = "macos")]
@@ -664,15 +637,27 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     badge.apply(app.handle());
     #[cfg(target_os = "macos")]
     closing::quit::ask_first(app.handle())?;
+    updating::follow(app.handle());
     Ok(())
 }
 
 fn main() {
+    // An older version asks this of the new one, to know that it begins. Nothing is read or made.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|one| one == "--version")
+    {
+        println!("{}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     #[cfg(target_os = "macos")]
     if place::must_move() {
         return;
     }
+    let mut context = tauri::generate_context!();
+    updating::configure(context.config_mut());
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(setup)
         .on_window_event(|window, event| {
             if let WindowEvent::Focused(focused) = event
@@ -735,7 +720,7 @@ fn main() {
             accounts::relink,
             accounts::relinking_code,
             accounts::stop_relinking,
-            send_media,
+            sending::send_media,
             media,
             type_of,
             cancel_media,
@@ -756,9 +741,12 @@ fn main() {
             set_snoozed,
             set_visible,
             set_waiting,
-            set_open_chat
+            set_open_chat,
+            updating::about_app,
+            updating::look_for_update,
+            updating::restart_to_update
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("the window can open")
         .run(|app, event| {
             let RunEvent::Exit = event else {
@@ -776,5 +764,6 @@ fn main() {
             if let Some(notifications) = shell.and_then(|shell| shell.notifications) {
                 notifications.withdraw_all();
             }
+            updating::reopen(app);
         });
 }

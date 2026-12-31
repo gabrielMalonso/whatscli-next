@@ -10,9 +10,17 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { promote, publish, readVersion } from '../scripts/app-release.ts';
+import {
+  promote,
+  publicKeyOf,
+  publish,
+  readVersion,
+} from '../scripts/app-release.ts';
+import { UpdateKey } from './update-key.ts';
 
 const commit = 'c'.repeat(40);
+const updateKey = new UpdateKey();
+const otherKey = new UpdateKey();
 
 type Release = {
   draft: boolean;
@@ -39,6 +47,10 @@ class World {
   inside = '0.2.0';
   /** A command that begins so fails. */
   broken = 'nothing';
+  /** The half that is in the app, and the one that signs. */
+  publicKey = updateKey.publicKey;
+  inApp = updateKey.publicKey;
+  signer = updateKey;
   /** What GitHub gives back of a file. */
   give = (file: Buffer): Buffer => file;
 
@@ -110,6 +122,17 @@ class World {
     return assert.fail(what);
   }
 
+  private make(file: string, args: string[]): void {
+    const to = args.at(-1)!;
+    if (file === 'ditto' || args[0] === '-xzf') {
+      const app = file === 'ditto' ? to : join(to, 'WhatsNext.app');
+      mkdirSync(join(app, 'Contents/MacOS'), { recursive: true });
+      const program = join(app, 'Contents/MacOS/whatscli-desktop');
+      writeFileSync(program, `a program with ${this.inApp} in it`);
+    } else if (file === 'tar')
+      writeFileSync(args[args.indexOf('-czf') + 1]!, 'the app');
+  }
+
   private answer(file: string, args: string[]): string {
     if (file === 'gh') return this.gh(args);
     if (file === 'git') return args[0] === 'status' ? this.changed : this.head;
@@ -125,6 +148,7 @@ class World {
   readonly tools = {
     ask: (file: string, args: string[]) => {
       this.run(file, args);
+      this.make(file, args);
       const stderr = file.endsWith('spctl')
         ? `${args.at(-1)}: accepted\nsource=Notarized Developer ID\n`
         : '';
@@ -132,6 +156,11 @@ class World {
     },
     show: (file: string, args: string[], env?: Record<string, string>) => {
       this.run(file, args);
+      if (args[1] === 'signer') {
+        assert.equal(env!.TAURI_SIGNING_PRIVATE_KEY_PATH, '/fictional/key');
+        const version = args[args.indexOf('--app-version') + 1]!;
+        return this.signer.sign(args.at(-1)!, version);
+      }
       this.ran.push(args.at(-1)!);
       if (args[0] === 'app:dmg') {
         const folder = join(this.target, 'release/bundle/dmg');
@@ -146,19 +175,25 @@ class World {
     },
   };
 
-  publish(more: { rehearse?: boolean; notes?: string } = {}): void {
+  publish(
+    more: { rehearse?: boolean; notes?: string; key?: string } = {},
+  ): void {
+    const { key = '/fictional/key', ...rest } = more;
     publish({
       tools: this.tools,
       target: this.target,
+      publicKey: this.publicKey,
+      key: { path: key, password: '' },
       version: '0.2.0',
       notes: 'Agora o app abre mais rápido.',
       rehearse: false,
-      ...more,
+      ...rest,
     });
   }
 
   promote(version = '0.2.0', rehearse = false): void {
-    promote({ tools: this.tools, target: this.target, version, rehearse });
+    const { tools, target, publicKey } = this;
+    promote({ tools, target, publicKey, version, rehearse });
   }
 }
 
@@ -174,7 +209,21 @@ test('a version goes out as a pre-release only after its draft was checked, and 
   const release = world.releases.get('app-v0.2.0')!;
   assert.deepEqual([release.draft, release.prerelease], [false, true]);
   assert.equal(release.target, commit);
-  assert.deepEqual([...release.files.keys()], ['SHA256SUMS', 'WhatsNext.dmg']);
+  assert.deepEqual([...release.files.keys()].toSorted(), [
+    'SHA256SUMS',
+    'WhatsNext.app.tar.gz',
+    'WhatsNext.app.tar.gz.sig',
+    'WhatsNext.dmg',
+    'latest.json',
+  ]);
+  const { version, platforms } = JSON.parse(
+    String(release.files.get('latest.json')),
+  );
+  assert.equal(version, '0.2.0');
+  assert.deepEqual(platforms['darwin-aarch64'], {
+    signature: String(release.files.get('WhatsNext.app.tar.gz.sig')),
+    url: 'https://github.com/gabrielMalonso/whatscli-next/releases/download/app-v0.2.0/WhatsNext.app.tar.gz',
+  });
   assert.equal(world.latest, 'app-v0.1.0');
 
   const { files } = release;
@@ -228,6 +277,26 @@ for (const [what, why, prepare] of refusals)
     assert.deepEqual([world.ran, world.writes], [[], []]);
   });
 
+test('nothing is made without both halves of the key of the updates', (context) => {
+  const world = new World(context);
+  assert.throws(() => world.publish({ key: '' }), /UPDATE_KEY/);
+  world.publicKey = '';
+  assert.throws(() => world.publish(), /has no key.*docs\/releasing\.md/);
+  assert.throws(() => world.publish({ rehearse: true }), /has no key/);
+  world.publicKey = otherKey.publicKey;
+  assert.throws(() => world.publish(), /not signed with the key/);
+  assert.deepEqual([world.ran, world.writes], [[], []]);
+});
+
+test('an app with the key or the server of a test never goes out', () => {
+  const env = { WHATSCLI_UPDATE_TEST_KEY: 'test' };
+  assert.throws(() => publicKeyOf(false, 'kept', env), /only for a test/);
+  const server = { WHATSCLI_UPDATE_TEST_SERVER: 'http://127.0.0.1:1' };
+  assert.throws(() => publicKeyOf(false, 'kept', server), /only for a test/);
+  assert.equal(publicKeyOf(true, 'kept', env), 'test');
+  assert.equal(publicKeyOf(false, 'kept\n', {}), 'kept');
+});
+
 test('nothing is made without notes, or with a version that is not three numbers', (context) => {
   const world = new World(context);
   assert.throws(() => world.publish({ notes: ' \n' }), /notes/);
@@ -243,6 +312,7 @@ const failures: [string, (world: World) => void][] = [
   ['the notarization', (w) => (w.broken = 'xcrun stapler')],
   ['Gatekeeper', (w) => (w.broken = '/usr/sbin/spctl')],
   ['the version inside the app', (w) => (w.inside = '0.1.0')],
+  ['the key inside the app', (w) => (w.inApp = otherKey.publicKey)],
 ];
 for (const [what, prepare] of failures)
   test(`GitHub gets nothing when ${what} fails`, (context) => {
@@ -266,7 +336,7 @@ test('GitHub gets nothing when the files changed during the build', (context) =>
 const halves: [string, RegExp, (world: World) => void][] = [
   [
     'comes back different',
-    /WhatsNext\.dmg is not the file/,
+    /is not the file that was made/,
     (w) => (w.give = (file) => Buffer.concat([file, Buffer.from('!')])),
   ],
   ['cannot be sent', /failed/, (w) => (w.broken = 'gh release create')],
@@ -312,6 +382,9 @@ test('only what is out for who tests, whole and newer than what everyone has, go
   files.set('WhatsNext.dmg', Buffer.from('another image'));
   assert.throws(() => world.promote(), /not the file that was made/);
   files.set('WhatsNext.dmg', image);
+  world.publicKey = otherKey.publicKey;
+  assert.throws(() => world.promote(), /not signed with the key/);
+  world.publicKey = updateKey.publicKey;
   files.set('extra.zip', image);
   assert.throws(() => world.promote(), /extra\.zip is not the file/);
   files.delete('extra.zip');

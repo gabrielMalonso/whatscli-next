@@ -38,6 +38,7 @@ const usual: PreferenceValues = {
   emojiTones: {},
   agentsSeen: {},
   awayOpen: false,
+  testVersions: false,
 };
 
 test('a choice shows at once, and is applied before anyone hears of it', async () => {
