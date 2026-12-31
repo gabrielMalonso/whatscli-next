@@ -1,10 +1,11 @@
 import { record as fields } from '../json.ts';
 import { text as string } from '../list/rows.ts';
 
-// The words below come from the CLI's terminal interface: apps/tui/src/tui-refusals.ts.
+// The words below come from the CLI's terminal interface: apps/tui/src/tui-refusals.ts. There it is
+// the runtime that does things; here it is the account, for whoever never heard of one.
 
 /** Why nothing was done, for the owner: the runtime's reason, or else the kind of failure. */
-const refusals: Record<string, string> = {
+export const refusals: Record<string, string> = {
   'newer-incoming': 'chegou mensagem nova. Leia antes de tentar de novo.',
   'state-changed': 'a conversa mudou em outro aparelho.',
   superseded: 'outra mudança veio depois.',
@@ -16,8 +17,8 @@ const refusals: Record<string, string> = {
     'nenhuma mensagem com data foi guardada. Faça no celular.',
   'connection-not-open': 'sem conexão com o WhatsApp.',
   'mapping-conflict': 'o número desta conversa está em conflito.',
-  'recipient-not-allowed': 'este runtime só mexe em uma conversa.',
-  'recipient-not-observed': 'o runtime ainda não conhece esta conversa.',
+  'recipient-not-allowed': 'esta conta só mexe em uma conversa.',
+  'recipient-not-observed': 'a conta ainda não conhece esta conversa.',
   'incomplete-message-key':
     'falta o autor de uma mensagem do grupo. Faça no celular.',
   'target-not-reactable': 'esta mensagem não aceita reação.',
@@ -55,9 +56,10 @@ const refusals: Record<string, string> = {
   'sound-not-brought': 'o som da figurinha não veio.',
   'sound-unknown': 'ainda não se sabe se a figurinha tem som.',
   'unsupported-sound': 'o WhatsApp não aceita o som da figurinha.',
-  STICKERS_OUTDATED: 'atualize o runtime desta conta para enviar figurinhas.',
+  STICKERS_OUTDATED:
+    'esta conta precisa ser atualizada para enviar figurinhas.',
   SEND_MENTIONS_OUTDATED:
-    'atualize o runtime desta conta para enviar esta menção.',
+    'esta conta precisa ser atualizada para enviar esta menção.',
   'view-once': 'esta mensagem só pode ser vista uma vez, no celular.',
   'source-changed': 'a mensagem mudou enquanto era preparada.',
   'media-not-brought': 'o arquivo não pôde ser baixado.',
@@ -66,20 +68,20 @@ const refusals: Record<string, string> = {
   'media-reupload-timeout': 'o celular não mandou o arquivo a tempo.',
   'media-stalled': 'o arquivo parou de chegar.',
   'media-too-large': 'o arquivo é grande demais.',
-  FORWARD_OUTDATED: 'atualize o runtime desta conta para encaminhar.',
+  FORWARD_OUTDATED: 'esta conta precisa ser atualizada para encaminhar.',
   SEND_NOT_UPLOADED: 'o arquivo não subiu para o WhatsApp.',
   SEND_NOT_WRITTEN: 'a conexão com o WhatsApp caiu.',
   'archived-chat': 'a conversa está arquivada. Desarquive antes.',
-  'runtime-stopping': 'o runtime está parando. Tente quando ele voltar.',
+  'runtime-stopping': 'a conta está sendo desligada. Tente quando ela voltar.',
   'too-many-uploads': 'outros arquivos já estão sendo enviados.',
   'upload-incomplete': 'o envio parou no meio.',
   'upload-stalled': 'o envio parou no meio.',
-  'upload-mismatch': 'o arquivo não chegou inteiro ao runtime.',
-  'unsupported-media-type': 'o runtime não envia este tipo de arquivo.',
+  'upload-mismatch': 'o arquivo não chegou inteiro.',
+  'unsupported-media-type': 'este tipo de arquivo não pode ser enviado assim.',
   NOT_CONNECTED: 'esta conta não está conectada.',
-  NOT_RUNNING: 'o runtime não está rodando.',
+  NOT_RUNNING: 'a conta está desligada.',
   ACCOUNT_MISMATCH: 'o número conectado aqui não é o esperado.',
-  TIMEOUT: 'o runtime demorou demais para aceitar o pedido.',
+  TIMEOUT: 'a conta demorou demais para aceitar o pedido.',
 };
 
 export type Refusal = { code: string; reason: string | null };

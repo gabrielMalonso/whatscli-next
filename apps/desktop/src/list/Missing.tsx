@@ -16,7 +16,7 @@ export function Missing({ parts }: { parts: readonly Part[] }) {
             )} Pode faltar conversa ${missing.length > 1 ? 'dessas contas' : 'dessa conta'}, e os números podem estar incompletos.`
         : `${
             account.status === 'connected'
-              ? 'Este runtime está sem conexão com o WhatsApp.'
+              ? 'Esta conta está sem conexão com o WhatsApp.'
               : 'Conta desconectada. A conversa aberta mostra o motivo.'
           } As conversas podem estar atrasadas.`}
     </p>

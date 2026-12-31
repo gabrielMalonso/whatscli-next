@@ -188,7 +188,7 @@ test('an older runtime gives every message, and none of them is shown', async ()
   shared.refresh();
   await answer(rowsFrom(200, 60));
   assert.deepEqual([count(), state()], [0, 'failed']);
-  assert.match(shared.snapshot().problem!, /Atualize o runtime/);
+  assert.match(shared.snapshot().problem!, /Esta conta precisa ser atualizada/);
 });
 
 test('a failure keeps what was there, and it can be tried again', async () => {

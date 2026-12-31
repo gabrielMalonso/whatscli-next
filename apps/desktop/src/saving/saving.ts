@@ -52,7 +52,7 @@ function whyNotRead(
   const code = text(failure?.code) ?? '';
   if (code === 'PRECONDITION_FAILED') return offline;
   // The request is right, so this runtime does not know it.
-  if (code === 'INVALID_ARGUMENT') return 'Atualize o runtime desta conta.';
+  if (code === 'INVALID_ARGUMENT') return 'Esta conta precisa ser atualizada.';
   return reasons[code] ?? ((code && text(failure?.message)) || otherwise);
 }
 

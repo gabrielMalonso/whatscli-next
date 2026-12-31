@@ -169,7 +169,7 @@ Asked for by the owner on 2026-12-29, and its buttons on 2026-12-30; the owner h
 | O vídeo não abriu.                                   | Tentar de novo, Baixar |
 | O PDF não abriu. Este PDF pede uma senha.            | Baixar                 |
 | Não abriu aqui. Veja no celular.                     |                        |
-| Atualize o runtime desta conta para ver aqui.        | Tentar de novo         |
+| Para ver aqui, esta conta precisa ser atualizada.    | Tentar de novo         |
 
 A [download](#a-saved-file) says the same in a toast, and two things more: “Não foi possível gravar nesse lugar.”, with “Tentar de novo”, and “Sem acesso à pasta.”, with “Mudar pasta”.
 

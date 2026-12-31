@@ -291,10 +291,10 @@ test('a failure keeps what was read, and does not repeat by itself', async () =>
   const { state, history, settled } = runtime(250);
   void history.refresh();
   await settled();
-  state.fail = { code: 'TIMEOUT', message: 'O runtime demorou.' };
+  state.fail = { code: 'TIMEOUT', message: 'A conta demorou.' };
   history.ask('hasOlder');
   let view = await settled();
-  assert.equal(view.problem, 'O runtime demorou.');
+  assert.equal(view.problem, 'A conta demorou.');
   assert.equal(view.messages.length, 100);
   const asked = state.asked.length;
   state.fail = null;

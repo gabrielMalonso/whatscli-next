@@ -87,7 +87,7 @@ scenario(
     const sent = () => account.actions.map(({ text }) => text);
     await openChat(page, 'Capitão Cenoura');
     await account.order('offline');
-    await page.see('O runtime está sem conexão com o WhatsApp.');
+    await page.see('Esta conta está sem conexão com o WhatsApp.');
     await page.click('textbox', 'Mensagem');
     for (const text of ['Içar a vela', 'Olhar o mapa', 'Levantar a âncora']) {
       await page.type(text);
@@ -118,7 +118,7 @@ scenario(
     await page.type('Pão e água');
     await openChat(page, 'Capitão Cenoura');
     await account.order('offline');
-    await page.see('O runtime está sem conexão com o WhatsApp.');
+    await page.see('Esta conta está sem conexão com o WhatsApp.');
     await page.click('textbox', 'Mensagem');
     await page.type('Içar a vela');
     await page.press('Enter');

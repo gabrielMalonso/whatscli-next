@@ -449,7 +449,7 @@ scenario(
     // It would give every message as if it had a link.
     await account.order('older');
     await page.click('tab', 'Mídia', panel);
-    await page.see('Atualize o runtime desta conta', panel);
+    await page.see('Esta conta precisa ser atualizada', panel);
     await account.order('normal');
     await page.click('button', 'Tentar de novo', panel);
     await page.find('button', /^Foto de/, panel);

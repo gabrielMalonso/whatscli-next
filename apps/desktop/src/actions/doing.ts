@@ -297,7 +297,9 @@ export class Doing extends Listeners {
       refusal &&
       explain(
         refusal,
-        old ? 'atualize o runtime desta conta.' : 'o runtime recusou o pedido.',
+        old
+          ? 'esta conta precisa ser atualizada.'
+          : 'a conta recusou o pedido.',
       );
     if (why) this.fail(`Não deu para ${verb}: ${why}${more}`, more !== '');
     else this.warn(unconfirmed);

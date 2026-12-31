@@ -358,7 +358,9 @@ export class Marking {
       const old = kind === 'pinned' && refusal.code === 'INVALID_ARGUMENT';
       const why = explain(
         refusal,
-        old ? 'atualize o runtime desta conta.' : 'o runtime recusou o pedido.',
+        old
+          ? 'esta conta precisa ser atualizada.'
+          : 'a conta recusou o pedido.',
       );
       this.doing.fail(`Não deu para ${verb}: ${why}`);
     }

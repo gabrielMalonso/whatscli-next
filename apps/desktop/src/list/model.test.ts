@@ -694,12 +694,12 @@ test('a read of the starred messages that fails is not the last word', async () 
   state.starsFail = 'INVALID_ARGUMENT';
   model.change();
   await rest();
-  assert.match(model.problem!, /Atualize o runtime desta conta/);
+  assert.match(model.problem!, /Esta conta precisa ser atualizada/);
   take();
   model.change();
   await rest();
   assert.ok(!take().includes('starred'));
-  assert.match(model.problem!, /Atualize o runtime/);
+  assert.match(model.problem!, /Esta conta precisa ser atualizada/);
   state.starsFail = null;
   model.retry();
   await rest();

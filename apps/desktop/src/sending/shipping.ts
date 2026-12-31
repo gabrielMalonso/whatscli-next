@@ -98,7 +98,7 @@ const reasonOf = (error: unknown): string | null => {
   // It goes on from "Não enviada:".
   return own
     ? own[0]!.toLowerCase() + own.slice(1)
-    : explain(refusal, 'o runtime recusou o arquivo.');
+    : explain(refusal, 'a conta recusou o arquivo.');
 };
 
 /** The files of one account: one goes at a time, and texts do not wait for them. */
@@ -457,7 +457,7 @@ export class Shipping extends Listeners {
   private learn(key: string, record: Record<string, unknown> | null): void {
     const refusal = unsentOf(record);
     if (refusal)
-      return this.refuse(key, explain(refusal, 'o runtime recusou o arquivo.'));
+      return this.refuse(key, explain(refusal, 'a conta recusou o arquivo.'));
     const state = outcomeOf(record);
     this.sound?.learned(this.account, key, state);
     const before = this.find(key);
