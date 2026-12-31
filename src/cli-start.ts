@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, openSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { setFlagsFromString } from 'node:v8';
 import { only as onlyOptions, required } from './cli-options.js';
 import type { Values } from './cli-options.js';
 import { writeDiagnostic } from './diagnostics.js';
@@ -16,6 +17,9 @@ import {
 import { object } from './protocol.js';
 import type { Command } from './protocol.js';
 import { RpcError } from './rpc.js';
+
+/** A runtime is on all day, once for each account: with this, V8 keeps less memory free for itself. */
+const LESS_MEMORY = '--optimize-for-size';
 
 /** Starts the runtime of a data directory, in the background or in this process. */
 export async function start(
@@ -35,6 +39,9 @@ export async function start(
     required(values['allow-jid'], 'allow-jid');
   socketPath(directory);
   if (values.foreground) {
+    // This process has started already, so it cannot come from the command line. It works here
+    // because almost all of the code and of the memory of the runtime comes after.
+    setFlagsFromString(LESS_MEMORY);
     // The writer lock refuses a second runtime exactly as for the background daemon.
     const { runDaemon } = await import('./daemon.js');
     let stopped: Promise<string>;
@@ -105,6 +112,7 @@ export async function start(
     );
   }
   const args = [
+    LESS_MEMORY,
     fileURLToPath(new URL('./daemon.js', import.meta.url)),
     '--data-dir',
     directory,

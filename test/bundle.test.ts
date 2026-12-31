@@ -30,6 +30,13 @@ test('a copy of the bundle alone starts, answers and stops, offline', async (t) 
     'wasm/nosimd.wasm',
     'wasm/simd.wasm',
   ]);
+  // One character out of ASCII would double what V8 keeps of the source, in every runtime.
+  for (const name of ['cli.js', 'daemon.js', 'diagnostics.js'])
+    assert.doesNotMatch(
+      readFileSync(join(built, name), 'utf8'),
+      /[^\0-\x7f]/,
+      name,
+    );
   const notices = readFileSync(join(built, 'THIRD_PARTY_LICENSES.txt'), 'utf8');
   for (const { name, version } of packages)
     assert.ok(notices.includes(`\n${name} ${version} (`), name);
