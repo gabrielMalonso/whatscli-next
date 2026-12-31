@@ -160,7 +160,7 @@ scenario(
 );
 
 scenario(
-  'a sticker that leaves is in sight for a last moment, as one pixel',
+  'a sticker that leaves is in sight for a last moment, as one pixel that takes no press',
   async (world) => {
     const page = await world.open();
     await openStickers(page);
@@ -172,7 +172,8 @@ scenario(
           for (const node of addedNodes) {
             if (!(node instanceof HTMLImageElement)) continue;
             const { top, left, width, height } = node.getBoundingClientRect();
-            last.push([top, left, width, height].join());
+            const { pointerEvents } = getComputedStyle(node);
+            last.push([top, left, width, height, pointerEvents].join());
           }
       }).observe(document.body, { childList: true });
     });
@@ -181,7 +182,9 @@ scenario(
     await until('the stickers to leave', () =>
       page.run(() => {
         const { last } = window as unknown as { last: string[] };
-        return last.length > 1 && last.every((place) => place === '0,0,1,1');
+        return (
+          last.length > 1 && last.every((place) => place === '0,0,1,1,none')
+        );
       }),
     );
     await until('nothing to be left', () =>

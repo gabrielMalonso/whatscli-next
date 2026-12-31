@@ -188,7 +188,7 @@ function letGo(picture: HTMLImageElement) {
     copy.alt = '';
     copy.src = picture.src;
     copy.style.cssText =
-      'position:fixed;inset:0 auto auto 0;width:1px;height:1px;z-index:-1';
+      'position:fixed;inset:0 auto auto 0;width:1px;height:1px;z-index:-1;pointer-events:none';
     document.body.append(copy);
     setTimeout(() => copy.remove(), 200);
   };
