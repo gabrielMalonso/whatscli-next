@@ -325,6 +325,8 @@ function compactStatus(value: unknown): unknown {
     result.observability = compactObservability(status.observability);
   // Kept media is only worth a line when it stopped by itself; `media status` has the rest.
   if (record(status.media)?.paused === null) delete result.media;
+  // Only an account that WhatsApp says is out has something to tell.
+  if (status.relink === null) delete result.relink;
   // The envelope carries the active issues and, as `inactiveIssues`, a count of the others.
   if (Array.isArray(status.issueHistory)) delete result.issueHistory;
   return result;

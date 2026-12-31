@@ -9,6 +9,7 @@ import { commandOf } from '../src/cli-command.js';
 import { dispatchRequest } from '../src/dispatch.js';
 import { object } from '../src/protocol.js';
 import { Relink } from '../src/relink.js';
+import { formatResponse } from '../src/response.js';
 import { createRuntime } from '../src/runtime.js';
 import { Store } from '../src/store.js';
 import { ManualClock } from './fixtures/clock.js';
@@ -386,6 +387,14 @@ test('given up, or without WhatsApp, the account stays as it was', async (t) => 
     );
     assert.ok(store.get('session', 'fictional'));
   });
+});
+
+test('status tells an agent of it only when the account is out', () => {
+  const told = (relink: unknown) =>
+    object(formatResponse('status', { ok: true, data: { relink } })).data;
+  const available = { state: 'available', ended: null };
+  assert.deepEqual(told(available), { relink: available });
+  assert.deepEqual(told(null), {});
 });
 
 test('the command names the account, and is refused without its number', () => {
