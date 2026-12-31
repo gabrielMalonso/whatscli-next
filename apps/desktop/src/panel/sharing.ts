@@ -26,8 +26,8 @@ export function useShared(
     const unsubscribe = history.subscribe(() => {
       const after = history.snapshot();
       const what =
-        before.loaded && before.messages !== after.messages
-          ? touched(before.messages, after.messages, kind)
+        before.loaded && before.recent !== after.recent
+          ? touched(before.recent, after.recent, kind)
           : null;
       before = after;
       if (what === 'all') shared.refresh();

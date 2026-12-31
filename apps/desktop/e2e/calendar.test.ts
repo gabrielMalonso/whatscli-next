@@ -198,8 +198,10 @@ scenario(
     );
     await page.click('button', 'Tentar de novo');
     await page.gone('button', 'Tentar de novo');
-    assert.ok((await shown(page)).days.length > 0);
+    // Read, and empty, which is not to say that nobody wrote.
+    await page.find('button', /, nada guardado aqui$/);
     await page.press('Escape');
+    await page.gone('dialog', calendar);
 
     await account.order('older');
     await openChat(page, 'Capitão Cenoura');

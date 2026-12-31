@@ -214,7 +214,7 @@ export class History extends Listeners {
   /** Goes that way instead of any other. Returns whether it is still wanted. */
   take(way: Way): () => boolean {
     this.sought = way;
-    this.show({ target: null, notice: null });
+    this.show({ target: null, notice: null, problem: null });
     void this.work();
     return () => this.sought === way;
   }
@@ -336,7 +336,6 @@ export class History extends Listeners {
             this.sought = null;
             this.put({ target, reading: null });
           }
-          if (!this.sought) this.show({ reading: null });
         } else {
           const { reading } = this.view;
           if (!reading || reading === 'message') break;

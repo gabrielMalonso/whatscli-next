@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { Floating } from '../actions/Floating.tsx';
 import { call } from '../bridge.ts';
@@ -99,7 +99,11 @@ export default function Calendar({
       here = false;
     };
   }, [history, month, now]);
-  const again = () => setKnown(({ [month]: _failed, ...others }) => others);
+  const again = ({ currentTarget }: MouseEvent<HTMLElement>) => {
+    // The button goes, and the keyboard would go with it.
+    currentTarget.closest<HTMLElement>('.calendar')!.focus();
+    setKnown(({ [month]: _failed, ...others }) => others);
+  };
 
   const goes = (go: () => void) => () => {
     // From there on, the keys scroll the messages.

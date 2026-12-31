@@ -267,6 +267,19 @@ test('a way that failed is tried again, and one that was given up goes nowhere',
   view = await settled();
   assert.ok(view.target?.key.endsWith('m300'));
 
+  // Choosing the day again is trying again, and what failed before holds nothing.
+  history.present();
+  state.fail = { code: 'TIMEOUT', message: 'Demorou.' };
+  goSince(history, second(300));
+  await settled();
+  state.fail = null;
+  goSince(history, second(300));
+  await settled();
+  history.ask('hasNewer');
+  view = await settled();
+  assert.equal(view.problem, null);
+  assert.equal(view.messages.length, 200);
+
   // The end was asked for while the day was on its way.
   history.present();
   state.meanwhile = () => history.present();
