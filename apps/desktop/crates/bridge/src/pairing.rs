@@ -6,11 +6,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
-use crate::account::account_number;
 use crate::cli::Trouble;
+use crate::number::account_number;
 use crate::power::{Power, PowerCommand, Told, ask_new};
 use crate::protocol::Fault;
 
@@ -43,6 +44,8 @@ pub enum Step {
     Linking,
     /// The number, digits only, as WhatsApp gave it.
     Linked { number: String },
+    /// Another number read the QR of an account that was there: nothing was linked or changed.
+    OtherNumber,
     /// The phone confirmed a number that the app already has: nothing was added.
     AlreadyHere { number: String },
 }
@@ -55,6 +58,14 @@ struct Status {
     account_jid: Option<String>,
     #[serde(default)]
     qr_available: bool,
+    relink: Option<Relink>,
+}
+
+/// How the link of an account that was out goes. `ended`: why the last try came to nothing.
+#[derive(Deserialize)]
+struct Relink {
+    state: String,
+    ended: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -83,13 +94,79 @@ pub async fn follow(
         Trouble::NoNode => Fault::NoNode,
         Trouble::NoAccount | Trouble::Failed => Fault::NotStarted,
     })?;
+    let ended = watch(Link::New(directory), (visible, hidden), tell);
+    Ok(match ended.await? {
+        Some(Step::Linked { number }) => Some(number),
+        _ => None,
+    })
+}
+
+/// Links again an account whose runtime is on. The number is known, so nothing is told at its end:
+/// the account itself connects. As in [`follow`], `None` is for a window that nobody saw.
+pub async fn again(
+    directory: &Path,
+    number: &str,
+    seen: (&AtomicBool, Duration),
+    tell: impl Fn(Step),
+) -> Result<Option<Step>, Fault> {
+    tell(Step::Waiting);
+    let ask = PowerCommand::Relink {
+        phone: number,
+        cancel: None,
+    };
+    let (told, _) = ask_new::<IgnoredAny>(directory, &ask, ANSWER).await?;
+    if told.is_unknown() {
+        return Err(Fault::CliOutdated);
+    }
+    watch(Link::Again(directory, number), seen, tell).await
+}
+
+/// Gives it up. When the phone has confirmed, the account is linked all the same.
+pub async fn give_up(directory: &Path, number: &str) {
+    let ask = PowerCommand::Relink {
+        phone: number,
+        cancel: Some(true),
+    };
+    let _ = ask_new::<IgnoredAny>(directory, &ask, ANSWER).await;
+}
+
+/// What is being linked: a new account, or, by its number, one that was out.
+enum Link<'a> {
+    New(&'a Path),
+    Again(&'a Path, &'a str),
+}
+
+impl Link<'_> {
+    async fn look(&self) -> Result<Option<Step>, Fault> {
+        match self {
+            Self::New(directory) => look(directory).await,
+            Self::Again(directory, number) => look_again(directory, number).await,
+        }
+    }
+
+    async fn is_linked(&self) -> bool {
+        match self {
+            Self::New(directory) => is_linked(directory).await,
+            Self::Again(directory, _) => status(directory).await.is_ok_and(|(_, status)| {
+                status.relink.is_none_or(|relink| relink.state == "linking")
+            }),
+        }
+    }
+}
+
+/// Tells each step until the last one, which it gives.
+async fn watch(
+    link: Link<'_>,
+    (visible, hidden): (&AtomicBool, Duration),
+    tell: impl Fn(Step),
+) -> Result<Option<Step>, Fault> {
     let mut shown = Step::Waiting;
     let mut answered = Instant::now();
     let mut seen = Instant::now();
     let mut had_qr = false;
     let mut linking = None;
     loop {
-        match look(directory).await {
+        match link.look().await {
             Ok(step) => {
                 answered = Instant::now();
                 // The QR and the code go with the connection that they were for.
@@ -97,8 +174,11 @@ pub async fn follow(
                     tell(Step::CodeOver);
                     had_qr = false;
                 }
-                if let Some(Step::Linked { number }) = step {
-                    return Ok(Some(number));
+                if matches!(
+                    step,
+                    Some(Step::Linked { .. } | Step::OtherNumber | Step::Paused)
+                ) {
+                    return Ok(step);
                 }
                 if step == Some(Step::Offline) {
                     linking = None;
@@ -123,7 +203,7 @@ pub async fn follow(
         // What the phone has read goes to its end, seen or not.
         if visible.load(Ordering::Relaxed) || linking.is_some() {
             seen = Instant::now();
-        } else if seen.elapsed() > hidden && !is_linked(directory).await {
+        } else if seen.elapsed() > hidden && !link.is_linked().await {
             return Ok(None);
         }
         sleep(LOOK).await;
@@ -161,6 +241,33 @@ async fn look(directory: &Path) -> Result<Option<Step>, Fault> {
             Step::Waiting
         }));
     }
+    qr(directory).await
+}
+
+/// The same for an account that was out. It is linked once that is over.
+async fn look_again(directory: &Path, number: &str) -> Result<Option<Step>, Fault> {
+    let (told, status) = status(directory).await?;
+    let Some(Relink { state, ended }) = status.relink else {
+        let number = number.to_owned();
+        return match told.is_out() {
+            // It said so, and then the runtime was started again, or asked to connect.
+            true => Err(Fault::NotStarted),
+            false => Ok(Some(Step::Linked { number })),
+        };
+    };
+    match (state.as_str(), ended.as_deref()) {
+        ("available", Some("other-number")) => Ok(Some(Step::OtherNumber)),
+        ("available", None | Some("unattended")) => Ok(Some(Step::Paused)),
+        ("available", _) => Err(Fault::NotStarted),
+        ("linking", _) => Ok(Some(Step::Linking)),
+        ("offline", _) => Ok(Some(Step::Offline)),
+        _ if status.qr_available => qr(directory).await,
+        _ => Ok(Some(Step::Waiting)),
+    }
+}
+
+/// The QR that is good now, or `None` when it changed as it was asked for.
+async fn qr(directory: &Path) -> Result<Option<Step>, Fault> {
     let ask = PowerCommand::PairQr { inline: true };
     let (_, image) = ask_new::<Image>(directory, &ask, ANSWER).await?;
     let Some(Image { png }) = image else {

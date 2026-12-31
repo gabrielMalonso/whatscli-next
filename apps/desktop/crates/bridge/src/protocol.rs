@@ -379,6 +379,8 @@ pub struct Answer {
     pub pid: Option<u64>,
     /// Whether the runtime itself is connected to WhatsApp.
     pub online: bool,
+    /// Whether its last connection ended because the device is out of the account.
+    pub out: bool,
     /// Whether it understood `waitMs`.
     pub waited: bool,
     pub data: Box<RawValue>,
@@ -409,8 +411,14 @@ pub struct Response {
     pub code: Option<String>,
     details: Option<Details>,
     connection: Option<String>,
+    recovery: Option<Recovery>,
     waited_ms: Option<u64>,
     pub pid: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct Recovery {
+    reason: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -540,6 +548,9 @@ impl From<Response> for Answer {
         Self {
             pid: response.pid,
             online: response.connection.as_deref() == Some("open"),
+            out: response
+                .recovery
+                .is_some_and(|recovery| recovery.reason.as_deref() == Some("logged-out")),
             waited: response.waited_ms.is_some(),
             data: response.data.unwrap_or_else(|| RawValue::NULL.to_owned()),
         }

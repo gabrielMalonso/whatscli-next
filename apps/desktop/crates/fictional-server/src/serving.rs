@@ -42,6 +42,9 @@ async fn reply(mut stream: UnixStream, world: &Shared) -> io::Result<()> {
     if request["command"] == "events" && waits {
         return waiting::answer(&mut stream, &line, &request, world).await;
     }
+    if request["command"] == "relink" {
+        lock().ask_again(&request);
+    }
     let sends = ["send", "forward", "send-sticker"]
         .iter()
         .any(|name| request["command"] == *name);

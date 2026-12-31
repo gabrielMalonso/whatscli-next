@@ -14,6 +14,7 @@ export function help(): Record<string, unknown> {
         backup: '--out NEW_PRIVATE_DIRECTORY [--with-media]',
         'pair qr': '',
         'pair code': '--phone INTERNATIONAL_DIGITS',
+        relink: '--phone DIGITS [--cancel] (person asks)',
         chats:
           '[--unread true|false|unknown|not-true] [--archived true|false|unknown|not-true] [--observed-only] [--with-messages] [--kind all|direct,group,broadcast,other] [--include contact,last-message[-text]] [--limit 100] [--offset 0] [--max-text N]',
         chat: '--jid JID',
@@ -60,16 +61,16 @@ export function help(): Record<string, unknown> {
       globalOption:
         '--account NAME | --data-dir PATH (env: WHATSCLI_ACCOUNT, WHATSCLI_DATA_DIR)',
       expectAccountOption:
-        '--expect-account DIGITS|PN_JID (env: WHATSCLI_EXPECT_ACCOUNT); fails with ACCOUNT_MISMATCH before any I/O if linked account differs.',
-      waitAckOption: `--wait-ack-ms 0..${MAX_WAIT_ACK_MS} (agents: 5000); waits for server ack/error without resending. request --key remains the source of truth.`,
+        '--expect-account DIGITS|PN_JID (env: WHATSCLI_EXPECT_ACCOUNT); ACCOUNT_MISMATCH before any I/O if linked account differs.',
+      waitAckOption: `--wait-ack-ms 0..${MAX_WAIT_ACK_MS} (agents: 5000); waits for server ack/error, never resends. request --key is the source of truth.`,
       ifLatestIncomingOption:
-        '--if-latest-incoming ID|none checks local latestIncoming (latest stored, not newest timestamp) before read/archive; on PRECONDITION_FAILED run details.next, then details.retry.',
+        '--if-latest-incoming ID|none checks latestIncoming (latest stored, not newest timestamp) before read/archive; on PRECONDITION_FAILED run details.next, then details.retry.',
       nextField:
-        'details.next / data.next: command to run next, after the program and --account/--data-dir (plus --expect-account, except on start); fill any <placeholder> with one shell word. For start, keep the options it last ran with (--allow-jid, --offline).',
+        'details.next / data.next: command to run after the program and --account/--data-dir (plus --expect-account, except on start); fill any <placeholder> with one shell word. For start, keep its last options (--allow-jid, --offline).',
       maxTextOption:
-        '--max-text N (env: WHATSCLI_MAX_TEXT; chats, messages, incoming, search); cuts text and quotes to N chars with textTruncated: true.',
+        '--max-text N (env: WHATSCLI_MAX_TEXT; chats, messages, incoming, search); cuts text and quotes to N chars (textTruncated).',
       linkedPeerField:
-        'linkedPeer (on chat/messages/incoming): the other half of a proven person, already included in the answer.',
+        'linkedPeer (chat/messages/incoming): the other half of a proven person, already included.',
       helpOption: '--help | -h',
     },
   };

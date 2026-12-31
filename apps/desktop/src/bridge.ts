@@ -21,7 +21,7 @@ export type AccountState = {
   /** For the person to run. The app never runs it. */
   command: string | null;
   /** What the app can do about it when the person asks. */
-  next: 'turn-on' | 'choose-cli' | null;
+  next: 'turn-on' | 'choose-cli' | 'restart' | 'relink' | null;
   /** Its runtime goes on when the app ends. */
   keepRunning: boolean;
   /** Its runtime, on this computer, was turned on by someone else, who turns it off. */
@@ -283,7 +283,7 @@ export const act: Act = (account, command) =>
 
 /** What the person changes in an account of this app. It resolves once it is so. */
 export type AccountChange =
-  | { change: 'activate' | 'deactivate' | 'turn-on' }
+  | { change: 'activate' | 'deactivate' | 'turn-on' | 'restart' }
   | { change: 'rename'; name: string }
   | { change: 'keep-running'; value: boolean }
   /** `unlink` also takes it out of the phone: never one of another computer. */
@@ -312,6 +312,8 @@ export type PairingStep =
   | { step: 'qr'; png: string }
   /** The code that was asked for is no longer good. */
   | { step: 'code-over' }
+  /** Another number read the QR of an account that was out: nothing changed. */
+  | { step: 'other-number' }
   /** The second one is of a number that the app already has: nothing was added. */
   | { step: 'linked' | 'already-here'; number: string };
 
@@ -321,6 +323,23 @@ export const pair = (onStep: (step: PairingStep) => void): Promise<void> => {
   channel.onmessage = onStep;
   return invoke('pair', { channel });
 };
+
+/** The same for an account that the phone took out, which then connects by itself. */
+export const relink = (
+  account: string,
+  onStep: (step: PairingStep) => void,
+): Promise<void> => {
+  const channel = new Channel<PairingStep>();
+  channel.onmessage = onStep;
+  return invoke('relink', { account, channel });
+};
+
+export const relinkingCode = (account: string): Promise<string> =>
+  invoke('relinking_code', { account });
+
+/** The account stays as it was, unless the phone has confirmed. */
+export const stopRelinking = (account: string): Promise<void> =>
+  invoke('stop_relinking', { account });
 
 /** The code to type in the phone with this number. */
 export const codeFor = (phone: string): Promise<string> =>

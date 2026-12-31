@@ -60,6 +60,8 @@ node dist/src/cli.js --account example status
 
 After pairing, confirm `hasLinkedCredentials: true`, `connection: "open"`, and the returned account JID with the owner (do not rely on the SDK's raw `registered` flag).
 
+If the phone takes this computer out later, [link the same account again](../operations/runtime.md#linking-the-account-again): its history stays.
+
 ## First local commands
 
 ```sh

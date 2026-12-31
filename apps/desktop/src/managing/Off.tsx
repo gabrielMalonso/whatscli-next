@@ -37,7 +37,8 @@ export function Off({ part: { account, color } }: { part: Named }) {
 export function Fix({ account: { account, next } }: { account: AccountView }) {
   const { busy, problem, run } = useChanging();
   if (!next) return null;
-  const turnOn = () => manageAccount(account, { change: 'turn-on' });
+  const change = next === 'restart' ? next : 'turn-on';
+  const turnOn = () => manageAccount(account, { change });
   return (
     <div className="fix">
       {problem && (

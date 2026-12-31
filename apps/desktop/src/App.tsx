@@ -34,6 +34,7 @@ import type { Action } from './finder/finding.ts';
 import type { Forwardings } from './forward/forwarding.ts';
 import { First } from './managing/First.tsx';
 import { Fix, Off } from './managing/Off.tsx';
+import { Out } from './managing/Out.tsx';
 import { NowPlaying } from './media/NowPlaying.tsx';
 import type { Mutes } from './muting/mutes.ts';
 import { usePreferences } from './settings/context.ts';
@@ -632,7 +633,9 @@ export function App({
   ];
   const showsChats =
     all ||
-    (isOn(current) && (current.status === 'connected' || !!model.opened));
+    (isOn(current) &&
+      current.next !== 'relink' &&
+      (current.status === 'connected' || !!model.opened));
   const nowPlaying = (
     <NowPlaying
       partOf={playingIn}
@@ -693,9 +696,13 @@ export function App({
         onAnimationEnd={side.onEnd}
       >
         {/* An open conversation stays, and says itself why the account is down. */}
-        {!all && !isOn(current) ? (
+        {!all && (!isOn(current) || current.next === 'relink') ? (
           <Without tabbed={tabbed} part={parts[0]!}>
-            <Off part={parts[0]!} />
+            {isOn(current) ? (
+              <Out key={current.account} part={parts[0]!} />
+            ) : (
+              <Off part={parts[0]!} />
+            )}
           </Without>
         ) : showsChats ? (
           <Chats
