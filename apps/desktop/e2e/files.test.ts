@@ -323,8 +323,9 @@ scenario(
           saved.every(({ name, text }) => !name.startsWith('.') && text)
         );
       });
-    // The whole card downloads what the app does not open, and so does the arrow.
-    await page.click('button', /^Baixar .*caixasvsc\.csv, 1 kB$/, sheet);
+    // A click on the card opens it, so only the arrow downloads.
+    await page.find('button', /^Abrir .*caixasvsc\.csv, 1 kB$/, sheet);
+    await page.click('button', /^Baixar .*caixasvsc\.csv$/, sheet);
     await areSaved(1);
     // The page hears of it a little later.
     await until('the tick', () =>
@@ -358,7 +359,7 @@ scenario(
 
     // From its menu too. Option is for the place of this one only.
     await page.rightClick(
-      await page.find('button', /^Baixar .*csv, 1 kB$/, sheet),
+      await page.find('button', /^Abrir .*csv, 1 kB$/, sheet),
     );
     await page.find('menuitem', 'Baixar');
     const release = await page.hold('Alt');
@@ -401,6 +402,12 @@ scenario(
     await until('the app to let go of it', async () => (await coming()) === 0);
     rest();
     assert.deepEqual(inOrder(), saved);
+
+    // The whole card downloads what the app does not open.
+    const letter = await messageWith(page, 'Convite do clube');
+    await page.click('button', /^Baixar Convite do clube\.docx, 1 kB$/, letter);
+    await world.answerSave('Enter');
+    await areSaved(4);
     assert.deepEqual(account.actions, []);
   },
 );
@@ -479,7 +486,7 @@ scenario(
     await page.rightClick(
       await page.find(
         'button',
-        /^Baixar .*csv, 1 kB$/,
+        /^Abrir .*csv, 1 kB$/,
         await messageWith(page, 'caixasvsc'),
       ),
     );
@@ -511,7 +518,7 @@ scenario(
     await page.rightClick(
       await page.find(
         'button',
-        /^Baixar .*csv, 1 kB$/,
+        /^Abrir .*csv, 1 kB$/,
         await messageWith(page, 'caixasvsc'),
       ),
     );

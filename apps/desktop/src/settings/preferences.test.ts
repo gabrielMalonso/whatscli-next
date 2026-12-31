@@ -88,6 +88,7 @@ test('an account has its own color, or that of the app without a choice or witho
       ...accountState(account, { name: 'Exemplo' }),
       unread: null,
       readReceipts: null,
+      arriving: null,
     }),
   );
   const values: PreferenceValues = {

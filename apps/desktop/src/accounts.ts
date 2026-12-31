@@ -1,5 +1,7 @@
 import type { AccountState, BridgeEvent, Call } from './bridge.ts';
 import { record } from './json.ts';
+import { History } from './list/arriving.ts';
+import type { Arriving } from './list/arriving.ts';
 import { Pendings } from './list/pending.ts';
 import { formatPhone } from './list/text.ts';
 import type { ChatRow } from './list/rows.ts';
@@ -13,6 +15,8 @@ export type AccountView = AccountState & {
   unread: Unread | null;
   /** The setting of its privacy, or null when the runtime did not see it or is older. */
   readReceipts: boolean | null;
+  /** Its history that is still coming, or null when none is. */
+  arriving: Arriving | null;
 };
 
 function readReceiptsIn(status: unknown): boolean | null {
@@ -20,6 +24,8 @@ function readReceiptsIn(status: unknown): boolean | null {
   return typeof known === 'boolean' ? known : null;
 }
 
+/** Nothing was asked of its runtime yet. */
+const unknown = { unread: null, readReceipts: null, arriving: null };
 const none: readonly ChatRow[] = [];
 
 /** One that the person turned off stays in the bar, and in nothing else. */
@@ -67,6 +73,9 @@ export class Accounts extends Listeners {
   private readonly unread = new Map<string, { data: unknown; turn: number }>();
   /** The chats that each count is of. */
   private readonly chats = new Map<string, readonly ChatRow[]>();
+  private readonly histories = new Map<string, History>();
+  /** The person took one out since the app opened. */
+  removed = false;
   private readonly snoozes: Pick<Snoozes, 'until'> | undefined;
   private readonly pendings: Pendings;
 
@@ -97,13 +106,8 @@ export class Accounts extends Listeners {
 
   readonly receive = (event: BridgeEvent): void => {
     if (event.type === 'accounts') {
-      this.show(
-        event.accounts.map((state) => ({
-          ...state,
-          unread: null,
-          readReceipts: null,
-        })),
-      );
+      this.show(event.accounts.map((state) => ({ ...state, ...unknown })));
+      for (const state of event.accounts) this.follow(state, false);
       for (const { account } of event.accounts) this.read(account);
     } else if (event.type === 'state') {
       const { type: _, ...state } = event;
@@ -115,18 +119,27 @@ export class Accounts extends Listeners {
           connected ? state : { ...state, unread: null },
         );
       // The person has just added it.
-      else
-        this.show([
-          ...this.views,
-          { ...state, unread: null, readReceipts: null },
-        ]);
+      else this.show([...this.views, { ...state, ...unknown }]);
+      if (!before || (state.online && !before.online))
+        this.follow(state, !before);
       if (before?.status !== 'connected') this.read(state.account);
     } else this.read(event.account);
   };
 
   /** The person took it out of the app. */
-  readonly remove = (account: string): void =>
+  readonly remove = (account: string): void => {
+    this.removed = true;
+    this.histories.delete(account);
     this.show(this.views.filter((view) => view.account !== account));
+  };
+
+  /** Only the app itself links accounts whose history comes while it is open. */
+  private follow({ account, addedHere }: AccountState, isNew: boolean): void {
+    if (!addedHere) return;
+    const history = this.histories.get(account);
+    if (history) history.reached(Date.now());
+    else this.histories.set(account, new History(Date.now(), isNew));
+  }
 
   /** Puts them in this order. One that it does not name goes after the others. */
   readonly arrange = (accounts: readonly string[]): void => {
@@ -186,6 +199,7 @@ export class Accounts extends Listeners {
         this.update(account, change);
     };
     const { turn } = this.pendings.of(account);
+    const history = this.histories.get(account);
     void Promise.all([
       this.call(account, unreadQuery).then(
         (data) => {
@@ -199,6 +213,11 @@ export class Accounts extends Listeners {
         // What was known stays: a read must not show by mistake.
         () => {},
       ),
+      history?.isOpen(Date.now()) &&
+        history.read(account, this.call, Date.now).then(
+          (arriving) => tell({ arriving }),
+          () => {},
+        ),
     ]).then(() => {
       const again = this.reading.get(account);
       this.reading.delete(account);

@@ -82,6 +82,7 @@ async fn main() -> Result<(), Failure> {
     );
     println!("!no-queue (from before those were queued: the answer comes at their end), !queue,");
     println!("!not-uploaded (a file does not get to WhatsApp), !offline, !online,");
+    println!("!history 40 (that much of the history came, in percent, up to 100),");
     println!("!read (everything, on the phone), !seen (everyone read yours),");
     println!("!reads-off, !reads-on (the account's read receipts),");
     println!("!unsend (your newest message in each group is deleted),");
@@ -155,6 +156,7 @@ fn obey(world: &mut World, order: &str) -> bool {
         "older" => world.set_mood(Mood::Older),
         "offline" => world.set_online(false),
         "online" => world.set_online(true),
+        "history" => world.bring_history(rest.parse().unwrap_or(100)),
         "read" => world.read_all(),
         "seen" => world.see_all(),
         "reads-off" => world.show_reads(false),

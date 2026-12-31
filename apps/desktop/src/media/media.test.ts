@@ -18,6 +18,7 @@ import {
   inPlace,
   isFilm,
   isPdf,
+  plainOf,
   isPicture,
   levelsOf,
   paperOf,
@@ -232,6 +233,19 @@ test('a large file says how much of it is here, and leaves a place for photos', 
   assert.deepEqual(net.ids(), ['a', 'c', 'b']);
   net.arrive('a', 9);
   assert.equal(files.get(a.key), null);
+});
+
+test('a PDF and a text get no address, only their bytes', async () => {
+  const { net, files } = start();
+  for (const [id, show] of [
+    ['a', 'pdf'],
+    ['b', 'text'],
+  ] as const) {
+    files.want(message(id), show);
+    await net.answer(id);
+    assert.equal(files.get(message(id).key)?.state, 'held');
+    assert.ok(!('url' in files.get(message(id).key)!));
+  }
 });
 
 test('a save goes on by itself, once at a time, until it ends or is cancelled', async (t) => {
@@ -553,6 +567,22 @@ test('what the sender declared is only a hint', () => {
   assert.equal(isFilm(file({ mimetype: 'video/quicktime' })), true);
   for (const fileName of ['passeio.avi', 'passeio.mov.exe', 'passeio.pdf'])
     assert.equal(isFilm(file({ fileName })), false);
+  const plain = (media: object) => plainOf(file(media));
+  assert.equal(plain({ fileName: 'NOTA.TXT' }), 'text');
+  assert.equal(plain({ fileName: 'leia.md', mimetype: 'text/html' }), 'text');
+  // Excel says that it is a sheet of its own.
+  const excel = 'application/vnd.ms-excel';
+  assert.equal(plain({ fileName: 'caixas.csv', mimetype: excel }), 'table');
+  assert.equal(plain({ fileName: 'caixas.tsv' }), 'table');
+  assert.equal(plain({ mimetype: 'text/plain; charset=utf-8' }), 'text');
+  assert.equal(plain({ fileName: 'Ata 12.03', mimetype: 'text/csv' }), 'table');
+  assert.equal(plain({ mimetype: 'text/html' }), null);
+  // A saved one would open as a page, or as a program.
+  for (const end of ['html', 'svg', 'xml', 'txt.exe', 'docx'])
+    assert.equal(
+      plain({ fileName: `nota.${end}`, mimetype: 'text/plain' }),
+      null,
+    );
   const sent = (media: object) =>
     sightOf(message('x', { contentType: 'documentMessage', media }));
   assert.equal(sent({ mimetype: 'video/mp4' }), 'video');

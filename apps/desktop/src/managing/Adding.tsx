@@ -54,6 +54,78 @@ export function WithAdding({
 }
 
 /**
+ * Links an account from its start, or, when it does not `begin` by itself, once `again` is called.
+ * With `enter`, always the same function, the account needs no name from the person.
+ */
+export function usePairing(
+  begins = true,
+  enter?: (number: string) => Promise<void>,
+) {
+  const [step, setStep] = useState<PairingStep>({
+    step: begins ? 'waiting' : 'paused',
+  });
+  const [failure, setFailure] = useState<Failure | null>(null);
+  /** One more when the code that is on screen is no longer good. */
+  const [over, setOver] = useState(0);
+  const [turn, setTurn] = useState(begins ? 1 : 0);
+  useEffect(() => {
+    if (!turn) return;
+    let here = true;
+    const fail = (error: unknown) => {
+      if (here) setFailure(failureOf(error));
+    };
+    pair((next) => {
+      if (!here) return;
+      if (next.step === 'code-over') setOver((count) => count + 1);
+      else if (next.step === 'linked' && enter) {
+        setStep({ step: 'linking' });
+        enter(next.number).catch(fail);
+      } else setStep(next);
+    }).catch(fail);
+    return () => {
+      here = false;
+    };
+  }, [turn, enter]);
+  const again = () => {
+    setFailure(null);
+    setStep({ step: 'waiting' });
+    setTurn((turn) => turn + 1);
+  };
+  return { step, failure, over, again };
+}
+
+/** Whether the place of the QR says something else, also to who uses the number. */
+export const isStopped = ({ step }: PairingStep): boolean =>
+  step === 'offline' || step === 'paused';
+
+/** The QR, or in its place what there is instead. */
+export function Square({
+  step,
+  onAgain,
+}: {
+  step: PairingStep;
+  onAgain: () => void;
+}) {
+  if (step.step === 'qr') return <Qr png={step.png} />;
+  if (step.step === 'offline')
+    return (
+      <div className="blank" role="status">
+        <strong>Sem internet</strong>
+        Vamos continuar assim que ela voltar.
+      </div>
+    );
+  if (step.step === 'paused')
+    return (
+      <div className="blank">
+        <button type="button" className="go" onClick={onAgain}>
+          Mostrar o QR
+        </button>
+      </div>
+    );
+  return <span className="blank" role="status" aria-label="Carregando" />;
+}
+
+/**
  * Adds an account: its QR, or a code for its number, and then its name. Closed before the phone
  * confirms, it leaves nothing on and nothing in the list.
  */
@@ -67,32 +139,9 @@ function Adding({
   onClose: () => void;
 }) {
   const inside = useRef<HTMLDivElement>(null);
-  const [step, setStep] = useState<PairingStep>({ step: 'waiting' });
-  const [failure, setFailure] = useState<Failure | null>(null);
+  const { step, failure, over, again } = usePairing();
   const [byNumber, setByNumber] = useState(false);
-  /** One more when the code that is on screen is no longer good. */
-  const [over, setOver] = useState(0);
-  const [turn, setTurn] = useState(0);
-  useEffect(() => {
-    let here = true;
-    pair((next) => {
-      if (!here) return;
-      if (next.step === 'code-over') setOver((count) => count + 1);
-      else setStep(next);
-    }).catch((error: unknown) => {
-      if (here) setFailure(failureOf(error));
-    });
-    return () => {
-      here = false;
-    };
-  }, [turn]);
-  const again = () => {
-    setFailure(null);
-    setStep({ step: 'waiting' });
-    setTurn((turn) => turn + 1);
-  };
   const linked = step.step === 'linked';
-  const here = step.step === 'already-here';
   // Without a picture of it that fades: no copy is made of the QR or of the code.
   const end = () => inside.current?.closest('dialog')!.close();
   const close = useCallback(async () => {
@@ -106,7 +155,7 @@ function Adding({
   return (
     <Modal
       name="Adicionar conta"
-      className="adding"
+      className="adding linking"
       stays
       onLeave={() => {
         if (!linked) void close();
@@ -133,20 +182,16 @@ function Adding({
             <h2>Conectando…</h2>
             <span className="blank" role="status" />
           </>
-        ) : byNumber ? (
+        ) : byNumber && !isStopped(step) ? (
           <ByNumber key={over} ready={step.step === 'qr'} />
         ) : (
           <>
             <h2>Adicionar conta</h2>
-            {step.step === 'qr' ? (
-              <Qr png={step.png} />
-            ) : (
-              <span className="blank" role="status" aria-label="Carregando" />
-            )}
+            <Square step={step} onAgain={again} />
             <Where />
           </>
         )}
-        {!linked && !here && !failure && step.step !== 'linking' && (
+        {(step.step === 'waiting' || step.step === 'qr') && !failure && (
           <button
             type="button"
             className="other"
@@ -177,7 +222,7 @@ function Qr({ png }: { png: string }) {
 /** What the person types: digits, with or without what is usual between them. */
 const digitsOf = (typed: string): string => typed.replace(/[\s()+.-]/g, '');
 
-function ByNumber({ ready }: { ready: boolean }) {
+export function ByNumber({ ready }: { ready: boolean }) {
   const [code, setCode] = useState<string | null>(null);
   const { busy, problem, run } = useChanging();
   const field = useRef<HTMLInputElement>(null);
@@ -293,10 +338,12 @@ function Here({
   );
 }
 
-function Failed({
+export function Failed({
+  title = 'Adicionar conta',
   failure: { code, reason },
   onAgain,
 }: {
+  title?: string;
   failure: Failure;
   onAgain: () => void;
 }) {
@@ -304,21 +351,24 @@ function Failed({
   const missing = code === 'NO_CLI';
   return (
     <>
-      <h2>Adicionar conta</h2>
+      <h2>{title}</h2>
       <p role="alert">{problem ?? reason}</p>
-      <button
-        type="button"
-        className="go"
-        disabled={busy}
-        onClick={() => {
-          if (!missing) return onAgain();
-          void run(async () => {
-            if (await chooseCli()) onAgain();
-          });
-        }}
-      >
-        {missing ? 'Escolher a pasta' : 'Tentar de novo'}
-      </button>
+      {/* Another try would end the same. */}
+      {code !== 'HOME_TOO_LONG' && (
+        <button
+          type="button"
+          className="go"
+          disabled={busy}
+          onClick={() => {
+            if (!missing) return onAgain();
+            void run(async () => {
+              if (await chooseCli()) onAgain();
+            });
+          }}
+        >
+          {missing ? 'Escolher a pasta' : 'Tentar de novo'}
+        </button>
+      )}
     </>
   );
 }

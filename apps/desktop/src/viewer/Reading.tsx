@@ -59,7 +59,7 @@ export function Reading({
           <span role="status">{words[trouble]}</span>
           <SaveFile message={message} />
         </div>
-      ) : pdf && file?.state === 'ready' ? (
+      ) : pdf && file?.state === 'held' ? (
         <pdf.Pages blob={file.blob} onTrouble={setTrouble} />
       ) : (
         <Arriving

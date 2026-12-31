@@ -156,6 +156,7 @@ test('all accounts say which is not counted, which can be late, and which of two
     }),
     unread: count === null ? null : { count, more: false },
     readReceipts: null,
+    arriving: null,
   });
   const [shop, other] = [
     view('12025550100', 'Loja', true, 2),

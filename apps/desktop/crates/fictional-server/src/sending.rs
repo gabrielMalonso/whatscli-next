@@ -72,6 +72,15 @@ impl World {
         );
     }
 
+    /// One more part of the history of a phone that was just linked, up to this percentage.
+    pub fn bring_history(&mut self, progress: u64) {
+        // `RECENT` of WhatsApp's history: see `runtime-chat-events.ts`.
+        self.log(
+            "history-chunk",
+            json!({ "chats": 0, "messages": 0, "progress": progress, "isLatest": false, "syncType": 3 }),
+        );
+    }
+
     /// The first person's number and LID stop being, or are again, one proven person.
     pub fn set_joined(&mut self, joined: bool) {
         let (from, to) = if joined {

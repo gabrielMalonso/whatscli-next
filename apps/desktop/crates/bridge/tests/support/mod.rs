@@ -237,6 +237,7 @@ pub fn options() -> Options {
         rest: Duration::from_millis(20),
         interval: Duration::from_millis(30),
         hidden_interval: Duration::from_secs(60),
+        pairing_hidden: Duration::from_secs(60),
         retry: Duration::from_millis(50),
         max_retry: Duration::from_millis(100),
         open: Duration::from_secs(5),

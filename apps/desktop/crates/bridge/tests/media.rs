@@ -86,6 +86,13 @@ async fn brings_each_kind_whole_and_tells_why_one_does_not_come() {
         bring(&app, "a", request(&pretender, "pdf")).await,
         Err("MEDIA_TYPE")
     );
+    // Its words can be read, as words only; and a photo has none.
+    let words = bring(&app, "a", request(&pretender, "text")).await;
+    assert_eq!(words.unwrap().mimetype, Some("text/plain"));
+    assert_eq!(
+        bring(&app, "a", request(&photo, "text")).await,
+        Err("MEDIA_TYPE")
+    );
     // A photo is never handed over as sound.
     assert_eq!(
         bring(&app, "a", request(&photo, "audio")).await,

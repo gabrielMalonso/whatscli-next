@@ -32,7 +32,9 @@ mod upload;
 mod wording;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::path::PathBuf;
+use std::fs::DirBuilder;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as Lock, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
@@ -131,6 +133,8 @@ pub struct Options {
     /// hidden window while changes keep coming.
     pub interval: Duration,
     pub hidden_interval: Duration,
+    /// How long an account that is being added goes on asking for QRs with the window hidden.
+    pub pairing_hidden: Duration,
     /// Before trying again, doubling up to `max_retry` while ssh cannot connect.
     pub retry: Duration,
     pub max_retry: Duration,
@@ -170,6 +174,7 @@ impl Default for Options {
             rest: Duration::from_millis(200),
             interval: Duration::from_secs(1),
             hidden_interval: Duration::from_secs(10),
+            pairing_hidden: Duration::from_secs(5 * 60),
             retry: Duration::from_secs(3),
             max_retry: Duration::from_secs(30),
             open: Duration::from_secs(15),
@@ -239,6 +244,11 @@ impl Bridge {
             .any(|account| matches!(account.place, Place::Remote { .. }))
         {
             private::sweep();
+        }
+        // On a new Mac nobody else makes the folder of the app, where the first account goes. When it
+        // cannot be made, whoever writes there says so.
+        if let Some(folder) = options.accounts.as_deref().and_then(Path::parent) {
+            let _ = DirBuilder::new().recursive(true).mode(0o700).create(folder);
         }
         let numbers: Vec<_> = settings.iter().map(|one| one.number.clone()).collect();
         let drafts = Arc::new(Drafts::open(options.drafts.clone(), &numbers));
