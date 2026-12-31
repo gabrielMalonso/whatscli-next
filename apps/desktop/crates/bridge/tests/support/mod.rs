@@ -68,8 +68,29 @@ fn program(path: &Path, text: &str) {
     assert!(written.unwrap().success());
 }
 
-/// A folder with what looks like the CLI, and a Node.js that writes down what it was asked and
-/// waits for the runtime, as `start` does.
+/// A Node.js that writes down which one it is and what it ran, and waits for the runtime, as `start`
+/// does.
+const NODE: &str = r#"#!/bin/sh
+[ "$1" = --version ] && { echo v24.18.0; exit; }
+[ "$2 $4" = "--data-dir start" ] || exit 1
+umask 077
+mkdir -p "$3"
+echo "$0 $1" >> "$3/started"
+while ! [ -S "$3/control.sock" ]; do sleep 0.02; done
+echo '{"ok":true,"pid":1}'
+"#;
+
+/// What an app that brings its own runtime has inside.
+pub fn embedded(root: &Directory) -> PathBuf {
+    let folder = root.0.join("app");
+    for name in ["cli.js", "daemon.js", "diagnostics.js"] {
+        write(&folder.join(name), "", 0o644);
+    }
+    program(&folder.join("node"), NODE);
+    folder
+}
+
+/// A folder with what looks like the CLI, and a Node.js, as installed on this computer.
 pub fn programs(root: &Directory) -> Vec<PathBuf> {
     let cli = root.0.join("cli");
     write(
@@ -79,17 +100,8 @@ pub fn programs(root: &Directory) -> Vec<PathBuf> {
     );
     write(&cli.join("dist/src/cli.js"), "", 0o755);
     let bin = root.0.join("bin");
-    let node = r#"#!/bin/sh
-[ "$1" = --version ] && { echo v24.18.0; exit; }
-[ "$2 $4" = "--data-dir start" ] || exit 1
-umask 077
-mkdir -p "$3"
-echo start >> "$3/started"
-while ! [ -S "$3/control.sock" ]; do sleep 0.02; done
-echo '{"ok":true,"pid":1}'
-"#;
     fs::create_dir(&bin).unwrap();
-    program(&bin.join("node"), node);
+    program(&bin.join("node"), NODE);
     std::os::unix::fs::symlink(cli.join("dist/src/cli.js"), bin.join("whatscli")).unwrap();
     vec![bin]
 }
@@ -235,6 +247,7 @@ pub fn options() -> Options {
         snoozed: None,
         accounts: None,
         runtimes: None,
+        embedded: None,
         programs: None,
     }
 }

@@ -516,6 +516,13 @@ fn settings_path(app: &tauri::App) -> tauri::Result<PathBuf> {
     }
 }
 
+/// The runtime and the Node.js inside the app, where `scripts/app-bundle.ts` puts them. The plain
+/// executable of `pnpm app` and `pnpm app:build` has none.
+fn embedded(app: &tauri::App) -> Option<PathBuf> {
+    let folder = app.path().resource_dir().ok()?.join("runtime");
+    folder.is_dir().then_some(folder)
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let listener = Arc::new(Listener::default());
     let path = settings_path(app)?;
@@ -552,6 +559,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 snoozed: Some(path.with_file_name("snoozed.json")),
                 runtimes: Some(path.with_file_name("runtimes.json")),
                 accounts: Some(path.clone()),
+                embedded: embedded(app),
                 ..Options::default()
             };
             tauri::async_runtime::block_on(async { Bridge::start(accounts, options, sink) })

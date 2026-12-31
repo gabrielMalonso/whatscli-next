@@ -1,4 +1,5 @@
-//! Where whatscli-next is on this computer, and the one thing the app runs of it: `start`.
+//! Where whatscli-next is, in the app or on this computer, and the one thing the app runs of it:
+//! `start`.
 
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,9 @@ const START: Duration = Duration::from_secs(20);
 const VERSION: Duration = Duration::from_secs(5);
 /// What a build of the CLI has, from its folder.
 const SCRIPT: &str = "dist/src/cli.js";
+/// What the app runs of the folder that came inside it (`scripts/app-bundle.ts`). `cli.js` itself
+/// loads or starts the last two.
+const INSIDE: [&str; 4] = ["node", "cli.js", "daemon.js", "diagnostics.js"];
 
 /// Why a runtime could not be turned on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +36,11 @@ pub struct Cli {
     script: PathBuf,
 }
 
+/// Nobody but the person, or who installs programs here, may choose what the app runs.
+fn is_guarded(path: &Path) -> bool {
+    path.metadata().is_ok_and(|stat| stat.mode() & 0o002 == 0)
+}
+
 /// The CLI in this folder, which must be a build of it that no other user can change.
 pub fn script_in(folder: &Path) -> Option<PathBuf> {
     #[derive(Deserialize)]
@@ -42,9 +51,7 @@ pub fn script_in(folder: &Path) -> Option<PathBuf> {
     let package = std::fs::read(folder.join("package.json")).ok()?;
     let Package { name } = serde_json::from_slice(&package).ok()?;
     let script = folder.join(SCRIPT);
-    // Nobody but the person, or who installs programs here, may choose what the app runs.
-    let open = script.metadata().ok()?.mode() & 0o002 != 0;
-    (name == "whatscli-next" && script.is_file() && !open).then_some(script)
+    (name == "whatscli-next" && script.is_file() && is_guarded(&script)).then_some(script)
 }
 
 /// The usual places of programs. An app opened from the Dock gets almost none in `PATH`.
@@ -125,8 +132,31 @@ async fn runs(node: &Path) -> bool {
 }
 
 impl Cli {
-    /// Where the person said, or in these places of programs.
-    pub async fn find(chosen: Option<&Path>, places: &[PathBuf]) -> Result<Self, Trouble> {
+    /// The runtime and the Node.js that came inside the app, always both.
+    fn inside(folder: &Path) -> Option<Self> {
+        let folder = folder.canonicalize().ok()?;
+        let is_whole = is_guarded(&folder)
+            && INSIDE
+                .map(|name| folder.join(name))
+                .iter()
+                .all(|file| file.is_file() && is_guarded(file));
+        is_whole.then(|| Self {
+            node: folder.join("node"),
+            script: folder.join("cli.js"),
+        })
+    }
+
+    /// Where the person said, or else inside the app, or else, in an app that brings none, in
+    /// these places of programs.
+    pub async fn find(
+        chosen: Option<&Path>,
+        embedded: Option<&Path>,
+        places: &[PathBuf],
+    ) -> Result<Self, Trouble> {
+        if let (None, Some(folder)) = (chosen, embedded) {
+            // Another one in its place could be of any version, and hide that the app is broken.
+            return Self::inside(folder).ok_or(Trouble::Failed);
+        }
         let installed = |place: &PathBuf| {
             let script = place.join("whatscli").canonicalize().ok()?;
             script_in(script.ancestors().nth(3)?).filter(|found| *found == script)
@@ -198,6 +228,32 @@ mod tests {
         std::fs::set_permissions(&script, PermissionsExt::from_mode(0o644)).unwrap();
         package(r#"{ "name": "other" }"#);
         assert_eq!(script_in(folder), None);
+    }
+
+    #[test]
+    fn what_came_inside_the_app_is_taken_whole_or_not_at_all() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = TemporaryDirectory::new().unwrap();
+        let folder = directory.path();
+        let is_taken = || Cli::inside(folder).is_some();
+        let set = |path: &Path, mode| {
+            std::fs::set_permissions(path, PermissionsExt::from_mode(mode)).unwrap();
+        };
+        for name in INSIDE {
+            assert!(!is_taken(), "without {name}");
+            std::fs::write(folder.join(name), "").unwrap();
+        }
+        assert!(is_taken());
+        for path in INSIDE
+            .map(|name| folder.join(name))
+            .iter()
+            .chain([&folder.to_owned()])
+        {
+            set(path, 0o757);
+            assert!(!is_taken(), "others can change {}", path.display());
+            set(path, 0o755);
+        }
+        assert!(is_taken());
     }
 
     #[test]

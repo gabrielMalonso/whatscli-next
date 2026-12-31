@@ -31,7 +31,7 @@ export class Processes {
     parameters: readonly string[],
     env: NodeJS.ProcessEnv,
     cwd?: string,
-  ): { write: (line: string) => void; output: () => string } {
+  ): { pid: number; write: (line: string) => void; output: () => string } {
     const child = spawn(file, parameters, {
       env,
       cwd,
@@ -50,6 +50,7 @@ export class Processes {
       stream!.on('data', (data) => (output += data));
     child.stderr!.on('data', (data) => note(String(data).trimEnd()));
     return {
+      pid: child.pid!,
       write: (line) => child.stdin!.write(`${line}\n`),
       output: () => {
         if (child.exitCode !== null || child.signalCode !== null)

@@ -8,12 +8,11 @@ Status: early work. It shows the state of each account, its chats as WhatsApp We
 
 ## Requirements
 
-This app is a companion of the CLI, not a product by itself. For each account you need, on the machine where it runs:
+For an account on this machine, the `.app` needs nothing else: it brings the runtime and its Node.js, and [adds the account](docs/accounts.md#adding-one). The plain executable brings neither, and uses the [CLI installed](../../README.md#quick-start) here.
 
-- the [CLI installed](../../README.md#quick-start), on this machine to [add accounts](docs/accounts.md#adding-one) in the app, or on another one with the account [paired](../../docs/user/getting-started.md#pair-your-account) and its runtime running;
-- for an account on another machine, `ssh HOST` working without a password prompt. That machine does not need the app, and this one does not need the CLI.
+For an account on another machine you need, there, the CLI installed, the account [paired](../../docs/user/getting-started.md#pair-your-account) and its runtime running, and here `ssh HOST` working without a password prompt.
 
-The app does not include the CLI or upgrade a runtime. When an account cannot connect, it says why, with a command you can run or a button.
+A runtime that is on is used as it is, and the app never upgrades one ([which one it uses](docs/accounts.md#where-the-cli-is)). When an account cannot connect, it says why, with a command you can run or a button.
 
 On a Mac it needs macOS 15 or newer: its colors come from `light-dark()`, and others from those, which the web view of the system does since Safari 18. On Linux, WebKitGTK does since 2.46.
 
@@ -31,6 +30,16 @@ pnpm app:build
 ```
 
 This installs nothing for the CLI, and installing the CLI installs nothing for the app.
+
+On a Mac with Apple silicon, this makes the `.app`, with the runtime and Node.js inside:
+
+```sh
+pnpm --dir ../.. install --frozen-lockfile --ignore-scripts   # what the runtime is made of
+pnpm app:build && pnpm app:bundle
+open target/release/bundle/macos
+```
+
+`scripts/app-bundle.ts` puts there the [bundle of the CLI](../../docs/operations/release.md#the-bundle) and the official Node.js, only its executable, both with their licenses. It brings one fixed version from nodejs.org, and stops unless it has the SHA-256 written there. The file stays in `.tmp/app-bundle`, so the next time needs no network. Nobody of Apple signed this `.app`: it is for the Mac that made it. On Linux x64 the same command makes `target/release/bundle/linux`, only for the tests.
 
 ## The accounts
 
@@ -143,6 +152,7 @@ Type `!` orders in its terminal to see how the app takes a slow, refused, unconf
 | `src-tauri`                                            | The window and its commands, listed in `generate_handler!` of `src/main.rs`                                                                                                                                                                                                                                                                                                                                            |
 | `src`                                                  | The interface; `src/list` is the chat list and its filters; `src/conversation` is one open chat, `src/media` what plays or shows in it, `src/actions` the menus and what they do, `src/emoji` the emoji to choose, `src/select` the choice of several messages, `src/finder` the search window, `src/peeking` the card of a chat that is not open, `src/forward` the window that forwards, `src/settings` the settings |
 | `e2e`                                                  | [End-to-end tests](e2e/README.md): the built app, driven over the invented accounts                                                                                                                                                                                                                                                                                                                                    |
+| `scripts/app-bundle.ts`                                | Puts the runtime and Node.js inside the app                                                                                                                                                                                                                                                                                                                                                                            |
 | `scripts/emoji-data.mjs`                               | Makes the [file of the emoji](src/emoji/README.md) again                                                                                                                                                                                                                                                                                                                                                               |
 | `scripts/cli-shapes.mjs`                               | Updates the response shapes from the CLI's fixtures                                                                                                                                                                                                                                                                                                                                                                    |
 | `scripts/measure-macos.py`, `scripts/measure-linux.py` | Memory and CPU of a running app, with its WebKit processes: `python3 -I … PID [seconds]`                                                                                                                                                                                                                                                                                                                               |

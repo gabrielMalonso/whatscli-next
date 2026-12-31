@@ -42,7 +42,16 @@ An account is dragged along its row over the list, also one that is off (owner, 
 
 ## Where the CLI is
 
-The app looks for `whatscli` in `PATH` and in the usual places of programs, and for a Node.js 24.18 or later 24 there, in Homebrew, nvm, fnm, mise and Volta. When it does not find the CLI, the account says so, with a button to show the folder of whatscli-next, which must be built. That folder is kept in `runtimes.json`. The app runs `node FOLDER/dist/src/cli.js --data-dir DIRECTORY start`, and nothing else of it.
+A runtime that is on is always the one used. When there is none, the app takes the first of these:
+
+1. **The folder of whatscli-next that the person chose**, which must be built. It is kept in `runtimes.json`, as `cli`, and runs with the Node.js of the computer. When it is gone the account says so, with a button to show another.
+2. **What came inside the app**: the runtime and its Node.js, always both, in `Contents/Resources/runtime` of the `.app`. When one of its programs is missing, or other users can change it, the account does not turn on: the app takes no other in its place.
+3. **What is installed on the computer**, only in an app that brings none, as the plain executable of `pnpm app` and `pnpm app:build`. The app looks for `whatscli` in `PATH` and in the usual places of programs, and for a Node.js 24.18 or later 24 there, in Homebrew, nvm, fnm, mise and Volta. When it does not find the CLI, the account says so, with a button to show its folder.
+
+It runs `node CLI --data-dir DIRECTORY start`, where `CLI` is `cli.js` inside the app or `dist/src/cli.js` of a folder, and nothing else of it.
+
+- **The CLI of the computer can be of another version** than the runtime inside the app. Both open the same data directory, one at a time. Each ignores what it does not know there, and a runtime refuses, without a change, a database whose [schema](../../../docs/internals/storage.md#schema) is newer than its own: the account then does not turn on. A command that is newer than the runtime that is on is refused by it.
+- **With "Continuar com o app fechado"**, the runtime goes on from inside the `.app`. Do not replace, move or delete the app before you turn that account off, or its runtime can fail.
 
 ## The file
 
@@ -95,13 +104,13 @@ The app asks each runtime to answer when [something changes](../../../docs/inter
 
 The app tells these cases apart, and shows a command for you to copy and run, which it never runs, or a button for what it does itself.
 
-| Case                                        | How it knows                                                                                      |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| SSH failed                                  | `ssh` ended; its last line is shown                                                               |
-| No CLI account at that path (this computer) | The directory does not exist                                                                      |
-| Runtime stopped (this computer)             | The directory exists, and nothing listens on its socket. "Ligar" turns it on                      |
-| No CLI on this computer                     | It is not in the usual places. "Escolher a pasta" shows where it is                               |
-| No account, or runtime stopped (over SSH)   | SSH reports both the same way, so the app says it cannot tell, with a command that can            |
-| No number paired                            | The runtime answers without a linked account                                                      |
-| Runtime too old                             | It ignores an option the app needs. With no chat stored this cannot be seen, and the app connects |
-| Another number                              | The runtime holds an account that is not `expectAccount`                                          |
+| Case                                        | How it knows                                                                                                                      |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| SSH failed                                  | `ssh` ended; its last line is shown                                                                                               |
+| No CLI account at that path (this computer) | The directory does not exist                                                                                                      |
+| Runtime stopped (this computer)             | The directory exists, and nothing listens on its socket. "Ligar" turns it on                                                      |
+| No CLI on this computer                     | It is not in the folder that was chosen or, in an app that brings none, in the usual places. "Escolher a pasta" shows where it is |
+| No account, or runtime stopped (over SSH)   | SSH reports both the same way, so the app says it cannot tell, with a command that can                                            |
+| No number paired                            | The runtime answers without a linked account                                                                                      |
+| Runtime too old                             | It ignores an option the app needs. With no chat stored this cannot be seen, and the app connects                                 |
+| Another number                              | The runtime holds an account that is not `expectAccount`                                                                          |
