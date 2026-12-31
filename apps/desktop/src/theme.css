@@ -373,6 +373,10 @@
   --still: 96px;
   /* One of the photos below an open one. */
   --still-small: 48px;
+  /* A page beside an open PDF, and the column that they are in. */
+  --leaf-width: 84px;
+  --leaf-height: 120px;
+  --leaves-width: 136px;
   /* A file in the text box. */
   --tile: 72px;
   --sticker-size: 190px;

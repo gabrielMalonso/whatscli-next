@@ -1,6 +1,19 @@
+import { readFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { bringEmoji } from './scripts/emoji-font.ts';
+
+/** What a build has of PDF.js and of what is inside it, whose licenses must go with the app. */
+const pdfNotices = [
+  'LICENSE',
+  'standard_fonts/LICENSE_FOXIT',
+  'wasm/LICENSE_JBIG2',
+  'wasm/LICENSE_PDFJS_JBIG2',
+  'wasm/LICENSE_OPENJPEG',
+  'wasm/LICENSE_PDFJS_OPENJPEG',
+  'wasm/LICENSE_QCMS',
+  'wasm/LICENSE_PDFJS_QCMS',
+];
 
 // The port is also in src-tauri/tauri.conf.json.
 export default defineConfig({
@@ -8,6 +21,20 @@ export default defineConfig({
     react(),
     // Before a build and before `pnpm dev`, which so never start without it.
     { name: 'emoji-font', buildStart: () => bringEmoji() },
+    {
+      name: 'pdf-notices',
+      generateBundle() {
+        const texts = [
+          ...pdfNotices.map((name) => `node_modules/pdfjs-dist/${name}`),
+          'src/viewer/pdf/core-js.LICENSE',
+        ].map((path) => `${path}\n\n${readFileSync(path, 'utf8').trim()}\n`);
+        this.emitFile({
+          type: 'asset',
+          fileName: 'assets/pdfjs.LICENSE.txt',
+          source: texts.join(`\n${'='.repeat(80)}\n`),
+        });
+      },
+    },
   ],
   clearScreen: false,
   server: {

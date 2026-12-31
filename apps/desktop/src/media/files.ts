@@ -9,7 +9,7 @@ export type File =
   /** With the bytes that are here so far. */
   | { state: 'waiting'; arrived: number }
   | { state: 'ready'; url: string }
-  /** A text. It has no address, so nothing can open it as a page. */
+  /** A text or a PDF. It has no address, so nothing can open it as a page. */
   | { state: 'held'; blob: Blob }
   | Failed;
 export type Failed = { state: 'failed'; code: string; reason: string };
@@ -249,10 +249,9 @@ export class Files extends Listeners {
       );
       if (entry.ticket !== ticket) return;
       ({ size } = blob);
-      file =
-        entry.request.show === 'text'
-          ? { state: 'held', blob }
-          : { state: 'ready', url: this.source.toUrl(blob) };
+      file = ['text', 'pdf'].includes(entry.request.show ?? '')
+        ? { state: 'held', blob }
+        : { state: 'ready', url: this.source.toUrl(blob) };
     } catch (error) {
       if (entry.ticket !== ticket) return;
       file = failureOf(error);

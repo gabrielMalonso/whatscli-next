@@ -22,7 +22,6 @@ fn main() {
         "choose_downloads",
         "show_downloads",
         "place_for_several",
-        "open_document",
         "open_link",
         "transcribe",
         "set_groq_key",
