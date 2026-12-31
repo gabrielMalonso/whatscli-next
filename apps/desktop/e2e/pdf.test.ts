@@ -98,6 +98,8 @@ scenario(
   async (world) => {
     const page = await world.open();
     await page.resize(1100, 850);
+    const fonts = () => page.run(() => document.fonts.size);
+    const own = await fonts();
     const viewer = await open(world, page, book(300));
     await page.see('1 de 300', viewer);
     const first = await sheet(page, 1);
@@ -142,11 +144,16 @@ scenario(
     near(wide.width, (await drawn(page)).width - 32);
     await page.press('Control', '0');
     await page.see('100%', viewer);
+    // It has that size already, and nothing goes back to this place later.
+    await page.press('Control', '0');
+    await page.click('button', 'Página 297', small);
+    await page.see('297 de 300', viewer);
     await page.click('button', 'Miniaturas', viewer);
     await page.gone('group', 'Miniaturas');
+    await page.see('297 de 300', viewer);
 
     // What is under the mouse stays there.
-    const before = await sheet(page, 298);
+    const before = await sheet(page, 297);
     const mouse = { x: before.left + 200, y: 300 };
     const part = (one: Sheet) => ({
       x: (mouse.x - one.left) / one.width,
@@ -174,7 +181,7 @@ scenario(
     );
     let large = before;
     await until('it, larger and sharp', async () => {
-      large = await sheet(page, 298);
+      large = await sheet(page, 297);
       return large.width > 2.5 * before.width;
     });
     near(part(large).x, part(before).x, 0.005);
@@ -191,13 +198,15 @@ scenario(
 
     await page.press('Control', '0');
     await page.click('button', 'Girar', viewer);
-    const turned = await sheet(page, 298);
+    const turned = await sheet(page, 297);
     assert.ok(turned.width > turned.height);
     assert.ok(turned.ink > 0.3);
     await close(page);
     await until('nothing of it left', () =>
       page.run(() => document.querySelector('canvas, .pages') === null),
     );
+    assert.ok(own > 0);
+    await until('its fonts gone', async () => (await fonts()) === own);
   },
 );
 

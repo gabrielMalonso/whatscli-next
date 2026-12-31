@@ -168,17 +168,24 @@ function Reader({
     const from = room?.top ?? 0;
     return { place: drawn.placeOf(left + x, top + y - from), x, y };
   };
-  /** Around the pointer, or the middle. */
-  const zoomTo = (next: Fit, at?: MouseEvent) => {
+  /** Around the pointer, or the middle, or with a page at the top. */
+  const zoomTo = (next: Fit, at?: MouseEvent, page?: number) => {
     const area = areaRef.current!;
     const drawn = drawnRef.current;
     if (!drawn || !room) return;
     const { left, top } = area.getBoundingClientRect();
     const inner = (area.clientWidth - room.width) / 2;
-    heldRef.current = at
+    const held = at
       ? holdAt(drawn, at.clientX - left - inner, at.clientY - top)
       : holdAt(drawn, room.width / 2, area.clientHeight / 2);
+    if (page !== undefined)
+      Object.assign(held, {
+        place: { page, across: 0.5, down: 0 },
+        y: room.top,
+      });
     wantedRef.current = scaleOf(next, sizes, room);
+    // The same size draws nothing again, and what comes later would go back to this place.
+    heldRef.current = wantedRef.current === scale ? null : held;
     setFit(next);
   };
   const zoomBy = (factor: number, at?: MouseEvent) =>
@@ -186,16 +193,6 @@ function Reader({
   const goTo = (page: number) => {
     if (layout) moveTo(atRef.current.left, layout.boxOf(page).top);
     look();
-  };
-  /** A whole page is the one being read, and not the end of one and the start of another. */
-  const fitTo = (next: 'width' | 'page') => {
-    zoomTo(next);
-    if (next === 'page' && room)
-      heldRef.current = {
-        place: { page: current, across: 0.5, down: 0 },
-        x: room.width / 2,
-        y: room.top,
-      };
   };
   /** The other of the two sizes that fit. */
   const next =
@@ -364,7 +361,10 @@ function Reader({
             type="button"
             className="percent only-icon"
             title={next === 'width' ? 'Ajustar à largura' : 'Ajustar à página'}
-            onClick={() => fitTo(next)}
+            // A whole page is the one being read, not the end of one and the start of another.
+            onClick={() =>
+              zoomTo(next, undefined, next === 'page' ? current : undefined)
+            }
           >
             {Math.round(scale * 100)}%
           </button>

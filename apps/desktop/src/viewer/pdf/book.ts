@@ -4,7 +4,7 @@ import {
   RenderingCancelledException,
   getDocument,
 } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import { sharpness } from './layout.ts';
 import type { Size } from './layout.ts';
 
@@ -12,6 +12,9 @@ import type { Size } from './layout.ts';
 const pxOfPoint = 96 / 72;
 /** One that would take more than a gigabyte is left out, and said to be. */
 const largestImage = 2 ** 28;
+
+/** How long a worker that is busy may take to let go of the document, in ms. */
+const lastMs = 2000;
 
 /** Why a PDF does not open: it asks for a password, or it is not a good one. */
 export type Trouble = 'locked' | 'broken';
@@ -39,9 +42,17 @@ export class Book {
       type: 'module',
     });
     const worker = PDFWorker.create({ port: thread });
+    let task: PDFDocumentLoadingTask | null = null;
+    let closed = false;
+    // Its fonts are in the page, and PDF.js takes them away once the worker answers.
     const close = () => {
-      worker.destroy();
-      thread.terminate();
+      closed = true;
+      const end = () => {
+        worker.destroy();
+        thread.terminate();
+      };
+      const late = new Promise((done) => setTimeout(done, lastMs));
+      Promise.race([task?.destroy(), late]).then(end, end);
     };
     const failed = new Promise<never>((_, reject) => {
       thread.addEventListener('error', () =>
@@ -58,17 +69,18 @@ export class Book {
         return fileOf(filename);
       }
     }
-    const reading = blob.arrayBuffer().then(
-      (data) =>
-        getDocument({
-          data,
-          worker,
-          BinaryDataFactory: Kept,
-          useWorkerFetch: false,
-          enableXfa: false,
-          maxImageSize: largestImage,
-        }).promise,
-    );
+    const reading = blob.arrayBuffer().then((data) => {
+      if (closed) throw new Error('It was closed before it opened');
+      task = getDocument({
+        data,
+        worker,
+        BinaryDataFactory: Kept,
+        useWorkerFetch: false,
+        enableXfa: false,
+        maxImageSize: largestImage,
+      });
+      return task.promise;
+    });
     return {
       opened: Promise.race([reading, failed]).then((file) => new Book(file)),
       close,
