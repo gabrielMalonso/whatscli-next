@@ -11,6 +11,8 @@ The app brings its own newer versions (asked for by the owner on 2026-12-30, wit
 
 **Configurações > Sobre** says which version this is, looks for another one at once, and has "Versões de teste": who turns it on also gets the versions that are not for everyone yet. Who turns it off stays with the version they have until the one for everyone passes it. There is no way back to an older version, because an older app may not know the database of a newer one.
 
+While it looks, "Sobre" says "Procurando…" and then, if there is a newer one, "Baixando a versão nova…". Who clicked "Procurar", or changed "Versões de teste", also hears that there is none, or that nobody answered. The foot of the list stays silent until the version is here.
+
 ## What leaves this computer
 
 Two questions, both to GitHub and equal in every copy of the app: `latest.json` of the latest release or, for who tests, the list of the releases. And the package, from the releases of this repository and from nowhere else. No identifier, no number, no count and not even the version that asks: only the name `WhatsNext`, because GitHub answers nobody without one. As any server, GitHub sees the address of the network.

@@ -14,6 +14,13 @@ export function recipientJid(value: string): string {
   return value;
 }
 
+/** WhatsApp itself writes from it, and takes no answer. */
+const OFFICIAL = '0@s.whatsapp.net';
+
+/** What can be read here and never written to: a recipient, or WhatsApp's own chat. */
+export const readableJid = (value: string): string =>
+  value === OFFICIAL ? value : recipientJid(value);
+
 /** Require the caller to supply the international prefix; never guess country or area code. */
 export function internationalPhone(value: string): string {
   if (!/^\+[1-9]\d{7,14}$/.test(value))

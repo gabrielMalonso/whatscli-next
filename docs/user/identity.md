@@ -8,6 +8,8 @@ node dist/src/cli.js contact --jid '12025550101@s.whatsapp.net'
 node dist/src/cli.js contacts --query 'Example' --limit 20
 ```
 
+**`0@s.whatsapp.net` is the chat where WhatsApp itself writes**, which almost every new account has. `chat`, `messages`, `incoming`, `search`, `starred`, `pinned-messages` and `download` take it, and `chats` lists it as kind `other`. It takes no answer: every command that sends, or changes a chat or a message, refuses it with `INVALID_ARGUMENT`, and so do `contact` and the profile pictures. The CLI does not mark it as read, archive it or pin it, because nobody has checked yet what WhatsApp does with that.
+
 ## Resolve a phone number (`resolve`)
 
 Requires an open connection and `+` followed by 8–15 digits (nonzero start; no punctuation or inferred country codes). It asks what Baileys `onWhatsApp` asks, and keeps WhatsApp's own word.

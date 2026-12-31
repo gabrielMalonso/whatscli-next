@@ -3,6 +3,7 @@ import {
   contactJid,
   expectedAccount,
   internationalPhone,
+  readableJid,
   recipientJid,
 } from './identity.js';
 import type { ContactChange } from './saved-contacts.js';
@@ -389,7 +390,7 @@ export function parseCommand(value: Record<string, unknown>): Command {
     case 'chat':
       return {
         command: value.command,
-        jid: recipientJid(string(value.jid, 'jid')),
+        jid: readableJid(string(value.jid, 'jid')),
       };
     case 'contact':
       return {
@@ -423,7 +424,7 @@ export function parseCommand(value: Record<string, unknown>): Command {
         );
       return {
         command: 'messages',
-        jid: recipientJid(string(value.jid, 'jid')),
+        jid: readableJid(string(value.jid, 'jid')),
         limit: integer(value.limit ?? 20, 1, 100),
         offset: integer(value.offset ?? 0, 0, Number.MAX_SAFE_INTEGER),
         ...(after
@@ -452,7 +453,7 @@ export function parseCommand(value: Record<string, unknown>): Command {
         query: string(value.query, 'query'),
         ...(value.jid === undefined
           ? {}
-          : { jid: recipientJid(string(value.jid, 'jid')) }),
+          : { jid: readableJid(string(value.jid, 'jid')) }),
         limit: integer(value.limit ?? 20, 1, 100),
         offset: integer(value.offset ?? 0, 0, Number.MAX_SAFE_INTEGER),
       };
@@ -461,14 +462,14 @@ export function parseCommand(value: Record<string, unknown>): Command {
         command: value.command,
         ...(value.jid === undefined
           ? {}
-          : { jid: recipientJid(string(value.jid, 'jid')) }),
+          : { jid: readableJid(string(value.jid, 'jid')) }),
         limit: integer(value.limit ?? 20, 1, 100),
         offset: integer(value.offset ?? 0, 0, Number.MAX_SAFE_INTEGER),
       };
     case 'pinned-messages':
       return {
         command: value.command,
-        jid: recipientJid(string(value.jid, 'jid')),
+        jid: readableJid(string(value.jid, 'jid')),
       };
     case 'profile-pictures': {
       const { jids } = value;
@@ -715,7 +716,7 @@ export function parseCommand(value: Record<string, unknown>): Command {
     case 'incoming':
       return {
         command: value.command,
-        jid: recipientJid(string(value.jid, 'jid')),
+        jid: readableJid(string(value.jid, 'jid')),
         afterId:
           value.afterId === undefined
             ? null

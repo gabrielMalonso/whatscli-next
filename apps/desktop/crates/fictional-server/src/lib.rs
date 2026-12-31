@@ -1034,7 +1034,7 @@ impl World {
 }
 
 fn is_person(jid: &str) -> bool {
-    jid.ends_with("@s.whatsapp.net") || jid.ends_with("@lid")
+    (jid.ends_with("@s.whatsapp.net") && jid != meeting::OFFICIAL) || jid.ends_with("@lid")
 }
 
 fn label(field: &str, value: &str, jid: &str) -> Value {

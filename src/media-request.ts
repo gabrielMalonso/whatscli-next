@@ -1,5 +1,5 @@
 import { CommandError } from './errors.js';
-import { recipientJid } from './identity.js';
+import { readableJid, recipientJid } from './identity.js';
 import type { MediaTransfer } from './media-upload.js';
 import { mentionedIn, mentioning } from './mentions.js';
 import type { Mentioned } from './mentions.js';
@@ -300,7 +300,7 @@ export function downloadRequest(
   }
   return {
     command: 'download',
-    jid: recipientJid(string(value.jid, 'jid')),
+    jid: readableJid(string(value.jid, 'jid')),
     messageId: string(value.messageId, 'messageId'),
     ...(stream
       ? streamed

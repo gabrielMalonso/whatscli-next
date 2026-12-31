@@ -1,5 +1,5 @@
 import { CommandError } from './errors.js';
-import { recipientJid } from './identity.js';
+import { readableJid } from './identity.js';
 import { integer, list, string } from './request-fields.js';
 
 /** Opt-in enrichment of messages rows, for a client that draws them. */
@@ -118,7 +118,7 @@ function timeZoneOf(value: unknown): string {
 }
 
 export function datedCommand(value: Record<string, unknown>): DatedCommand {
-  const jid = recipientJid(string(value.jid, 'jid'));
+  const jid = readableJid(string(value.jid, 'jid'));
   if (value.command === 'message-days') {
     const month = string(value.month, 'month');
     if (utcDay(`${month}-01`) === undefined)

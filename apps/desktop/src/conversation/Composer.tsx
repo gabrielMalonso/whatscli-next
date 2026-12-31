@@ -22,7 +22,7 @@ import { Marks, changeEnd, useMentioning } from './Mentioning.tsx';
 import { silent } from './mentions.ts';
 import type { Message } from './message.ts';
 import type { Author } from './Row.tsx';
-import { writable } from './address.ts';
+import { whatsApp, writable } from './address.ts';
 import { useTextBox } from './box.ts';
 import { composing } from './typing.ts';
 import type { Writing } from './writing.ts';
@@ -134,7 +134,11 @@ export function Composer({
   if (!writable(jid))
     return (
       <footer className="composer">
-        <p className="closed">Não dá para escrever nesta conversa.</p>
+        <p className="closed">
+          {jid === whatsApp
+            ? 'Só o WhatsApp escreve nesta conversa.'
+            : 'Não dá para escrever nesta conversa.'}
+        </p>
       </footer>
     );
   // Its number has no room beside the buttons, and is under the mouse.

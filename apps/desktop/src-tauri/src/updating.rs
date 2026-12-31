@@ -83,6 +83,7 @@ pub struct Updates {
     /// `None` where the app cannot change, such as one that was built to try something.
     machine: Option<Machine>,
     told: Mutex<Option<Told>>,
+    looking: Mutex<Option<Looking>>,
     /// One look at a time.
     turn: tauri::async_runtime::Mutex<()>,
     reopens: AtomicBool,
@@ -94,6 +95,17 @@ pub struct Updates {
 pub enum Found {
     /// A newer version waits.
     Newer,
+    Nothing,
+    Unreachable,
+}
+
+/// What the settings say of a look, until a version waits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Looking {
+    Asking,
+    /// There is a newer one, on its way here.
+    Bringing,
     Nothing,
     Unreachable,
 }
@@ -126,6 +138,7 @@ impl Updates {
             version,
             machine,
             told: Mutex::default(),
+            looking: Mutex::default(),
             turn: tauri::async_runtime::Mutex::default(),
             reopens: AtomicBool::default(),
         }
@@ -141,8 +154,13 @@ impl Updates {
         (numbers(&kept.version) > numbers(&self.version)).then_some(kept)
     }
 
-    pub fn told(&self) -> Option<Told> {
-        *self.told.lock().unwrap_or_else(PoisonError::into_inner)
+    /// What the page hears.
+    pub fn message(&self) -> Message {
+        Message::Update {
+            r#type: "update",
+            told: *self.told.lock().unwrap_or_else(PoisonError::into_inner),
+            looking: self.looking(),
+        }
     }
 
     /// What the page should say, from what is on the disk.
@@ -158,10 +176,45 @@ impl Updates {
         told
     }
 
+    fn looking(&self) -> Option<Looking> {
+        *self.looking.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn step(&self, looking: Option<Looking>, changed: &(impl Fn() + Sync)) {
+        *self.looking.lock().unwrap_or_else(PoisonError::into_inner) = looking;
+        changed();
+    }
+
+    /// Looks for a newer version, and calls `changed` at each step. With `answers`, for who asked,
+    /// what came of it stays to be read.
+    async fn look<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        tests: bool,
+        answers: bool,
+        changed: &(impl Fn() + Sync),
+    ) -> Found {
+        let _turn = self.turn.lock().await;
+        self.step(Some(Looking::Asking), changed);
+        let found = self.ask(app, tests, changed).await;
+        let answer = match found {
+            Found::Newer => None,
+            Found::Nothing => Some(Looking::Nothing),
+            Found::Unreachable => Some(Looking::Unreachable),
+        };
+        self.learn();
+        self.step(answer.filter(|_| answers), changed);
+        found
+    }
+
     /// Asks for a newer version than this one, and brings it. What waits is always what is offered
     /// now: one that was taken back does not go in.
-    async fn look<R: Runtime>(&self, app: &AppHandle<R>, tests: bool) -> Found {
-        let _turn = self.turn.lock().await;
+    async fn ask<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        tests: bool,
+        changed: &(impl Fn() + Sync),
+    ) -> Found {
         let address = if tests {
             let source = self.source.clone();
             let list = tauri::async_runtime::spawn_blocking(move || source.for_tests());
@@ -182,7 +235,7 @@ impl Updates {
             Ok(Some(update)) => {
                 let version = &update.version;
                 let has = self.waits().is_some_and(|kept| kept.version == *version);
-                if !has && !self.bring(update).await {
+                if !has && !self.bring(update, changed).await {
                     return Found::Unreachable;
                 }
             }
@@ -203,10 +256,11 @@ impl Updates {
 
     /// False when it did not arrive whole, or there was no room for it. It is only in memory until
     /// its signature was checked.
-    async fn bring(&self, mut update: Update) -> bool {
+    async fn bring(&self, mut update: Update, changed: &(impl Fn() + Sync)) -> bool {
         if numbers(&update.version).is_none() || !self.source.has(update.download_url.as_str()) {
             return true;
         }
+        self.step(Some(Looking::Bringing), changed);
         update.timeout = Some(BRING);
         let size = AtomicU64::new(0);
         let count = |bytes: usize, _| {
@@ -246,18 +300,16 @@ impl Updates {
 }
 
 fn say(app: &AppHandle) {
-    let updates = app.state::<Updates>();
-    let told = updates.learn();
-    tell(app, told);
+    app.state::<Updates>().learn();
+    tell(app);
 }
 
-fn tell(app: &AppHandle, told: Option<Told>) {
+fn tell(app: &AppHandle) {
     let Some(shell) = app.try_state::<Shell>() else {
         return;
     };
     if let Some(channel) = &*shell.listener.lock() {
-        let r#type = "update";
-        let _ = channel.send(Message::Update { r#type, told });
+        let _ = channel.send(app.state::<Updates>().message());
     }
 }
 
@@ -268,14 +320,13 @@ fn wants_tests(app: &AppHandle) -> bool {
     bridge.is_ok_and(|bridge| bridge.preferences().test_versions)
 }
 
-async fn look(app: &AppHandle) -> Found {
+async fn look(app: &AppHandle, answers: bool) -> Found {
     let updates = app.state::<Updates>();
     if !updates.is_on() {
         return Found::Nothing;
     }
-    let found = updates.look(app, wants_tests(app)).await;
-    say(app);
-    found
+    let changed = || tell(app);
+    updates.look(app, wants_tests(app), answers, &changed).await
 }
 
 /// As the app opens, before any account is on: puts in the version that waits. False when that one
@@ -334,7 +385,7 @@ pub fn follow(app: &AppHandle) {
         loop {
             // A clock that was set back counts as another day.
             let is_done = last.is_some_and(|last| last.elapsed().is_ok_and(|past| past < DAY));
-            if !is_done && tauri::async_runtime::block_on(look(&app)) != Found::Unreachable {
+            if !is_done && tauri::async_runtime::block_on(look(&app, false)) != Found::Unreachable {
                 last = Some(SystemTime::now());
             }
             std::thread::sleep(HOUR);
@@ -348,7 +399,7 @@ pub fn change_channel(app: AppHandle) {
         let updates = app.state::<Updates>();
         updates.let_go();
         say(&app);
-        look(&app).await;
+        look(&app, true).await;
     });
 }
 
@@ -380,11 +431,12 @@ pub fn about_app(updates: State<'_, Updates>) -> About {
 
 /// The person does not wait for tomorrow.
 #[tauri::command]
-pub async fn look_for_update(app: AppHandle) -> Result<Found, Failure> {
+pub async fn look_for_update(app: AppHandle) -> Result<(), Failure> {
     if !app.state::<Updates>().is_on() {
         return Err(Fault::NotAllowed.into());
     }
-    Ok(look(&app).await)
+    look(&app, true).await;
+    Ok(())
 }
 
 /// Ends the app and opens it again, and the version that waits goes in then. Never while something
@@ -397,7 +449,7 @@ pub async fn restart_to_update(app: AppHandle, shell: State<'_, Shell>) -> Resul
     let updates = app.state::<Updates>();
     let Some(kept) = updates.waits() else {
         // The one that failed was not what it said, and is gone.
-        look(&app).await;
+        look(&app, true).await;
         return Ok(());
     };
     let kept = Kept {
@@ -408,7 +460,7 @@ pub async fn restart_to_update(app: AppHandle, shell: State<'_, Shell>) -> Resul
     if updates.machine.is_none() {
         let told = Some(Told::Failed);
         *updates.told.lock().unwrap_or_else(PoisonError::into_inner) = told;
-        tell(&app, told);
+        tell(&app);
         return Ok(());
     }
     updates.reopens.store(true, Ordering::Relaxed);
@@ -442,6 +494,8 @@ mod tests {
         app: App<MockRuntime>,
         updates: Updates,
         asked: Arc<Mutex<Vec<String>>>,
+        /// What the settings said, one after the other.
+        steps: Mutex<Vec<Option<Looking>>>,
         folder: PathBuf,
     }
 
@@ -508,12 +562,15 @@ mod tests {
                 app,
                 updates,
                 asked,
+                steps: Mutex::default(),
                 folder,
             }
         }
 
         fn look(&self, tests: bool) -> Found {
-            let look = self.updates.look(self.app.handle(), tests);
+            let (updates, steps) = (&self.updates, &self.steps);
+            let changed = || steps.lock().unwrap().push(updates.looking());
+            let look = self.updates.look(self.app.handle(), tests, true, &changed);
             tauri::async_runtime::block_on(look)
         }
 
@@ -570,6 +627,34 @@ mod tests {
                 "{request}"
             );
             assert!(!request.contains("0.1.0"));
+        }
+    }
+
+    #[test]
+    fn each_step_of_a_look_is_said() {
+        use Looking::{Asking, Bringing, Nothing, Unreachable};
+        let world = World::new("steps", offers("0.2.0", SIGNATURE, PACKAGE));
+        world.look(false);
+        let brought = [Some(Asking), Some(Bringing), None];
+        assert_eq!(*world.steps.lock().unwrap(), brought);
+        // It is here already.
+        world.look(false);
+        assert_eq!(world.steps.lock().unwrap()[3..], [Some(Asking), None]);
+        for (name, version, package, last) in [
+            ("steps-none", "0.1.0", PACKAGE, &[Nothing][..]),
+            ("steps-cut", "0.2.0", b"cut", &[Bringing, Unreachable]),
+        ] {
+            let world = World::new(name, offers(version, SIGNATURE, package));
+            world.look(false);
+            let steps: Vec<_> = world
+                .steps
+                .lock()
+                .unwrap()
+                .iter()
+                .flatten()
+                .copied()
+                .collect();
+            assert_eq!((steps[0], &steps[1..]), (Asking, last), "{name}");
         }
     }
 
@@ -649,9 +734,11 @@ mod tests {
             Source::at("http://127.0.0.1:1"),
         );
         for tests in [false, true] {
-            let look = nowhere.look(world.app.handle(), tests);
+            let look = nowhere.look(world.app.handle(), tests, false, &|| ());
             assert_eq!(tauri::async_runtime::block_on(look), Found::Unreachable);
             assert_eq!(world.waits().as_deref(), Some("0.2.0"));
+            // Nobody asked, so nothing is said of it.
+            assert_eq!(nowhere.looking(), None);
         }
     }
 }
