@@ -79,7 +79,7 @@ export const refusals: Record<string, string> = {
   'upload-mismatch': 'o arquivo não chegou inteiro.',
   'unsupported-media-type': 'este tipo de arquivo não pode ser enviado assim.',
   NOT_CONNECTED: 'esta conta não está conectada.',
-  NOT_RUNNING: 'a conta está desligada.',
+  NOT_RUNNING: 'a conta não respondeu. Ela pode estar desligada.',
   ACCOUNT_MISMATCH: 'o número conectado aqui não é o esperado.',
   TIMEOUT: 'a conta demorou demais para aceitar o pedido.',
 };
