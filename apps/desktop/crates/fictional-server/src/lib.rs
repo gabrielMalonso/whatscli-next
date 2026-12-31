@@ -12,6 +12,7 @@ mod phone;
 mod pictures;
 mod pinning;
 mod queue;
+mod relinking;
 mod sending;
 mod serving;
 mod starring;
@@ -93,6 +94,7 @@ pub struct World {
     online: bool,
     /// Heard by the requests that wait for an event, and how many do.
     logged: watch::Sender<()>,
+    out: relinking::Out,
     waits: usize,
     stopping: bool,
     pid: u32,
@@ -176,6 +178,7 @@ impl World {
             read_receipts: true,
             online: true,
             logged: watch::Sender::default(),
+            out: relinking::Out::default(),
             waits: 0,
             stopping: false,
             pid: std::process::id(),
@@ -850,6 +853,10 @@ impl World {
                     return answer;
                 }
             },
+            "relink" | "pair-qr" | "pair-code" => match self.linking(&request) {
+                Ok(data) => data,
+                Err(code) => return refuse(code, "Not now"),
+            },
             "request" => self.request(text("key")).unwrap_or_default(),
             _ => return refuse("INVALID_ARGUMENT", "Unknown command"),
         };
@@ -860,10 +867,7 @@ impl World {
             "running": true,
             "pid": self.pid,
             "connection": if self.online { "open" } else { "close" },
-            "recovery": {
-                "state": "open", "reason": null, "code": null, "attempt": 0,
-                "nextRetryAt": null, "since": self.journal[0]["at"],
-            },
+            "recovery": self.recovery(),
             "receiveContinuity": {
                 "status": "unproven",
                 "lastInterruption": { "at": self.journal[0]["at"], "reason": "runtime-start" },
@@ -901,12 +905,13 @@ impl World {
                 "preferenceWatchDegraded": false,
             },
             "hasLinkedCredentials": true,
+            "qrAvailable": self.has_qr(),
+            "relink": self.relink(),
             "registered": true,
             "accountJid": format!("{}:1@s.whatsapp.net", self.number),
             "accountLid": format!("9000{}000:1@lid", self.base),
             "allowedJid": null,
             "networkEnabled": true,
-            "qrAvailable": false,
             "protocol": {
                 "unhandledStanzas": {}, "demandedAcks": {},
                 "offlinePending": null, "offlineSyncStalled": false,

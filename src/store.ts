@@ -100,6 +100,7 @@ import type {
 } from './store-types.js';
 import { MessagePins } from './store-message-pins.js';
 import { Stars, withoutStar } from './store-stars.js';
+import { withoutOldState } from './relinked-history.js';
 import { UnreadNumber } from './store-unread.js';
 import { VoicePlays } from './voice-plays.js';
 
@@ -986,6 +987,8 @@ export class Store {
       )
         this.observeMessage({ ...message, key: message.key }, false);
     if (source === 'update') chat = withoutPinArrival(chat);
+    if (source === 'history')
+      chat = withoutOldState(this.chatViews, this, chat);
     if (source === 'update' && this.evidence.coveredIncrement(chat)) {
       // The own device already read these messages: not a new unread one.
       chat = { ...chat };

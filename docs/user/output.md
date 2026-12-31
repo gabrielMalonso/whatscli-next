@@ -50,6 +50,7 @@ Every CLI command writes one minified compact JSON object to stdout (diagnostics
 - **`favorite-sticker`**, and **`request`** of one: `operation: {kind: "favorite-sticker", value, sha256}`, with `jid` and `target` when a message named the sticker (`sha256` is then its [name](sending.md#stickers-the-account-has-stickers), and otherwise the one that was asked for), `messageId: null`, and `appStateResponse` as a mark has. `value: false` takes it out.
 - **`group`**: `data` unchanged, with `communityAnnouncements` (`null` when it is not known) and with [its members](history.md#a-group-group) only with `--members`; their `contact.labels` omit `observedAt`, `source`, and own `jid`.
 - **`media delete-all`**: `data.deletedFiles`, `data.deletedBytes` and `data.deletedProfilePictures` beside the fields of `media status`.
+- **`relink`**: `{relink}`, and with `--cancel` also `cancelled`. `status.data.relink` has the [same value](../operations/runtime.md#linking-the-account-again), and is `null` for an account that is not out.
 - **All other commands** (`send*`, `request`, `download`, `media`, `backup`, `events`, `pair`, `observability`): `data` unchanged.
 
 ### `media`

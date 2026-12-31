@@ -19,6 +19,7 @@ use crate::cli::Trouble;
 use crate::help::{self, Help, Next};
 use crate::journal::Beat;
 use crate::media::{Media, MediaRequest, fetch};
+use crate::number::account_number;
 use crate::power::Power;
 use crate::private::socket_path;
 use crate::protocol::{
@@ -86,6 +87,7 @@ struct Link {
 struct Read {
     sequence: u64,
     online: bool,
+    out: bool,
     /// Whether the runtime knows how to wait for a change.
     waited: bool,
 }
@@ -98,6 +100,8 @@ pub struct Account {
     current: Mutex<(AccountState, Option<Link>)>,
     /// Why the app could not turn its runtime on.
     trouble: Mutex<Option<Trouble>>,
+    /// The app turned its runtime on.
+    is_own: AtomicBool,
     /// Actions that wait for their answer.
     acting: AtomicUsize,
     calls: Semaphore,
@@ -146,6 +150,7 @@ impl Account {
             sink,
             current: Mutex::new((state, None)),
             trouble: Mutex::default(),
+            is_own: AtomicBool::default(),
             acting: AtomicUsize::new(0),
             calls: Semaphore::new(CALLS),
             actions: Semaphore::new(ACTIONS),
@@ -249,7 +254,9 @@ impl Account {
         };
         let trouble = power.on(directory).await.err();
         *self.trouble() = trouble;
-        self.change(|(state, _)| state.outside = trouble.is_none() && !power.owns(directory));
+        let is_own = power.owns(directory);
+        self.is_own.store(is_own, Ordering::Relaxed);
+        self.change(|(state, _)| state.outside = trouble.is_none() && !is_own);
         self.wake.notify_one();
     }
 
@@ -280,7 +287,8 @@ impl Account {
             _ => Status::Offline,
         };
         let trouble = *self.trouble();
-        let help = help::runtime(&self.settings, directory, fault, trouble);
+        let is_own = self.is_own.load(Ordering::Relaxed);
+        let help = help::runtime(&self.settings, directory, fault, trouble, is_own);
         self.set(status, None, Some(help), None);
     }
 
@@ -382,9 +390,13 @@ impl Account {
             pid: answer.pid,
         };
         let Read {
-            sequence, online, ..
+            sequence,
+            online,
+            out,
+            ..
         } = self.journal(&link, 0, None).await?;
-        self.set(Status::Connected, Some(online), None, Some(link));
+        let help = self.out(&link, out).await?;
+        self.set(Status::Connected, Some(online), help, Some(link));
         self.beats.send_replace(Beat::now(sequence));
         Ok(sequence)
     }
@@ -472,8 +484,12 @@ impl Account {
                 at_once = true;
                 continue;
             }
+            let help = match self.out(&link, read.out).await {
+                Ok(help) => help,
+                Err(fault) => return fault,
+            };
             if self.link().as_ref() == Some(&link) {
-                self.set(Status::Connected, Some(read.online), None, Some(link));
+                self.set(Status::Connected, Some(read.online), help, Some(link));
                 self.beats.send_replace(beat);
             }
             let moved = read.sequence != known;
@@ -495,6 +511,26 @@ impl Account {
                 options.rest
             };
             is_moving = moved;
+        }
+    }
+
+    /// Whether the phone can link this computer again, once WhatsApp took it out. Only of an account
+    /// of this machine, and only when the runtime heard it from WhatsApp itself.
+    async fn out(&self, link: &Link, out: bool) -> Result<Option<Help>, Fault> {
+        if !out || self.directory().is_none() {
+            return Ok(None);
+        }
+        let number = Some(self.number());
+        let answer = self
+            .ask(&link.socket, &ReadCommand::Status {}, number)
+            .await?;
+        let status: HashMap<String, Box<RawValue>> =
+            serde_json::from_str(answer.data.get()).map_err(|_| Fault::Protocol)?;
+        match status.get("relink") {
+            Some(relink) if relink.get() == "null" => Ok(None),
+            // From before it could. One of the app's own only has to be turned on again.
+            None if self.is_own.load(Ordering::Relaxed) => Err(Fault::Outdated),
+            _ => Ok(Some(help::out())),
         }
     }
 
@@ -528,6 +564,7 @@ impl Account {
         Ok(Read {
             sequence: entries.last().map_or(after, |entry| entry.sequence),
             online: answer.online,
+            out: answer.out,
             waited: answer.waited,
         })
     }
@@ -750,32 +787,4 @@ impl Drop for Acting<'_> {
 /// The request is right, so a runtime that calls it wrong does not know it yet.
 fn is_unknown(failed: &Failed) -> bool {
     failed.fault == Fault::Refused("INVALID_ARGUMENT") && failed.reason.is_none()
-}
-
-/// The number of a linked account's own PN JID. A LID is never read as a number.
-pub(crate) fn account_number(jid: &str) -> Option<&str> {
-    let user = jid.strip_suffix("@s.whatsapp.net")?;
-    let (number, device) = user.split_once(':').unwrap_or((user, "0"));
-    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
-    (digits(number) && digits(device)).then_some(number)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::account_number;
-
-    #[test]
-    fn reads_only_a_phone_number_jid() {
-        assert_eq!(
-            account_number("12025550100:3@s.whatsapp.net"),
-            Some("12025550100")
-        );
-        assert_eq!(
-            account_number("12025550100@s.whatsapp.net"),
-            Some("12025550100")
-        );
-        assert_eq!(account_number("12025550100@lid"), None);
-        assert_eq!(account_number("12025550100"), None);
-        assert_eq!(account_number("12025550100:x@s.whatsapp.net"), None);
-    }
 }

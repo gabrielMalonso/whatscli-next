@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import type { ReactNode } from 'react';
 import { finishPairing, openAddress } from '../bridge.ts';
 import { Trouble } from '../settings/controls.tsx';
 import { ByNumber, Failed, isStopped, Square, usePairing } from './Adding.tsx';
@@ -46,34 +47,50 @@ export function First({
           <Failed title="WhatsNext" failure={failure} onAgain={again} />
         </div>
       ) : step.step === 'linking' ? (
-        <div className="step">
-          <h1>Conectando…</h1>
-          <span className="blank" role="status" />
-        </div>
+        <Linking />
       ) : typing ? (
         <div className="step">
           <ByNumber key={over} ready={step.step === 'qr'} />
           {other}
         </div>
       ) : (
-        <div className="scan">
-          <Square step={step} onAgain={again} />
-          <div>
-            <h1>Leia com o celular</h1>
-            <ol>
-              <li>Abra o WhatsApp no celular</li>
-              <li>
-                Toque em <b>Dispositivos conectados</b> e em{' '}
-                <b>Conectar dispositivo</b>
-              </li>
-              <li>Aponte para este código</li>
-            </ol>
-            {other}
-          </div>
-        </div>
+        <Scan step={step} onAgain={again}>
+          {other}
+        </Scan>
       )}
       <About />
     </main>
+  );
+}
+
+export const Linking = () => (
+  <div className="step">
+    <h1>Conectando…</h1>
+    <span className="blank" role="status" />
+  </div>
+);
+
+/** The QR, and beside it what to do. */
+export function Scan({
+  children,
+  ...square
+}: Parameters<typeof Square>[0] & { children: ReactNode }) {
+  return (
+    <div className="scan">
+      <Square {...square} />
+      <div>
+        <h1>Leia com o celular</h1>
+        <ol>
+          <li>Abra o WhatsApp no celular</li>
+          <li>
+            Toque em <b>Dispositivos conectados</b> e em{' '}
+            <b>Conectar dispositivo</b>
+          </li>
+          <li>Aponte para este código</li>
+        </ol>
+        {children}
+      </div>
+    </div>
   );
 }
 
