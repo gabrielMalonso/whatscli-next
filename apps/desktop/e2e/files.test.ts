@@ -624,13 +624,13 @@ scenario(
 
     // Of the others, the arrows start none, and a click starts one.
     await page.click('button', 'Anterior', viewer);
-    await page.see('balao-murcho.mp4', viewer);
+    await page.see('balao-murcho.mov', viewer);
     await page.find('button', 'Tocar o vídeo', viewer);
     await page.press('ArrowRight');
     await page.see('Passeio de balão.webm', viewer);
     assert.equal(await video(), null);
     await page.press('ArrowLeft');
-    await page.see('balao-murcho.mp4', viewer);
+    await page.see('balao-murcho.mov', viewer);
     const others = await page.find('group', 'Fotos e vídeos', viewer);
     await page.clickOn(
       await page.run(
@@ -645,7 +645,7 @@ scenario(
     await page.type(' ');
     const says = () => page.sees('O vídeo não abriu.', viewer);
     await until('that it does not play', says, 30_000);
-    await page.find('button', 'Baixar balao-murcho.mp4', viewer);
+    await page.find('button', 'Baixar balao-murcho.mov', viewer);
     // A busy WebKit at times tells no error, and only that nothing more comes.
     await page.run(() =>
       addEventListener(
@@ -663,5 +663,8 @@ scenario(
     });
     await page.press('Escape');
     await page.gone('dialog', 'Vídeo');
+    // The card of that MOV opens it as well.
+    await page.click('button', /^Abrir balao-murcho\.mov/);
+    await page.see('balao-murcho.mov', await page.find('dialog', 'Vídeo'));
   },
 );
