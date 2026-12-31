@@ -112,6 +112,7 @@ fn type_of(show: Show, bytes: &[u8]) -> Option<&'static str> {
         Show::Audio if at(0, b"OggS") => Some("audio/ogg"),
         Show::Audio if at(4, b"ftyp") => Some("audio/mp4"),
         Show::Audio if at(0, b"ID3") => Some("audio/mpeg"),
+        Show::Video if at(4, b"ftypqt  ") => Some("video/quicktime"),
         Show::Video if at(4, b"ftyp") => Some("video/mp4"),
         Show::Video if at(0, b"\x1a\x45\xdf\xa3") => Some("video/webm"),
         Show::Pdf if at(0, b"%PDF-") => Some("application/pdf"),
@@ -248,6 +249,8 @@ mod tests {
         assert_eq!(type_of(Show::Audio, b"\xff\xf1\x50"), Some("audio/aac"));
         let mp4 = b"\0\0\0\x20ftypisom";
         assert_eq!(type_of(Show::Video, mp4), Some("video/mp4"));
+        let mov = b"\0\0\0\x14ftypqt  ";
+        assert_eq!(type_of(Show::Video, mov), Some("video/quicktime"));
         let webm = b"\x1a\x45\xdf\xa3\x01";
         assert_eq!(type_of(Show::Video, webm), Some("video/webm"));
         for other in [

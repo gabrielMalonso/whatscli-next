@@ -57,6 +57,7 @@ const SHEET: &[u8] = b"fruta;caixas\nlimao;12\nabacaxi;7\n";
 /// 40 MB, to see how a save goes and to stop it.
 static LONG_SHEET: LazyLock<Vec<u8>> = LazyLock::new(|| SHEET.repeat(40_000_000 / SHEET.len()));
 const BROKEN_CLIP: &[u8] = b"\0\0\0\x20ftyp and nothing that follows";
+const BROKEN_FILM: &[u8] = b"\0\0\0\x14ftypqt  and nothing that follows";
 /// Base64 of a tiny JPEG of each, as the runtime gives a thumbnail.
 const TALL_THUMB: &str = include_str!("../media/tall-thumb.txt");
 const WIDE_THUMB: &str = include_str!("../media/wide-thumb.txt");
@@ -259,9 +260,9 @@ pub fn film() -> Value {
     document("Passeio de balão.webm", "video/webm", NOTE, None)
 }
 
-/// Its first bytes are of a video, and nothing can play it.
+/// Its first bytes are of a video of an iPhone, and nothing can play it.
 pub fn broken_film() -> Value {
-    document("balao-murcho.mp4", "video/mp4", BROKEN_CLIP, None)
+    document("balao-murcho.mov", "video/quicktime", BROKEN_FILM, None)
 }
 
 fn is(message: &Value, kind: &str) -> bool {
@@ -360,7 +361,7 @@ fn bytes_of(message: &Value) -> Option<&'static [u8]> {
         ("ptvMessage", NOTE),
         ("documentMessage", WIDE),
         ("documentMessage", NOTE),
-        ("documentMessage", BROKEN_CLIP),
+        ("documentMessage", BROKEN_FILM),
         ("documentMessage", PAPER),
         ("documentMessage", PRETENDER),
         ("documentMessage", SHEET),
