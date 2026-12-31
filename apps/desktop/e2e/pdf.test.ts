@@ -126,18 +126,21 @@ scenario(
     const [from, to] = await page.run(async () => {
       const area = document.querySelector('.pages')!;
       const from = area.scrollTop;
-      let heard = 0;
+      const button = document.querySelector<HTMLElement>(
+        '.viewer button[aria-label="Miniaturas"]',
+      )!;
       await new Promise<void>((done) => {
-        new ResizeObserver(() => {
-          if (++heard !== 2) return;
+        const { clientWidth } = area;
+        const observer = new ResizeObserver(() => {
+          // The first time is only because it starts to look.
+          if (area.clientWidth === clientWidth) return button.click();
+          observer.disconnect();
           area.dispatchEvent(
             new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }),
           );
           setTimeout(done, 300);
-        }).observe(area);
-        document
-          .querySelector<HTMLElement>('.viewer [aria-label="Miniaturas"]')!
-          .click();
+        });
+        observer.observe(area);
       });
       return [from, area.scrollTop];
     });
