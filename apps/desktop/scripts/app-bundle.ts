@@ -3,7 +3,7 @@
  *
  *   pnpm app:build && pnpm app:bundle
  *
- * On macOS it makes `target/release/bundle/macos/whatscli-desktop.app`, without a signature of
+ * On macOS it makes `target/release/bundle/macos/WhatsNext.app`, without a signature of
  * Apple. On Linux, `target/release/bundle/linux`, only to test the same thing there. The app finds
  * them in the folder `runtime` of its resources (`embedded` in `src-tauri/src/main.rs`).
  */
@@ -84,6 +84,24 @@ run('pnpm', ['bundle'], repository);
 cpSync(join(repository, 'bundle'), runtime, { recursive: true });
 await bringNode();
 
+/** Every size that macOS asks for. The largest is twice that of the picture that there is. */
+function makeIcon(): string {
+  const sizes = join(work, 'icon.iconset');
+  rmSync(sizes, { recursive: true, force: true });
+  mkdirSync(sizes);
+  for (const size of [16, 32, 128, 256, 512])
+    for (const scale of [1, 2]) {
+      const pixels = String(size * scale);
+      const name = `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`;
+      const picture = join(root, 'src-tauri/icons/icon.png');
+      const out = join(sizes, name);
+      run('sips', ['-z', pixels, pixels, picture, '--out', out], work);
+    }
+  const icon = join(work, 'icon.icns');
+  run('iconutil', ['-c', 'icns', sizes, '-o', icon], work);
+  return icon;
+}
+
 let app: string;
 let resources: string;
 if (process.platform === 'darwin') {
@@ -91,6 +109,7 @@ if (process.platform === 'darwin') {
   // too, and it would then use them.
   const bundle = {
     active: true,
+    icon: [makeIcon()],
     macOS: { files: { 'Resources/runtime': runtime } },
   };
   const config = JSON.stringify({ bundle });
@@ -99,11 +118,11 @@ if (process.platform === 'darwin') {
     ['tauri', 'bundle', '--bundles', 'app', '--config', config],
     root,
   );
-  app = join(release, 'bundle/macos/whatscli-desktop.app');
+  app = join(release, 'bundle/macos/WhatsNext.app');
   resources = join(app, 'Contents/Resources');
 } else {
   app = join(release, 'bundle/linux');
-  resources = join(app, 'lib/whatscli-desktop');
+  resources = join(app, 'lib/WhatsNext');
   rmSync(app, { recursive: true, force: true });
   mkdirSync(join(app, 'bin'), { recursive: true });
   mkdirSync(dirname(resources), { recursive: true });
