@@ -55,11 +55,13 @@ export function WithAdding({
 
 /**
  * Links an account from its start, or, when it does not `begin` by itself, once `again` is called.
- * With `enter`, always the same function, the account needs no name from the person.
+ * With `enter`, always the same function, the account needs no name from the person. `link`, the
+ * same, begins.
  */
 export function usePairing(
   begins = true,
   enter?: (number: string) => Promise<void>,
+  link = pair,
 ) {
   const [step, setStep] = useState<PairingStep>({
     step: begins ? 'waiting' : 'paused',
@@ -74,7 +76,7 @@ export function usePairing(
     const fail = (error: unknown) => {
       if (here) setFailure(failureOf(error));
     };
-    pair((next) => {
+    link((next) => {
       if (!here) return;
       if (next.step === 'code-over') setOver((count) => count + 1);
       else if (next.step === 'linked' && enter) {
@@ -85,7 +87,7 @@ export function usePairing(
     return () => {
       here = false;
     };
-  }, [turn, enter]);
+  }, [turn, enter, link]);
   const again = () => {
     setFailure(null);
     setStep({ step: 'waiting' });
@@ -219,6 +221,17 @@ function Qr({ png }: { png: string }) {
   return <img ref={image} className="qr" alt="QR code para ler no celular" />;
 }
 
+/** To type in the phone, in place of the QR. */
+export const Code = ({ code }: { code: string }) => (
+  <>
+    <h2>Digite no celular</h2>
+    <output className="code">
+      {code.slice(0, 4)}-{code.slice(4)}
+    </output>
+    <Where />
+  </>
+);
+
 /** What the person types: digits, with or without what is usual between them. */
 const digitsOf = (typed: string): string => typed.replace(/[\s()+.-]/g, '');
 
@@ -231,16 +244,7 @@ export function ByNumber({ ready }: { ready: boolean }) {
     const phone = digitsOf(field.current!.value);
     void run(async () => setCode(await codeFor(phone)));
   };
-  if (code !== null)
-    return (
-      <>
-        <h2>Digite no celular</h2>
-        <output className="code">
-          {code.slice(0, 4)}-{code.slice(4)}
-        </output>
-        <Where />
-      </>
-    );
+  if (code !== null) return <Code code={code} />;
   return (
     <form onSubmit={ask}>
       <h2>Número da conta</h2>

@@ -213,11 +213,14 @@ export function chatChangeQueue({
   /** WhatsApp has nothing of the patch: the change is as it was before it. */
   function notTaken(change: Waiting, again: boolean): void {
     sending.delete(change);
+    if (waiting.get(change.key) !== change) return;
     changes.notTaken(change, --change.attempts, again);
     if (!again) later(change);
   }
   function outcome(change: Waiting, returned: boolean, error: unknown): void {
     sending.delete(change);
+    // Given up while it was on its way.
+    if (waiting.get(change.key) !== change) return;
     const { attempts } = change;
     if (changes.answered(change, returned)) {
       waiting.delete(change.key);
@@ -402,6 +405,11 @@ export function chatChangeQueue({
     /** Cheap enough to call after every event. */
     wake(): void {
       if (waiting.size && !running) queueMicrotask(() => void drain());
+    },
+    /** None of them is ever sent. Joins the transaction around it. */
+    giveUp(reason: string): void {
+      for (const change of [...waiting.values()])
+        end(change, { status: 'stopped', attempts: change.attempts, reason });
     },
     stop(): void {
       stopped = true;

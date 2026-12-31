@@ -114,6 +114,7 @@ export const status = {
   allowedJid: null,
   networkEnabled: true,
   qrAvailable: false,
+  relink: null,
   issueHistory,
 };
 
