@@ -49,6 +49,8 @@ fn accounts() -> PathBuf {
 #[derive(Clone, Copy, PartialEq)]
 enum Phone {
     Nothing,
+    /// WhatsApp was not reached this many times in a row, with an account that is linked or not.
+    Unreached(u64, bool),
     Read,
     Confirmed(&'static str),
 }
@@ -126,6 +128,9 @@ impl Test {
             }
             let data = match (request["command"].as_str().unwrap(), phone) {
                 ("status", Phone::Nothing) => json!({ "qrAvailable": true }),
+                ("status", Phone::Unreached(_, linked)) => {
+                    json!({ "hasLinkedCredentials": linked })
+                }
                 ("status", Phone::Read) => json!({ "hasLinkedCredentials": true }),
                 ("status", Phone::Confirmed(number)) => json!({
                     "hasLinkedCredentials": true,
@@ -142,8 +147,15 @@ impl Test {
                 _ => json!({}),
             };
             let open = matches!(phone, Phone::Confirmed(_));
+            let recovery = match phone {
+                Phone::Unreached(attempt, _) => json!({
+                    "state": "waiting-retry", "attempt": attempt,
+                    "reason": "connection-lost-or-timed-out",
+                }),
+                _ => Value::Null,
+            };
             line(json!({
-                "id": request["id"], "ok": true, "pid": 1, "data": data,
+                "id": request["id"], "ok": true, "pid": 1, "data": data, "recovery": recovery,
                 "connection": if open { "open" } else { "connecting" },
             }))
         };
@@ -254,4 +266,64 @@ async fn an_account_that_the_app_has_is_not_added_twice_and_the_one_there_stays_
     assert_eq!(count(&there, "unlink") + count(&there, "stop"), 0);
     assert!(app.bridge.stop_pairing().await);
     assert_eq!(app.bridge.states().len(), 1);
+}
+
+#[tokio::test]
+async fn without_a_connection_it_says_so_and_goes_on_by_itself() {
+    let test = Test::new().await;
+    let app = App::start(vec![], test.options());
+    let last = |step: &Step| test.steps.lock().unwrap().last() == Some(step);
+    let (paired, ()) = tokio::join!(test.pair(&app), async {
+        test.does(Phone::Unreached(1, false));
+        let seen = test.runtime("app-1").await;
+        // Once is also how the last QR of a connection ends.
+        until("two looks", || count(&seen, "status") > 2).await;
+        assert!(!test.told(&Step::Offline));
+        test.does(Phone::Unreached(2, false));
+        until("no connection", || test.told(&Step::Offline)).await;
+        test.does(Phone::Nothing);
+        until("the QR", || test.told(&qr())).await;
+        // The code that was asked for went with the connection.
+        test.does(Phone::Unreached(3, false));
+        until("the end of the code", || test.told(&Step::CodeOver)).await;
+        // The phone read it, and WhatsApp cannot be reached as the account.
+        test.does(Phone::Read);
+        until("the phone", || last(&Step::Linking)).await;
+        test.does(Phone::Unreached(2, true));
+        until("no connection again", || last(&Step::Offline)).await;
+        test.does(Phone::Confirmed(NEW));
+    });
+    assert_eq!(paired, Ok(()));
+    let number = NEW.to_owned();
+    assert!(test.told(&Step::Linked { number }));
+}
+
+#[tokio::test]
+async fn hidden_for_long_it_asks_for_no_more_qrs_but_ends_what_the_phone_began() {
+    let test = Test::new().await;
+    let options = Options {
+        pairing_hidden: Duration::from_millis(1500),
+        ..test.options()
+    };
+    let app = App::start(vec![], options);
+    let (paired, seen) = tokio::join!(test.pair(&app), async {
+        let seen = test.runtime("app-1").await;
+        until("the QR", || test.told(&qr())).await;
+        app.bridge.set_visible(false);
+        seen
+    });
+    assert_eq!(paired, Ok(()));
+    assert!(test.told(&Step::Paused));
+    assert_eq!(count(&seen, "stop"), 1);
+    // Nothing was linked, and the person can ask again.
+    assert!(app.bridge.stop_pairing().await);
+    test.does(Phone::Read);
+    let (paired, ()) = tokio::join!(test.pair(&app), async {
+        until("the phone", || test.told(&Step::Linking)).await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        test.does(Phone::Confirmed(NEW));
+    });
+    assert_eq!(paired, Ok(()));
+    let number = NEW.to_owned();
+    assert!(test.told(&Step::Linked { number }));
 }

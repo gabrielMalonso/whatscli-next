@@ -8,7 +8,7 @@ Status: early work. It shows the state of each account, its chats as WhatsApp We
 
 ## Requirements
 
-For an account on this machine, the `.app` needs nothing else: it brings the runtime and its Node.js, and [adds the account](docs/accounts.md#adding-one). The plain executable brings neither, and uses the [CLI installed](../../README.md#quick-start) here.
+For an account on this machine, the `.app` needs nothing else: it brings the runtime and its Node.js, and [opens at the QR](docs/accounts.md#the-first-one) while it has no account. The plain executable brings neither, and uses the [CLI installed](../../README.md#quick-start) here.
 
 For an account on another machine you need, there, the CLI installed, the account [paired](../../docs/user/getting-started.md#pair-your-account) and its runtime running, and here `ssh HOST` working without a password prompt.
 
@@ -20,7 +20,9 @@ To build it: macOS or Linux, Node.js 24.18+ (24.x), pnpm 10.24.0, and Rust throu
 
 ## Install and use
 
-List your accounts in a [private settings file](docs/accounts.md#the-file), then:
+Without an account, the app opens at [the QR of the first one](docs/accounts.md#the-first-one). Those that are there already, also on other machines, go in a [private settings file](docs/accounts.md#the-file).
+
+To build and open it:
 
 ```sh
 cd apps/desktop

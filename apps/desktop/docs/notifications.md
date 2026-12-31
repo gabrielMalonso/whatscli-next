@@ -4,6 +4,8 @@ While the app is open, also hidden or behind another window, a message that arri
 
 Like WhatsApp, a notification says who wrote and what: the text in one line, or a photo, audio or file in few words, as the list does. In a group the title is the group's name and the text starts with the person. A mention is the name that the runtime knows for that person, or `@contato`, never a number; names are looked up for the first ten of a message. A runtime from before `mentions` does not say who is mentioned: then groups show `@contato`, and direct chats the text as it came. With several accounts, a line names the account. Clicking it brings the window forward and opens the chat, which [reads it](conversation.md#what-opening-a-chat-reads).
 
+macOS asks for permission once an account is connected, and not as the app opens (owner, 2026-12-30): before the first account there is nothing to notify. Who has already answered is not asked again.
+
 ## What notifies
 
 The rules are the terminal interface's ([its guide](../../tui/README.md)), with groups and the text, as the owner chose.

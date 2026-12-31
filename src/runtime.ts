@@ -747,6 +747,8 @@ export function createRuntime(
         )
           cancelWatchdog();
         if ('qr' in update) qr = update.qr;
+        // WhatsApp answered: the end of its last QR brings the next ones without a longer wait.
+        if (typeof update.qr === 'string') attempts = 0;
         if (update.receivedPendingNotifications !== undefined)
           receivedPendingNotifications = update.receivedPendingNotifications;
         if (

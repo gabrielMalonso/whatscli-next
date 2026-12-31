@@ -1,0 +1,90 @@
+/* All of the window, while the app has no account: the QR, and beside it what to do. */
+.details.first {
+  --square: calc(var(--space) * 34);
+
+  display: grid;
+  gap: var(--space-page);
+  align-content: safe center;
+  justify-items: center;
+
+  h1 {
+    margin: 0;
+    font-size: calc(var(--font-size-title) * 1.2);
+    line-height: 1.2;
+  }
+
+  .step {
+    width: min(100%, var(--square));
+    text-align: center;
+  }
+
+  .scan {
+    display: grid;
+    grid-template-columns: var(--square) minmax(0, 1fr);
+    gap: calc(var(--space) * 5);
+    align-items: center;
+    max-width: calc(var(--reading-width) * 1.1);
+  }
+
+  .scan > div:last-child {
+    display: grid;
+    gap: var(--space-large);
+    justify-items: start;
+  }
+
+  ol {
+    display: grid;
+    gap: calc(var(--space) * 1.5);
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+  }
+
+  li {
+    position: relative;
+    padding-left: calc(var(--space) * 3.5);
+    counter-increment: step;
+  }
+
+  li::before {
+    position: absolute;
+    left: 0;
+    color: var(--main-text);
+    font-weight: var(--font-weight-strong);
+    content: counter(step);
+  }
+
+  b {
+    font-weight: var(--font-weight-strong);
+  }
+
+  .scan .other {
+    padding: 0;
+  }
+
+  footer {
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+    text-align: center;
+  }
+
+  footer .other {
+    padding: 0;
+  }
+}
+
+/* One under the other, where both do not fit. */
+@media (max-width: 640px) {
+  .details.first {
+    --square: calc(var(--space) * 28);
+
+    gap: var(--space-large);
+    padding-top: 0;
+
+    .scan {
+      grid-template-columns: minmax(0, 1fr);
+      gap: calc(var(--space) * 2.5);
+      justify-items: center;
+    }
+  }
+}

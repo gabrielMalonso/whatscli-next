@@ -1,6 +1,8 @@
 //! macOS's own notifications, and the only calls to it that Rust cannot check. The official
 //! Tauri plugin cannot replace, group or withdraw one there.
 
+use std::sync::Once;
+
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
@@ -85,7 +87,7 @@ pub struct Notifications(());
 
 impl Notifications {
     /// `None` outside an `.app`, where the system ends a process that asks for notifications.
-    /// Asks for permission the first time, and removes what an earlier run left behind.
+    /// Removes what an earlier run left behind. The person is asked for nothing yet.
     pub fn start(clicked: impl Fn(&str, &str) + Send + Sync + 'static) -> Option<Self> {
         if !NSBundle::mainBundle()
             .bundlePath()
@@ -102,14 +104,25 @@ impl Notifications {
         // The center does not keep it, and it is needed until the app ends.
         std::mem::forget(delegate);
         center.removeAllDeliveredNotifications();
+        Some(Self(()))
+    }
+
+    /// Asks the person for permission, once there is an account to notify of. The system asks only
+    /// the first time, and remembers the answer.
+    pub fn ask(self) {
+        static ASKED: Once = Once::new();
+        ASKED.call_once(|| autoreleasepool(|_| Self::request()));
+    }
+
+    fn request() {
         // The number on the icon needs the permission too.
         let options = UNAuthorizationOptions::Alert
             | UNAuthorizationOptions::Sound
             | UNAuthorizationOptions::Badge;
         // Refused, the system itself drops what is shown.
         let answered = RcBlock::new(|_: Bool, _: *mut NSError| {});
-        center.requestAuthorizationWithOptions_completionHandler(options, &answered);
-        Some(Self(()))
+        UNUserNotificationCenter::currentNotificationCenter()
+            .requestAuthorizationWithOptions_completionHandler(options, &answered);
     }
 
     /// `account_name` tells accounts apart when there are several.

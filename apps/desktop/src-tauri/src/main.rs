@@ -33,7 +33,7 @@ use whatscli_bridge::{
     Progress, Sent, Snooze, Until, copies, links, saved, settings,
 };
 #[cfg(target_os = "macos")]
-use whatscli_bridge::{News, NewsSink};
+use whatscli_bridge::{News, NewsSink, Status};
 
 /// How long the end of the app waits for actions on their way, before the tunnels close.
 const LAST_ACTIONS: Duration = Duration::from_secs(2);
@@ -541,6 +541,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .map(|accounts| {
             let listener = listener.clone();
             let sink = Arc::new(move |event| {
+                #[cfg(target_os = "macos")]
+                if let Event::State(state) = &event
+                    && state.status == Status::Connected
+                    && let Some(notifications) = notifications
+                {
+                    notifications.ask();
+                }
                 if let Some(channel) = &*listener.lock() {
                     // A closed page has nothing to hear.
                     let _ = channel.send(Message::Event(event));

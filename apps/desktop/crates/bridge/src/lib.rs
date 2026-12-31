@@ -132,6 +132,8 @@ pub struct Options {
     /// hidden window while changes keep coming.
     pub interval: Duration,
     pub hidden_interval: Duration,
+    /// How long an account that is being added goes on asking for QRs with the window hidden.
+    pub pairing_hidden: Duration,
     /// Before trying again, doubling up to `max_retry` while ssh cannot connect.
     pub retry: Duration,
     pub max_retry: Duration,
@@ -171,6 +173,7 @@ impl Default for Options {
             rest: Duration::from_millis(200),
             interval: Duration::from_secs(1),
             hidden_interval: Duration::from_secs(10),
+            pairing_hidden: Duration::from_secs(5 * 60),
             retry: Duration::from_secs(3),
             max_retry: Duration::from_secs(30),
             open: Duration::from_secs(15),

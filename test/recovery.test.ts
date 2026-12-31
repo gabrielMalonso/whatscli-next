@@ -450,6 +450,28 @@ test('open, close or a pairing QR before the deadline cancels the handshake watc
   }
 });
 
+test('the QRs that end one after the other bring new ones without a longer wait', async () => {
+  const f = fixture();
+  try {
+    f.runtime.start();
+    for (let times = 1; times <= 4; times++) {
+      f.emit('connection.update', { qr: 'FICTIONAL_QR' });
+      f.drop(408);
+      const { recovery } = f.runtime.snapshot();
+      assert.equal(recovery.state, 'waiting-retry');
+      assert.equal(recovery.attempt, 1);
+      assert.equal(recovery.nextRetryAt! - f.clock.time, 1_000);
+      await f.clock.tick();
+      assert.equal(f.counts().creations, times + 1);
+    }
+    // Without a QR between them, each wait is longer, as before.
+    f.drop(408);
+    assert.equal(f.runtime.snapshot().recovery.attempt, 2);
+  } finally {
+    await f.runtime.close();
+  }
+});
+
 test('a stale handshake watchdog never ends or times out a replacement socket', async () => {
   const f = fixture();
   try {

@@ -53,7 +53,8 @@ impl Bridge {
     }
 
     /// Tells the QR and what comes of it, until the phone confirms, or until this is called again
-    /// or [`Self::stop_pairing`] is.
+    /// or [`Self::stop_pairing`] is. It also ends, and says so, once the window was hidden for
+    /// long, so that a forgotten one does not ask WhatsApp for QRs for hours.
     pub async fn pair(&self, tell: impl Fn(Step)) -> Result<(), Fault> {
         let power = self.power.as_ref().ok_or(Fault::NotAllowed)?;
         let (stop, mut stopped) = oneshot::channel();
@@ -61,6 +62,7 @@ impl Bridge {
             stop: Some(stop),
             linked: None,
         };
+        let watched = (&*self.visible, self.options.pairing_hidden);
         let mut again = true;
         let (directory, number) = loop {
             let directory = self.place(power)?;
@@ -68,10 +70,16 @@ impl Bridge {
                 // First, so that nothing is turned on for who gave up.
                 biased;
                 _ = &mut stopped => return Ok(()),
-                result = pairing::follow(power, &directory, &tell) => result,
+                result = pairing::follow(power, &directory, watched, &tell) => result,
             };
             match result {
-                Ok(number) => break (directory, number),
+                Ok(Some(number)) => break (directory, number),
+                Ok(None) => {
+                    *self.adding() = Adding::default();
+                    power.off_new(&directory).await;
+                    tell(Step::Paused);
+                    return Ok(());
+                }
                 Err(fault) => {
                     let over = fault != Fault::NotPaired || !again;
                     if over {
@@ -114,13 +122,14 @@ impl Bridge {
     }
 
     /// Gives up, and leaves nothing on. False when the phone has confirmed: that account is
-    /// linked, and waits for its name.
+    /// linked, and waits for its name. Without a connection it can be left, and the next try goes on
+    /// from there.
     pub async fn stop_pairing(&self) -> bool {
         let (Some(power), Some((_, directory))) = (&self.power, self.pending()) else {
             return true;
         };
         let waits = self.adding().stop.is_some();
-        if waits && pairing::is_linked(&directory).await {
+        if waits && pairing::is_arriving(&directory).await {
             return false;
         }
         *self.adding() = Adding::default();
