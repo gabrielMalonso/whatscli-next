@@ -29,7 +29,7 @@ The command fails when a package that enters has no license, when the WebAssembl
 
 Rust adds its standard library to the WebAssembly, and the SDK does not list it. Its notices are in `scripts/rust-library-licenses.txt`, copied from Rust and from the crates it uses.
 
-CI starts, asks and stops a copy of the bundle on Linux and macOS, offline.
+CI starts, asks and stops a copy of the bundle, offline: on Linux for each change, and on macOS after a merge.
 
 The [desktop app](../../apps/desktop/README.md#install-and-use) brings it inside, with a Node.js whose version and SHA-256 are in `apps/desktop/scripts/app-bundle.ts`.
 
