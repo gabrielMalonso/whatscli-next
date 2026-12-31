@@ -3,6 +3,7 @@ import { only as onlyOptions, required } from './cli-options.js';
 import type { Values } from './cli-options.js';
 import { CommandError } from './errors.js';
 import { chatKinds } from './identity.js';
+import { datedCommand } from './message-days.js';
 import { chatIncludes, eventKind, hasOf } from './protocol.js';
 import type { Command, MessageSelector } from './protocol.js';
 import { MAX_WAIT_ACK_MS } from './request-fields.js';
@@ -233,6 +234,30 @@ export function commandOf(
       const include = values.include && {
         include: ['receipt-people' as const],
       };
+      if (values.since !== undefined || values.days !== undefined) {
+        const dated =
+          values.since === undefined
+            ? ['days']
+            : ['since', 'limit', 'include', 'max-text'];
+        only('jid', 'time-zone', ...dated);
+        command = datedCommand({
+          command:
+            values.since === undefined ? 'message-days' : 'messages-since',
+          jid: jid(),
+          since: values.since,
+          month: values.days,
+          // The day is of who asks, and the runtime can be elsewhere.
+          // Node names none for some values of TZ.
+          timeZone: required(
+            values['time-zone'] ??
+              new Intl.DateTimeFormat().resolvedOptions().timeZone,
+            'time-zone',
+          ),
+          limit: count('limit', 20),
+          ...include,
+        });
+        break;
+      }
       const page =
         values.after !== undefined
           ? ['after']

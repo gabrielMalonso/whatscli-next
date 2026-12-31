@@ -19,7 +19,13 @@ import type { Deletion } from './output.js';
 import type { MessageHas } from './protocol.js';
 import { decodeMessage, encode } from './store-codec.js';
 import type { Contacts } from './store-contacts.js';
-import { deletionJoin, eitherHalf, notResolvedEdit } from './store-sql.js';
+import {
+  deletionJoin,
+  eitherHalf,
+  notResolvedEdit,
+  placeIn,
+  placeText,
+} from './store-sql.js';
 import type { StoreRecords } from './store-types.js';
 
 /** What it needs from the store. */
@@ -253,16 +259,18 @@ export class StoredMessages {
         messages.push(this.redactDeleted(message, deleted));
       }
       read++;
-      next = `@${Number(row.timestamp)}.${Number(row.position)}`;
+      next = placeText({
+        timestamp: Number(row.timestamp),
+        position: Number(row.position),
+      });
     }
     return { messages, next: null };
   }
 
   /** The place that a `next` names, or that of the newest message with an ID. */
   private placeOf(jid: string, peer: string | null, before: string) {
-    const place = /^@(\d{1,16})\.(\d{1,16})$/.exec(before);
-    if (place)
-      return { timestamp: Number(place[1]), position: Number(place[2]) };
+    const place = placeIn(before);
+    if (place) return place;
     const row = this.store
       .statement(
         'SELECT timestamp,rowid FROM messages WHERE jid IN (?,?) AND id=? ORDER BY timestamp DESC,rowid DESC LIMIT 1',

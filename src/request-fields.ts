@@ -46,6 +46,25 @@ export function integer(
   return value;
 }
 
+/** A nonempty list of distinct known values, in canonical order. */
+export function list<T extends string>(
+  value: unknown,
+  name: string,
+  allowed: readonly T[],
+): T[] {
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    !value.every((item) => allowed.includes(item as T)) ||
+    new Set(value).size !== value.length
+  )
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      `${name} must be a nonempty list of distinct values: ${allowed.join(', ')}`,
+    );
+  return allowed.filter((item) => value.includes(item));
+}
+
 export function exactMessage(value: unknown, label: string): MessageSelector {
   const ref = record(value);
   if (!ref)

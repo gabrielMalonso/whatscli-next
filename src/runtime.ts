@@ -61,6 +61,7 @@ import {
   offlinePreviewCount,
 } from './protocol-signals.js';
 import type { FrameSink } from './frame-census.js';
+import { datedAnswer, messagesAnswer } from './message-pages.js';
 import { ackWaitOf } from './protocol.js';
 import type { Command } from './protocol.js';
 
@@ -921,9 +922,11 @@ export function createRuntime(
       case 'incoming':
         linkPeer(command.jid, state);
         return store.incomingView(command.jid, command.afterId, command.limit);
-      case 'messages': {
+      case 'messages':
+      case 'messages-since':
+      case 'message-days': {
         linkPeer(command.jid, state);
-        const { include = [] } = command;
+        const include = ('include' in command && command.include) || [];
         const views = (messages: Parameters<Store['messageViews']>[0]) => {
           const rows = store.messageViews(messages, {
             mediaPreview: include.includes('media-preview'),
@@ -933,38 +936,9 @@ export function createRuntime(
             ? store.messageReceipts.withPeople(rows)
             : rows;
         };
-        if (command.has !== undefined || command.beforeId !== undefined) {
-          const { messages, next } = store.messagesBefore(
-            command.jid,
-            command.beforeId ?? null,
-            command.limit,
-            command.has,
-          );
-          return {
-            jid: command.jid,
-            messages: views(messages),
-            truncated: next !== null,
-            next,
-            coverage: 'local',
-          };
-        }
-        if (command.afterId === undefined)
-          return views(
-            store.messages(command.jid, command.limit, command.offset),
-          );
-        const { messages, truncated, afterStored } = store.messagesAfter(
-          command.jid,
-          command.afterId,
-          command.limit,
-        );
-        return {
-          jid: command.jid,
-          after: command.afterId,
-          afterStored,
-          messages: views(messages),
-          truncated,
-          coverage: 'local',
-        };
+        return command.command === 'messages'
+          ? messagesAnswer(store, command, views)
+          : datedAnswer(store, command, views);
       }
       case 'search':
         return store.messageViews(
