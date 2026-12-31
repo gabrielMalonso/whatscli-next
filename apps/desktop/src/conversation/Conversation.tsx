@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -120,7 +118,10 @@ type Props = {
 
 const histories = new Histories(call);
 /** In a file of its own, which comes with the first click on a date. */
-const Calendar = lazy(() => import('../calendar/Calendar.tsx'));
+const loadCalendar = () => import('../calendar/Calendar.tsx');
+type OpenDates = Dates & {
+  Calendar: Awaited<ReturnType<typeof loadCalendar>>['default'];
+};
 
 /** One chat. Seeing it reads it (`Seen`); it sends only what the person writes in it. */
 export function Conversation({ jid, ...props }: Props) {
@@ -224,7 +225,16 @@ function Open({
   );
   const closeAuthor = useCallback(() => setAuthor(null), []);
   /** Where the calendar is open. */
-  const [dates, setDates] = useState<Dates | null>(null);
+  const [dates, setDates] = useState<OpenDates | null>(null);
+  // Not with `lazy`: React holds back for 300 ms what comes in place of a fallback, and without the
+  // file it takes the whole app away.
+  const openDates = useCallback(
+    (dates: Dates) =>
+      void loadCalendar().then(({ default: Calendar }) =>
+        setDates({ ...dates, Calendar }),
+      ),
+    [],
+  );
   const closeDates = useCallback(() => setDates(null), []);
   /** Who is being saved in the contacts. */
   const [saving, setSaving] = useState<Savable | null>(null);
@@ -545,7 +555,7 @@ function Open({
                   row={row}
                   onMore={history.ask}
                   onEnd={history.present}
-                  onDates={view.dated && items.length ? setDates : null}
+                  onDates={view.dated && items.length ? openDates : null}
                   place={history.place}
                   onPlace={onPlace}
                   onRows={onRows}
@@ -602,14 +612,12 @@ function Open({
           />
         )}
         {dates && (
-          <Suspense>
-            <Calendar
-              {...dates}
-              history={history}
-              onClose={closeDates}
-              onEnd={() => scroller.current!.toEnd()}
-            />
-          </Suspense>
+          <dates.Calendar
+            {...dates}
+            history={history}
+            onClose={closeDates}
+            onEnd={() => scroller.current!.toEnd()}
+          />
         )}
         {dropping && <p className="dropping">Solte aqui para anexar</p>}
         {author && (
