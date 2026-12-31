@@ -336,7 +336,7 @@ export type MediaRequest = {
   participant?: string;
   /** The phone may be asked for a file WhatsApp no longer has. */
   reupload?: boolean;
-  show: 'image' | 'audio' | 'video' | 'pdf';
+  show: 'image' | 'audio' | 'video' | 'pdf' | 'text';
   /** The other file of a sticker, which is an audio. The phone is never asked for it. */
   sound?: true;
 };

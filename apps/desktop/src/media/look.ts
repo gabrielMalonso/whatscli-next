@@ -87,6 +87,25 @@ export function sightOf(message: Message): 'photo' | 'video' | null {
   return shows === 'photo' || shows === 'video' ? shows : null;
 }
 
+/** How a name ends. The number in "Ata 12.03" is not the end of a file. */
+const ending = /\.(?!\d+$)([a-z\d]{1,16})$/i;
+
+/**
+ * How a file of plain text opens over the app. How its name ends decides, and the declared type only
+ * without that: HTML, SVG and XML are text too, and do not open. The Rust side then looks at its bytes.
+ */
+export function plainOf(media: MediaInfo): 'text' | 'table' | null {
+  const end = ending.exec(fileNameOf(media))?.[1]?.toLowerCase();
+  const type = media.mimetype ?? '';
+  if (end ? /^(csv|tsv)$/.test(end) : /^text\/(csv|tab-sep)/i.test(type))
+    return 'table';
+  return (
+    end ? /^(txt|md)$/.test(end) : /^text\/(plain|markdown)\b/i.test(type)
+  )
+    ? 'text'
+    : null;
+}
+
 const kinds = {
   pdf: 'pdf',
   text: 'doc docx odt rtf txt md pages',
@@ -143,8 +162,7 @@ export function paperOf(media: MediaInfo): {
   const whole = fileNameOf(media);
   const type = media.mimetype ?? '';
   const said = kindsOfType.find(([known]) => known.test(type))?.[1];
-  // The number in "Ata 12.03" is not the end of a file.
-  const end = /\.(?!\d+$)([a-z\d]{1,16})$/i.exec(whole)?.[1];
+  const end = ending.exec(whole)?.[1];
   if (!end)
     return {
       kind: said ?? 'other',
@@ -154,11 +172,7 @@ export function paperOf(media: MediaInfo): {
   const kind = kindOfEnd.get(end.toLowerCase()) ?? 'other';
   const start = whole.slice(0, -end.length - 1).trimEnd();
   const agrees = !type || /\boctet-stream\b/i.test(type) || said === kind;
-  const plain =
-    kind !== 'other' &&
-    agrees &&
-    start &&
-    !/\.(?!\d+$)[a-z\d]{1,16}$/i.test(start);
+  const plain = kind !== 'other' && agrees && start && !ending.test(start);
   return {
     kind,
     label:

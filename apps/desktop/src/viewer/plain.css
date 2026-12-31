@@ -1,0 +1,75 @@
+/* A text or a CSV: a sheet of the color of the app, over the app out of focus. */
+.conversation .viewer {
+  /* All of the width scrolls, and not only the sheet. */
+  .desk {
+    grid-column: 1 / -1;
+    width: 100%;
+    height: 100%;
+    overflow: auto;
+  }
+
+  .leaf {
+    border-radius: var(--radius-small);
+    background: var(--raised);
+    outline: none;
+    cursor: text;
+    unicode-bidi: plaintext;
+    user-select: text;
+  }
+
+  pre.leaf {
+    width: min(100%, var(--conversation-width));
+    margin: 0 auto;
+    padding: var(--space-page);
+    font: var(--font-size-small) / var(--line-height) var(--font-code);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .cells {
+    grid-column: 1 / -1;
+    align-self: start;
+    max-width: 100%;
+    max-height: 100%;
+    overflow: auto;
+  }
+
+  table {
+    width: max-content;
+    border-spacing: 0;
+    font-size: var(--font-size-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :is(th, td) {
+    max-width: var(--photo-size);
+    padding: var(--space) calc(var(--space) * 1.5);
+    border-bottom: var(--separator) solid var(--line);
+    overflow-wrap: break-word;
+    text-align: start;
+    unicode-bidi: plaintext;
+    vertical-align: top;
+    white-space: pre-wrap;
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    background: var(--opened);
+    font-weight: var(--font-weight-strong);
+  }
+
+  tr:last-child > td {
+    border-bottom: 0;
+  }
+
+  /* All that is selected at once is what was sent, and not what the app says of it. */
+  &:has(.leaf) :is(.naming, .bar) {
+    user-select: none;
+  }
+
+  .bar > [role='status'] {
+    padding: 0 var(--space);
+    font-size: var(--font-size-small);
+  }
+}

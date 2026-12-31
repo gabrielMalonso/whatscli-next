@@ -64,6 +64,7 @@ pub enum Show {
     Audio,
     Video,
     Pdf,
+    Text,
 }
 
 #[derive(Serialize)]
@@ -101,6 +102,20 @@ pub struct Media {
     pub bytes: Vec<u8>,
 }
 
+/// Text has no first bytes of its own, so all of it is looked at: it has none of the characters that
+/// browsers too take for a sign of something else, and what says that it is UTF-16 is so whole.
+fn is_text(bytes: &[u8]) -> bool {
+    let binary = |code: u16| matches!(code, 0..=8 | 0x0b | 0x0e..=0x1a | 0x1c..=0x1f);
+    let read: fn([u8; 2]) -> u16 = match bytes {
+        [0xff, 0xfe, ..] => u16::from_le_bytes,
+        [0xfe, 0xff, ..] => u16::from_be_bytes,
+        _ => return !bytes.iter().any(|byte| binary(u16::from(*byte))),
+    };
+    let (pairs, rest) = bytes.as_chunks::<2>();
+    let whole = char::decode_utf16(pairs.iter().map(|pair| read(*pair))).all(|one| one.is_ok());
+    whole && rest.is_empty() && !pairs.iter().any(|pair| binary(read(*pair)))
+}
+
 /// The only types the interface shows. What the sender declared decides nothing.
 fn type_of(show: Show, bytes: &[u8]) -> Option<&'static str> {
     let at = |from: usize, mark: &[u8]| bytes.get(from..from + mark.len()) == Some(mark);
@@ -115,6 +130,7 @@ fn type_of(show: Show, bytes: &[u8]) -> Option<&'static str> {
         Show::Video if at(4, b"ftyp") => Some("video/mp4"),
         Show::Video if at(0, b"\x1a\x45\xdf\xa3") => Some("video/webm"),
         Show::Pdf if at(0, b"%PDF-") => Some("application/pdf"),
+        Show::Text if is_text(bytes) => Some("text/plain"),
         // An MPEG frame: layer 3 is MP3, and "layer 0" is AAC without a container.
         Show::Audio if bytes.first() == Some(&0xff) => match bytes.get(1)? & 0xf6 {
             0xf2 => Some("audio/mpeg"),
@@ -269,5 +285,45 @@ mod tests {
         assert_eq!(type_of(Show::Pdf, pdf), Some("application/pdf"));
         assert_eq!(type_of(Show::Image, pdf), None);
         assert_eq!(type_of(Show::Video, pdf), None);
+    }
+
+    #[test]
+    fn a_text_has_nothing_that_is_not_one() {
+        let text = Some("text/plain");
+        for whole in [
+            &b""[..],
+            "maçã;1
+🎈	2
+"
+            .as_bytes(),
+            b"\xef\xbb\xbfa",
+            // Windows-1252.
+            b"ma\xe7\xe3 \x80",
+            b"\xff\xfea\0\xe7\0",
+            b"\xfe\xff\0a\0\xe7",
+            // Letters for the page, whatever they would say elsewhere.
+            b"<!doctype html><script>",
+        ] {
+            assert_eq!(type_of(Show::Text, whole), text, "{whole:?}");
+        }
+        for other in [
+            &b"a\0b"[..],
+            b"\x7fELF\x02\x01\x01",
+            b"\x89PNG\r\n\x1a\n",
+            b"PK\x03\x04",
+            b"\xff\xd8\xff\xe0\0\x10JFIF",
+            b"text, and at its end \x08",
+            // UTF-16 with half a letter, half a pair, a NUL, and UTF-32.
+            b"\xff\xfea\0b",
+            b"\xff\xfe\x3d\xd8",
+            b"\xfe\xff\0\0",
+            b"\xff\xfe\0\0a\0\0\0",
+        ] {
+            assert_eq!(type_of(Show::Text, other), None, "{other:?}");
+        }
+        // Asked for as anything else, a text is nothing.
+        for show in [Show::Image, Show::Audio, Show::Video, Show::Pdf] {
+            assert_eq!(type_of(show, b"fruta;caixas\n"), None);
+        }
     }
 }

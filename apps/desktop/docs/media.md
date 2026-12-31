@@ -11,7 +11,7 @@
 - **Not heard**: a received voice message that was not listened to has the color of the account on its play button and its wave, and its name for a screen reader says it. The runtime tells it in the message's `heard`. Without that field, as from an older runtime, nobody knows, so it looks as any other. One that plays here is heard at once, in the memory of the app only: neither the runtime nor the sender is told. `src/media/heard.ts` is the only place that decides it.
 - **A voice message in words**: "Transcrever", in the line of the audio, sends it to Groq, and the words stay under it. See [below](#voice-messages-in-words).
 - **Videos** wait for a click, come whole, and play in their place with the system's controls, which include the full screen. A video stops when it is more than a screen away, and goes on from there with another click. After a click on a video or its controls, the space bar plays and pauses it, and the left and right arrows go 5 seconds back and forward; what is typed then goes nowhere. Reached with Tab, each control has its own keys. Over the window it has [controls of the app](#an-open-video). After a click on the play button of an audio, the space bar plays and pauses it. A GIF is silent and repeats; a click pauses it. One video or audio plays at a time, GIFs aside.
-- **Documents** are [a card](#the-card-of-a-file). A click opens a PDF over the window, and [downloads](#a-saved-file) anything else. A photo and a video that are documents open there too. The arrow at its end always downloads. Neither happens by itself, and the app never opens a saved file.
+- **Documents** are [a card](#the-card-of-a-file). A click opens a PDF, or [a text or a CSV](#an-open-text), over the window, and [downloads](#a-saved-file) anything else. A photo and a video that are documents open there too. The arrow at its end always downloads. Neither happens by itself, and the app never opens a saved file.
 - **View-once messages** say "Visualização única · abra no celular" (owner, 2026-12-30), after the icon of what they are, and their file is never asked for. One whose content did not come, which the runtime marks with `viewOnce`, says the same without an icon; any other without content still says "Aguardando esta mensagem". Their caption belongs on the phone, so the app does not show it; only an answer to one that is not loaded here still brings it in its quote, because the runtime does not say there that it was to be seen once. The list of chats, the look at a chat and the notifications say the same.
 
 Photos, stickers with their sounds, and voice messages come by themselves when they are on screen or less than a screen away. An audio file, which can be large, waits for a click. What leaves the screen before it came is cancelled, except a video, which the person asked for: that one goes on until a few hundred messages away. Videos and documents show how much of them is here, can be cancelled, and come one at a time, so photos never wait for them.
@@ -30,7 +30,7 @@ Chosen by the owner in a sample on 2026-12-30, after WhatsApp Web; the owner has
 
 ## An open photo
 
-A photo, a video or a PDF opens over all of the app, which waits behind it out of focus. The owner chose this look in samples on 2026-12-30, with as little around it as possible, and has not reviewed this text yet. `src/viewer` has it: `Frame.tsx` is what is around each kind, over the [same window](plan.md#a-new-window) as the others, and `Viewer.tsx` a photo or a video.
+A photo, a video, a PDF or [a text](#an-open-text) opens over all of the app, which waits behind it out of focus. The owner chose this look in samples on 2026-12-30, with as little around it as possible, and has not reviewed this text yet. `src/viewer` has it: `Frame.tsx` is what is around each kind, over the [same window](plan.md#a-new-window) as the others, and `Viewer.tsx` a photo or a video.
 
 - **At the top**: who sent it and when, in the middle, away from the buttons of macOS. A file has its name there. Then three icons: "Ver na conversa", which goes to the message, "Baixar" and "Fechar". The words of the message are below the photo.
 - **Behind it** is the app, blurred, in the theme of the app. In the light theme it is a little darker than the app, so that the photo stands out. Behind a file it is almost all covered, so that nothing is in the way of reading.
@@ -56,6 +56,18 @@ Its look is that of the sample that the owner approved on 2026-12-30; the owner 
 - **A video that was sent as a document**, an MP4 or a WebM, opens there too, among the others and with its name. Its first bytes decide, not its name: one that only says that it is a video does not open, and says so. A MOV only downloads.
 - **What the system cannot play** says "O vídeo não abriu.", with "Tentar de novo" and "Baixar".
 
+## An open text
+
+The owner decided on 2026-12-30 that a text and a CSV open, a CSV as a simple table, and has not reviewed its look or this text yet. `src/viewer/Plain.tsx` has it, around it is the same as around a PDF, and nothing goes while the mouse rests.
+
+- **What opens** is said by how the name ends: `.txt` and `.md` as a text, `.csv` and `.tsv` as a table. Only a name without an end leaves it to the declared type. HTML, SVG, XML and code only download, and so do the files of Word and Excel.
+- **A text** is as it was written, in letters of one width, with its long lines folded. Markdown is not drawn, and an address is not a link.
+- **A CSV** is a table, whose first row stays at the top. `table.ts` finds what separates its columns: a tab, `;` or `,`, the one that gives the most rows with as many cells as each other. Quotes hold separators, lines and other quotes. When no more than half of the rows agree, or quotes never close, it opens as a text. It is only to read: nothing sorts, filters or edits it.
+- **The keys** that scroll do it wherever the keyboard is, and the text can be selected and copied.
+- **Its letters** (`decode.ts`) are UTF-8, or UTF-16 when it begins by saying so. What is not UTF-8 is read as Windows-1252, which the Excel of Brazil still writes.
+- **Of a large one, only the beginning is drawn**: 500 kB of a text, cut at the end of a line, and 20,000 cells of a table within the same 500 kB. A line at the foot says so, with "Baixar" beside it. Each takes about a quarter of a second to lay out on Linux, during which the app waits; the whole file is in memory, as any other.
+- An empty file and one that is not a text say so, with "Baixar".
+
 ## An enlarged photo
 
 Asked for by the owner on 2026-12-29, and its buttons on 2026-12-30; the owner has not reviewed this text yet. `src/viewer/enlarge.ts` does it, only for an open photo: a video, a PDF and a photo in the conversation stay as they are.
@@ -75,7 +87,7 @@ Asked for by the owner on 2026-12-29, and its buttons on 2026-12-30; the owner h
 - **A small page** at the start: its first page, when the message brought a thumbnail, or a drawn one with a band in the color of its type. Both have the same size. The kinds are PDF, text, sheet, slides, archive, image and other (`paperOf` in `look.ts`).
 - **The name**, in up to two lines, and whole under the mouse. The band says how the name ends, because a saved file opens as that, not as the type that the sender declared. The name leaves its end out only when the app knows it, the declared type agrees, and what is left does not end as another file: `conta.pdf.exe` stays whole. A PDF with its first page has no band; anything else with a thumbnail keeps it, because a picture proves nothing about a file.
 - **Pages and size**, and nothing else.
-- **A click on it** opens a PDF, [a photo](#an-open-photo) or [a video](#an-open-video), and downloads the rest.
+- **A click on it** opens a PDF, [a photo](#an-open-photo), [a video](#an-open-video) or [a text](#an-open-text), and downloads the rest.
 - **At its end**, the arrow, and in its place a ring while the file comes or goes. A click on the ring cancels. A tick stays for two seconds.
 - **Two buttons**, side by side, never one inside the other: the card and the arrow. Their names have the whole name of the file. When both save, Tab stops only at the arrow.
 
@@ -88,6 +100,8 @@ Asked for by the owner on 2026-12-29, and its buttons on 2026-12-30; the owner h
 | O celular não respondeu a tempo. …ainda pode chegar. | Tentar de novo         |
 | Não está mais disponível.                            |                        |
 | Este formato não abre aqui.                          |                        |
+| Não é um arquivo de texto.                           | Baixar                 |
+| O arquivo está vazio.                                | Baixar                 |
 | O vídeo não abriu.                                   | Tentar de novo, Baixar |
 | Não abriu aqui. Veja no celular.                     |                        |
 | Atualize o runtime desta conta para ver aqui.        | Tentar de novo         |
@@ -100,9 +114,11 @@ Only that click asks the phone, which can take up to a minute. When the runtime 
 
 ## Where the bytes go
 
-The runtime streams the file, the bridge holds it until its last line says that it is whole, and the page keeps it as a `blob:` address. It is never written to disk by the app, on either machine, unless the person asks for it: with "Baixar", or with Apple's own button for a PDF ([below](#a-pdf)).
+The runtime streams the file, the bridge holds it until its last line says that it is whole, and the page keeps it as a `blob:` address, but for a text, which has none. It is never written to disk by the app, on either machine, unless the person asks for it: with "Baixar", or with Apple's own button for a PDF ([below](#a-pdf)).
 
-The type comes from the file's own first bytes, in `crates/bridge/src/media.rs`: JPEG, PNG, WebP and GIF as images; Ogg, MP4, MP3 and AAC as audio; MP4 and WebM as video; PDF. What the sender said about the type is not used, so nothing else, such as SVG or HTML, reaches the page.
+The type comes from the file's own first bytes, in `crates/bridge/src/media.rs`: JPEG, PNG, WebP and GIF as images; Ogg, MP4, MP3 and AAC as audio; MP4 and WebM as video; PDF. What the sender said about the type is not used, so nothing else, such as SVG or HTML, reaches the page as something it could draw or run.
+
+A text has no first bytes of its own, so for one the bridge looks at all of it: it is refused with a NUL or another control character that no text has, the ones that browsers also take for a binary file, or as a UTF-16 that is not whole. It is always called `text/plain`, whatever it holds, and the page only ever writes it as letters. HTML named `.txt` shows its source.
 
 Each account brings two files at once, apart from its reads. It keeps up to 32 MB that are not on screen, and lets go of them when another chat opens or the account disconnects.
 

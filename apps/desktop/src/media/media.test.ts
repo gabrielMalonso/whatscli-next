@@ -18,6 +18,7 @@ import {
   inPlace,
   isFilm,
   isPdf,
+  plainOf,
   isPicture,
   levelsOf,
   paperOf,
@@ -551,6 +552,22 @@ test('what the sender declared is only a hint', () => {
   assert.equal(isFilm(file({ mimetype: 'video/webm; codecs=vp8' })), true);
   for (const fileName of ['passeio.mov', 'passeio.mp4.exe', 'passeio.pdf'])
     assert.equal(isFilm(file({ fileName })), false);
+  const plain = (media: object) => plainOf(file(media));
+  assert.equal(plain({ fileName: 'NOTA.TXT' }), 'text');
+  assert.equal(plain({ fileName: 'leia.md', mimetype: 'text/html' }), 'text');
+  // Excel says that it is a sheet of its own.
+  const excel = 'application/vnd.ms-excel';
+  assert.equal(plain({ fileName: 'caixas.csv', mimetype: excel }), 'table');
+  assert.equal(plain({ fileName: 'caixas.tsv' }), 'table');
+  assert.equal(plain({ mimetype: 'text/plain; charset=utf-8' }), 'text');
+  assert.equal(plain({ fileName: 'Ata 12.03', mimetype: 'text/csv' }), 'table');
+  assert.equal(plain({ mimetype: 'text/html' }), null);
+  // A saved one would open as a page, or as a program.
+  for (const end of ['html', 'svg', 'xml', 'txt.exe', 'docx'])
+    assert.equal(
+      plain({ fileName: `nota.${end}`, mimetype: 'text/plain' }),
+      null,
+    );
   const sent = (media: object) =>
     sightOf(message('x', { contentType: 'documentMessage', media }));
   assert.equal(sent({ mimetype: 'video/mp4' }), 'video');
