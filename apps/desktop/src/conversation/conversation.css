@@ -330,6 +330,34 @@
     background: var(--incoming);
     line-height: var(--label);
     user-select: none;
+
+    /* The one on top is in its place. A screen reader still finds it. */
+    &.under {
+      opacity: 0;
+    }
+  }
+
+  /* Of day.ts, over the messages. As wide as the one in the middle, so that both have one place. */
+  .day.on-top {
+    position: absolute;
+    inset: var(--space) 0 auto;
+    background: var(--raised);
+    box-shadow:
+      0 0 0 var(--separator) var(--line),
+      var(--menu-shadow);
+    color: var(--text);
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--time-menu);
+
+    &.at-once {
+      transition: none;
+    }
+
+    &.shown {
+      opacity: 1;
+    }
   }
 
   .event {
