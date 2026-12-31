@@ -4,7 +4,7 @@ import type { Message } from '../conversation/message.ts';
 import { Card, End } from './Card.tsx';
 import type { Press } from './Card.tsx';
 import { canRetry } from './files.ts';
-import { fileNameOf, inPlace, isPdf, plainOf, sightOf } from './look.ts';
+import { fileNameOf, inPlace, opensHere } from './look.ts';
 import { downloads, saves } from './downloading.ts';
 import { useScene } from './scene.tsx';
 
@@ -87,13 +87,12 @@ export function Document({
   const { open } = useScene();
   const { onClick, able } = useSave(message);
   const media = message.media!;
-  const opens = isPdf(media) || sightOf(message) || plainOf(media);
   return (
     <Card
       media={media}
       about={about}
       act={
-        opens
+        opensHere(media)
           ? // Now, so that a video has its player while the click lasts.
             { verb: 'Abrir', run: () => flushSync(() => open(message)) }
           : // The arrow does the same, so the keyboard stops only there.

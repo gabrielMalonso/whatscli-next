@@ -16,6 +16,7 @@ fn main() {
         "stop_relinking",
         "send_media",
         "media",
+        "type_of",
         "cancel_media",
         "save_media",
         "downloads_folder",

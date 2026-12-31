@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import { IconButton } from '../../list/IconButton.tsx';
+import { goesWhole, useScene } from '../../media/scene.tsx';
 import { hearZoom } from '../enlarge.ts';
 import { hearScroll } from '../keys.ts';
 import { Book } from './book.ts';
@@ -95,6 +96,7 @@ function Reader({
   lost: boolean;
   onLost: () => void;
 }) {
+  const { takeOut } = useScene();
   const areaRef = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<(Room & { top: number }) | null>(null);
   const [fit, setFit] = useState<Fit>('start');
@@ -314,7 +316,8 @@ function Reader({
       <div className="pages-foot">
         {lost && (
           <span className="trouble" role="status">
-            Parte deste PDF não aparece aqui. Baixe para ver tudo.
+            Parte deste PDF não aparece aqui.{' '}
+            {takeOut ? goesWhole : 'Baixe para ver tudo.'}
           </span>
         )}
         <div

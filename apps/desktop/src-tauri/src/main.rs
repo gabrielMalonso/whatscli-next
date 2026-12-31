@@ -34,7 +34,7 @@ use whatscli_bridge::downloads::Downloads;
 use whatscli_bridge::transcription::{Transcriber, Untold, Words};
 use whatscli_bridge::{
     AccountState, Bridge, Event, Failed, Fault, Lasts, MediaRequest, Mute, Options, Preferences,
-    Progress, Sent, Snooze, Until, links, saved, settings,
+    Progress, Sent, Show, Snooze, Until, links, saved, settings,
 };
 #[cfg(target_os = "macos")]
 use whatscli_bridge::{News, NewsSink, Status};
@@ -191,6 +191,18 @@ async fn media(
     answer.extend_from_slice(mimetype.as_bytes());
     answer.push(mimetype.len() as u8);
     Ok(Response::new(answer))
+}
+
+/// The type of a file that the person chose and did not send, by the rule of those that come. Its
+/// bytes are the body: the first ones, or all of a text.
+#[tauri::command]
+async fn type_of(request: Request<'_>) -> Result<&'static str, Failure> {
+    let show = request.headers().get("show");
+    let show: Option<Show> = show.and_then(|show| serde_json::from_slice(show.as_bytes()).ok());
+    let (Some(show), InvokeBody::Raw(bytes)) = (show, request.body()) else {
+        return Err(Fault::NotAllowed.into());
+    };
+    Ok(whatscli_bridge::type_of(show, bytes).ok_or(Fault::MediaType)?)
 }
 
 /// The interface no longer needs that file.
@@ -725,6 +737,7 @@ fn main() {
             accounts::stop_relinking,
             send_media,
             media,
+            type_of,
             cancel_media,
             downloads::save_media,
             downloads::downloads_folder,

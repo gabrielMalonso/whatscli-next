@@ -41,6 +41,8 @@ A photo, a video, a PDF or [a text](#an-open-text) opens over all of the app, wh
 - **"Baixar"** is the same as [for a document](#a-saved-file). A photo and a video have no name, so the app gives them one with when they were sent, such as `Foto 2026-12-29 16.34.12.jpg`. The file is brought again, whole, straight to its place. A [toast](#a-saved-file) says how it ended, over the photo. Closing the photo does not stop it.
 - **What can be seen only once** never opens here and is never saved: `inPlace` and `Saves` refuse it, and so does the runtime.
 
+A file that [waits to be sent](conversation.md#what-waits-seen-before-it-leaves) opens in the same viewer, where a PDF and a text are among the others.
+
 All of `src/viewer` is in a file of its own, which the app brings just after it draws the first chat (`ready.ts`): the app starts with less, and a click still opens at once.
 
 ## An open video
@@ -58,7 +60,7 @@ Its look is that of the sample that the owner approved on 2026-12-30; the owner 
 
 ## An open PDF
 
-The app draws it, with [PDF.js](https://mozilla.github.io/pdf.js/) and as the sample that the owner approved on 2026-12-30; the owner has not reviewed this text yet. Before, the viewer of the system did, in a frame. `src/viewer/Reading.tsx` opens it, and `src/viewer/pdf` has the rest.
+The app draws it, with [PDF.js](https://mozilla.github.io/pdf.js/) and as the sample that the owner approved on 2026-12-30; the owner has not reviewed this text yet. Before, the viewer of the system did, in a frame. `Book`, in `src/viewer/Reading.tsx`, opens it, and `src/viewer/pdf` has the rest.
 
 - **The pages** are over the blurred app, one below the other, as large as their paper, or as the window when it is narrower. What is around them stays while the mouse rests, because this is reading. A click beside a page closes nothing.
 - **The bar** at the foot has the small pages, which page of how many is being read, smaller, how large, larger, and turn. Turning is of all the pages, and only while the PDF is open.
