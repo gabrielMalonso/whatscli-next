@@ -40,13 +40,15 @@ const script = `
   const refused = [];
   document.addEventListener('securitypolicyviolation', (event) =>
     refused.push(event.violatedDirective + ' ' + event.blockedURI));
+  const errors = [];
+  addEventListener('error', ({ message }) => errors.push(message));
   const until = async (what, get) => {
     for (let step = 0; step < 200; step++) {
       const got = get();
       if (got) return got;
       await new Promise((done) => setTimeout(done, 50));
     }
-    throw new Error('No ' + what + ', ' + document.visibilityState + ', refused: ' + refused +
+    throw new Error('No ' + what + ', ' + document.visibilityState + ', refused: ' + refused + ', errors: ' + errors +
       ', page: ' + document.body.innerHTML.slice(0, 1000));
   };
   await until('page', () => window.show);

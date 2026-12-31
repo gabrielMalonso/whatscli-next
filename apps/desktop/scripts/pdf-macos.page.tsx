@@ -1,5 +1,7 @@
 /** The page of pdf-macos.ts: the pages of a PDF as the app draws them, and nothing else of the app. */
 import { createRoot } from 'react-dom/client';
+import { SceneContext } from '../src/media/scene.tsx';
+import type { Scene } from '../src/media/scene.tsx';
 import { Pages } from '../src/viewer/pdf/Pages.tsx';
 import '../src/theme.css';
 import '../src/app.css';
@@ -23,7 +25,10 @@ window.show = (base64) =>
             if (dialog && !dialog.open) dialog.showModal();
           }}
         >
-          <Pages blob={new Blob([bytes])} onTrouble={done} />
+          {/* Of the conversation the pages only ask whether the file still waits to be sent. */}
+          <SceneContext value={{} as Scene}>
+            <Pages blob={new Blob([bytes])} onTrouble={done} />
+          </SceneContext>
         </dialog>
       </div>,
     );
