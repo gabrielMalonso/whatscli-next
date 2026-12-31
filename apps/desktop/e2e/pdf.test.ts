@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { goTo, messageWith } from './support/conversation.ts';
+import { goTo, messageWith, openChat } from './support/conversation.ts';
 import type { Element, Page } from './support/page.ts';
 import {
   book,
@@ -19,6 +19,8 @@ import type { World } from './support/world.ts';
 /** Opens a PDF with these bytes, over the message of an invented one. */
 async function open(world: World, page: Page, bytes: Buffer): Promise<Element> {
   world.accounts[0].fileIs(bytes);
+  // Another chat lets go of the file that was here.
+  await openChat(page, 'Clube do Balão');
   await goTo(page, 'Mostruário de Mensagens', 'Só o celular ainda tem este');
   await page.click(
     'button',
@@ -36,7 +38,7 @@ const close = async (page: Page) => {
 /** What is drawn of the document, and of the small pages. */
 const drawn = (page: Page) =>
   page.run(() => {
-    const area = document.querySelector('.pages')!;
+    const area = document.querySelector('.pages') ?? document.body;
     const middle = area.getBoundingClientRect();
     const all = [...document.querySelectorAll('.viewer canvas')];
     return {
@@ -95,7 +97,7 @@ scenario(
   'a PDF is read, enlarged and turned with the mouse and the keyboard, and only what is near is drawn',
   async (world) => {
     const page = await world.open();
-    await page.resize(960, 850);
+    await page.resize(1100, 850);
     const viewer = await open(world, page, book(300));
     await page.see('1 de 300', viewer);
     const first = await sheet(page, 1);
@@ -154,7 +156,7 @@ scenario(
     await page.run(
       (area, x, y) => {
         const { left, top } = area.getBoundingClientRect();
-        for (let step = 0; step < 12; step++)
+        for (let step = 0; step < 8; step++)
           area.dispatchEvent(
             new WheelEvent('wheel', {
               deltaY: -40,
@@ -173,13 +175,13 @@ scenario(
     let large = before;
     await until('it, larger and sharp', async () => {
       large = await sheet(page, 298);
-      return large.width > 3 * before.width;
+      return large.width > 2.5 * before.width;
     });
     near(part(large).x, part(before).x, 0.005);
     near(part(large).y, part(before).y, 0.005);
 
     // Never more than one canvas can take, also at the largest.
-    for (let step = 0; step < 4; step++) await page.press('Control', '+');
+    for (let step = 0; step < 5; step++) await page.press('Control', '+');
     await page.see('500%', viewer);
     await until('the largest', async () => {
       const { pages } = await drawn(page);

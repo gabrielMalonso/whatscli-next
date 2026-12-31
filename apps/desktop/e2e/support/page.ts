@@ -51,6 +51,7 @@ const keys = {
   ArrowUp: '\uE013',
   ArrowRight: '\uE014',
   PageUp: '\uE00E',
+  PageDown: '\uE00F',
   Home: '\uE011',
   End: '\uE010',
   Delete: '\uE017',

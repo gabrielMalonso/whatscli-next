@@ -56,9 +56,53 @@ Its look is that of the sample that the owner approved on 2026-12-30; the owner 
 - **A video that was sent as a document**, an MP4 or a WebM, opens there too, among the others and with its name. Its first bytes decide, not its name: one that only says that it is a video does not open, and says so. A MOV only downloads.
 - **What the system cannot play** says "O vídeo não abriu.", with "Tentar de novo" and "Baixar".
 
+## An open PDF
+
+The app draws it, with [PDF.js](https://mozilla.github.io/pdf.js/) and as the sample that the owner approved on 2026-12-30; the owner has not reviewed this text yet. Before, the viewer of the system did, in a frame. `src/viewer/Reading.tsx` opens it, and `src/viewer/pdf` has the rest.
+
+- **The pages** are over the blurred app, one below the other, as large as their paper, or as the window when it is narrower. What is around them stays while the mouse rests, because this is reading. A click beside a page closes nothing.
+- **The bar** at the foot has the small pages, which page of how many is being read, smaller, how large, larger, and turn. Turning is of all the pages, and only while the PDF is open.
+- **How large** it is, is said of the paper: 100% is its own size. A click on that goes to the width of the window, and from there to a whole page. The wheel, a pinch and the keys are [those of a photo](#an-enlarged-photo): around the pointer, or the middle, and ⌘0 goes back to the size it opened with. It goes from 25% to 500%, or further when what fits is further.
+- **The small pages** are in a column beside it, with the one being read marked and always in sight. A click goes to one.
+- **The keyboard** is of the pages from the start, and again after a click on a button: the arrows, Page Up and Page Down, the space bar, Home and End. Esc closes.
+- **One with a password**, or that is not a good PDF, says so, with "Baixar" beside it. The app does not ask for the password.
+- **What cannot be drawn is said**: "Parte deste PDF não aparece aqui." It shows when PDF.js leaves out an image, the words of a font or the rest of a page, which it only writes to the console (`worker.ts`), so that nobody takes a page with nothing for a page that has nothing.
+- **Nothing in it is a link or a form to fill in**, and its words can not yet be selected or searched. What was filled in is drawn.
+
+Only what is near is drawn: the pages within half a screen, and the small ones within half of their column. A page that leaves gives its canvas back at once, one that only passes is not drawn, and what is being drawn for a size or a place that changed stops. A canvas has at most 16.8 million pixels (64 MB), also with a large zoom on a sharp screen: beyond that the page is a little softer. An image of more than 268 million pixels is left out, and said to be. Closing the PDF ends its worker, and so all that it had.
+
+### What a PDF can do
+
+Anybody can have sent it, so nothing of it is trusted.
+
+- PDF.js draws it in a canvas, and nothing else of it comes to the page. The part of PDF.js that runs scripts is not in the app. Those for links, forms and attached files are never called, and XFA is off. This version uses no `eval`, so there is none to turn off.
+- The bytes come from the Rust side, as those of any file, and the page gives them to PDF.js. It never has an address.
+- It is read in a worker. **A worker of WebKit does not take the policy of the page**: seen on Linux, one could ask the network for anything. So the Rust side gives every script a policy of its own (`WORKER_POLICY` in `src-tauri/src/main.rs`), which allows only the app's own scripts and WASM. Seen in the built app: the same request leaves without that policy, and does not with it.
+- The window goes to no address but its own, and has no frame. The policy of the page lost what only the viewer of the system needed: `frame-src blob:`, and two inline styles.
+
+### What it costs
+
+| File of the build | When it comes                  | Size     |
+| ----------------- | ------------------------------ | -------- |
+| `Pages`           | With the first PDF that opens  | 508 KB   |
+| `worker`          | With each PDF that opens       | 1,250 KB |
+| `kept`            | When a PDF asks for what is in | 495 KB   |
+
+`kept` has the decoders of scanned pages, JBIG2 (138 KB) and JPEG 2000 (294 KB), and two fonts of signs, as the ticks of a form (62 KB). They are text because the policy lets the page fetch nothing. The app starts with none of these. `scripts/bundle-size.mjs` has a limit for each.
+
+Left out, on purpose:
+
+- **The tables of old Asian fonts** (CMaps), 1.17 MB, or 1.56 MB as text. Only a PDF that names one without bringing its font needs them, mostly in Chinese, Japanese and Korean. Its words do not appear, and the app says so.
+- **The fonts that PDF.js has for common names**, such as Helvetica and Times, 0.75 MB. The system's own take their place, so a line can look a little different.
+- **Color profiles.** The colors of a PDF made for a press are near, not exact.
+
+PDF.js 6.5.438 is under the Apache License 2.0. Its license and those of what is inside it go with the app, in `assets/pdfjs.LICENSE.txt`, which `vite.config.ts` makes. It is the build for older browsers, because the app runs on macOS 15. For another version, look again at what it asks for: `worker.ts` knows its words.
+
+Not seen on a Mac yet: that the worker starts there, a pinch, and how it looks.
+
 ## An enlarged photo
 
-Asked for by the owner on 2026-12-29, and its buttons on 2026-12-30; the owner has not reviewed this text yet. `src/viewer/enlarge.ts` does it, only for an open photo: a video, a PDF and a photo in the conversation stay as they are.
+Asked for by the owner on 2026-12-29, and its buttons on 2026-12-30; the owner has not reviewed this text yet. `src/viewer/enlarge.ts` does it, only for an open photo: a video and a photo in the conversation stay as they are, and [a PDF](#an-open-pdf) shares its wheel, pinch and keys.
 
 - **The buttons** below the photo make it smaller and larger, around the middle, and between them is how large it is. A click on that goes back to the size that fits, which is 100%.
 - **⌘ and the wheel** (Ctrl on Linux; a Mac takes both, because there Ctrl can be of the system's own zoom), or **a pinch** on the trackpad of a Mac, enlarge around the pointer. **Two clicks** take it to 2.5 times around that point, and back. **⌘+, ⌘− and ⌘0** go around the middle.
@@ -89,6 +133,7 @@ Asked for by the owner on 2026-12-29, and its buttons on 2026-12-30; the owner h
 | Não está mais disponível.                            |                        |
 | Este formato não abre aqui.                          |                        |
 | O vídeo não abriu.                                   | Tentar de novo, Baixar |
+| O PDF não abriu. Este PDF pede uma senha.            | Baixar                 |
 | Não abriu aqui. Veja no celular.                     |                        |
 | Atualize o runtime desta conta para ver aqui.        | Tentar de novo         |
 
@@ -100,21 +145,11 @@ Only that click asks the phone, which can take up to a minute. When the runtime 
 
 ## Where the bytes go
 
-The runtime streams the file, the bridge holds it until its last line says that it is whole, and the page keeps it as a `blob:` address. It is never written to disk by the app, on either machine, unless the person asks for it: with "Baixar", or with Apple's own button for a PDF ([below](#a-pdf)).
+The runtime streams the file, the bridge holds it until its last line says that it is whole, and the page keeps it as a `blob:` address. It is never written to disk by the app, on either machine, unless the person asks for it with "Baixar".
 
 The type comes from the file's own first bytes, in `crates/bridge/src/media.rs`: JPEG, PNG, WebP and GIF as images; Ogg, MP4, MP3 and AAC as audio; MP4 and WebM as video; PDF. What the sender said about the type is not used, so nothing else, such as SVG or HTML, reaches the page.
 
 Each account brings two files at once, apart from its reads. It keeps up to 32 MB that are not on screen, and lets go of them when another chat opens or the account disconnects.
-
-### A PDF
-
-It opens in the viewer of the system's WebKit, in a frame. For that the window's policy has `frame-src blob:`, and `frame-ancestors` names the window's own address, because the document inherits the policy: with `'none'` or `'self'` macOS leaves it blank and says nothing. The viewer of WebKitGTK also needs two inline styles to fill its frame. The policy lets in those two exact texts, by their hashes, and no other; if a new WebKitGTK changes them, the PDF shows in a small box on Linux and "Baixar" still works. On Windows, which the app does not support yet, that address is `http://tauri.localhost`.
-
-The page announces each document (`open_document`), and the Rust side lets a navigation go to that exact `blob:` address once. Every other one is refused, so a link in a PDF opens no site. (`tauri:` addresses are the app's own files, without the bridge inside a frame.) Downloads started by WebKit's menus, and by the buttons of its viewer on Linux, are refused too.
-
-On macOS the viewer is Apple's, with an "Open with Preview" that the app can neither see nor refuse. Seen on macOS: it opens Preview and leaves a copy at `$(getconf DARWIN_USER_TEMP_DIR)/WebKitPDFs-XXXXXX/Unknown.pdf`, readable only by this user and without the mark of a download. Nobody else removes that copy, so the app does when it ends (`crates/bridge/src/copies.rs`), and only what is certainly one: a file of this user in a `WebKitPDFs-` folder, not a link, made while a document was open here, whose bytes are still those of a PDF the app showed. WebKit puts all the copies of one run in the same folder, which goes when nothing is left in it. The search stops after a second, so it does not hold the closing. Closing the document removes nothing, since Preview may still need it. It stays if the app is killed or crashes, or if the person changed the file, here in a form of the document or in Preview; and what Preview keeps for itself, such as its recent files, is out of reach. A copy that the person only renamed, still in that folder, goes: the document is in the conversation. Safari uses the same folder name: a copy of the same PDF, opened there in the same minutes, would go too. The owner decided to keep "Abrir" there with that button, because only a click of the person does it ([decision](../../../docs/decisions.md)).
-
-After a click or a scroll inside a PDF the keyboard is the viewer's, so Esc no longer closes it; the button at the top does. Its menu is the viewer's too: on Linux "Reload" there leaves it empty until the document is opened again.
 
 ### A saved file
 

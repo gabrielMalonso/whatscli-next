@@ -279,7 +279,6 @@ scenario(
     assert.equal(await downloads(page, paper, account.commands), 0);
     await page.click('button', /^Abrir relatorio/, paper);
     await page.find('dialog', /^relatorio-ficticio/);
-    await page.find('img', 'Página 1');
     await until('the page, drawn', () =>
       page.run(() => document.querySelector('.pages canvas') !== null),
     );

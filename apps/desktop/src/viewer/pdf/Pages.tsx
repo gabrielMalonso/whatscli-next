@@ -187,6 +187,16 @@ function Reader({
     if (layout) moveTo(atRef.current.left, layout.boxOf(page).top);
     look();
   };
+  /** A whole page is the one being read, and not the end of one and the start of another. */
+  const fitTo = (next: 'width' | 'page') => {
+    zoomTo(next);
+    if (next === 'page' && room)
+      heldRef.current = {
+        place: { page: current, across: 0.5, down: 0 },
+        x: room.width / 2,
+        y: room.top,
+      };
+  };
   /** The other of the two sizes that fit. */
   const next =
     room && Math.abs(scale - scaleOf('width', sizes, room)) < 0.001
@@ -354,7 +364,7 @@ function Reader({
             type="button"
             className="percent only-icon"
             title={next === 'width' ? 'Ajustar à largura' : 'Ajustar à página'}
-            onClick={() => zoomTo(next)}
+            onClick={() => fitTo(next)}
           >
             {Math.round(scale * 100)}%
           </button>
