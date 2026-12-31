@@ -51,6 +51,30 @@ pub async fn pair(shell: State<'_, Shell>, channel: Channel<Step>) -> Result<(),
     Ok(shell.bridge()?.pair(tell).await?)
 }
 
+/// Tells the page the QR that links again an account that the phone took out, and what comes of it.
+#[tauri::command]
+pub async fn relink(
+    shell: State<'_, Shell>,
+    account: String,
+    channel: Channel<Step>,
+) -> Result<(), Failure> {
+    let tell = |step| drop(channel.send(step));
+    Ok(shell.bridge()?.relink(&account, tell).await?)
+}
+
+/// The code to type in the phone in place of that QR.
+#[tauri::command]
+pub async fn relinking_code(shell: State<'_, Shell>, account: String) -> Result<String, Failure> {
+    Ok(shell.bridge()?.relinking_code(&account).await?)
+}
+
+/// Gives it up, and the account stays as it was.
+#[tauri::command]
+pub async fn stop_relinking(shell: State<'_, Shell>, account: String) -> Result<(), Failure> {
+    shell.bridge()?.stop_relinking(&account).await;
+    Ok(())
+}
+
 /// The code to type in the phone with this number, in place of the QR.
 #[tauri::command]
 pub async fn pairing_code(shell: State<'_, Shell>, phone: String) -> Result<String, Failure> {

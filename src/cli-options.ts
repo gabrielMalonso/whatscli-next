@@ -59,6 +59,7 @@ const optionSpec = {
   tail: { type: 'string' },
   kind: { type: 'string' },
   phone: { type: 'string' },
+  cancel: { type: 'boolean' },
   from: { type: 'string' },
   to: { type: 'string' },
   origin: { type: 'string' },

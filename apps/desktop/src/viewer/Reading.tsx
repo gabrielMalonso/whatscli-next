@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { openDocument } from '../bridge.ts';
 import type { Message } from '../conversation/message.ts';
 import { SaveFile } from '../media/Document.tsx';
 import { fileNameOf } from '../media/look.ts';
@@ -11,8 +10,17 @@ import {
   useScene,
 } from '../media/scene.tsx';
 import { Frame } from './Frame.tsx';
+import type { Trouble } from './pdf/book.ts';
 
-/** A PDF over the app, in the system's own viewer. */
+/** What draws a PDF is large, and in a file of its own: it comes with the first one that opens. */
+const load = () => import('./pdf/Pages.tsx');
+
+const words: Record<Trouble, string> = {
+  locked: 'Este PDF pede uma senha.',
+  broken: 'O PDF não abriu.',
+};
+
+/** A PDF over the app. */
 export function Reading({
   message,
   onClose,
@@ -22,19 +30,16 @@ export function Reading({
 }) {
   const { files, go } = useScene();
   const file = useFile(message, 'pdf', true);
-  const url = file?.state === 'ready' ? file.url : null;
-  /** The address that the Rust side lets the frame go to. */
-  const [allowed, allow] = useState<string | null>(null);
+  const [pdf, setPdf] = useState<Awaited<ReturnType<typeof load>> | null>(null);
+  const [trouble, setTrouble] = useState<Trouble | null>(null);
   useEffect(() => {
-    if (!url) return;
-    void openDocument(url).then(() => allow(url));
-    return () => void openDocument(null);
-  }, [url]);
+    load().then(setPdf, () => setTrouble('broken'));
+  }, []);
   const name = fileNameOf(message.media!);
   return (
     <Frame
       name={name}
-      className="reading"
+      className="reading pdf"
       title={
         <span className="file" dir="auto">
           {name}
@@ -49,8 +54,13 @@ export function Reading({
           failed={file}
           onRetry={(reupload) => files.retry(message.key, reupload)}
         />
-      ) : url && url === allowed ? (
-        <iframe src={url} title={name} />
+      ) : trouble ? (
+        <div className="trouble">
+          <span role="status">{words[trouble]}</span>
+          <SaveFile message={message} />
+        </div>
+      ) : pdf && file?.state === 'held' ? (
+        <pdf.Pages blob={file.blob} onTrouble={setTrouble} />
       ) : (
         <Arriving
           arrived={file?.state === 'waiting' ? file.arrived : 0}

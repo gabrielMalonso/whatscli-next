@@ -26,6 +26,17 @@ The chats can be used while the others come. A thin line under the name of the l
 - **An account that the app already has** is not added twice: the new link leaves the phone, and the one that was there stays. The window says which one it is, and "Abrir conta" shows it.
 - **The QR and the code link the account to whoever has them.** They come through the private socket, are only on screen, and are in no file, log or diagnostic. An older whatscli-next would write the QR to a private file, once: the app then asks to update it.
 
+## When the phone took it out
+
+Someone chose "Sair" for this computer on the phone, or the phone was not used for 14 days. In place of the chats of that account the app says "O celular desligou este computador", with "Ler o QR de novo" (owner, 2026-12-30; the owner has not reviewed the details yet). The button shows the same QR as [the first account](#the-first-one), with "Usar o número".
+
+- **It is the same account.** Its name, color, order, settings, drafts and chats stay, and it opens by itself once the phone confirms. The history that the phone sends again adds what came meanwhile.
+- **Only the same number.** With another phone the app says "Outro número leu o QR", and nothing changed here. The runtime refuses it [before it is linked](../../../docs/internals/overview.md#linking-the-same-account-again).
+- **"Cancelar", another account on screen, or the end of the app** leave it as it was, for another time. So does a window hidden for 5 minutes.
+- **Nothing goes out by itself after it.** The texts that waited for a connection go [back to their boxes](conversation.md#without-a-connection), and the marks that waited are given up.
+- **Only for an account of this computer**, whoever turned it on. One of another computer says "Sem WhatsApp", as before: it is linked again [there](../../../docs/operations/runtime.md#linking-the-account-again).
+- **When the runtime is older than this**, and the app turned it on, the account offers "Ligar" first, which stops that runtime and starts the one of the app.
+
 ## On and off
 
 |                       | On this computer                                                                                                             | On another one (`ssh`)             |
@@ -116,15 +127,16 @@ The app asks each runtime to answer when [something changes](../../../docs/inter
 
 ## When an account does not connect
 
-The app tells these cases apart, and shows a command for you to copy and run, which it never runs, or a button for what it does itself.
+The app tells these cases apart, and shows a command for you to copy and run, which it never runs, or a button for what it does itself. An account that the app turned on never shows a command: whoever has it only in the app knows no terminal. Nor does one that the app added, unless something else turned on a runtime that is too old, which the app must not stop.
 
-| Case                                        | How it knows                                                                                                                      |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| SSH failed                                  | `ssh` ended; its last line is shown                                                                                               |
-| No CLI account at that path (this computer) | The directory does not exist                                                                                                      |
-| Runtime stopped (this computer)             | The directory exists, and nothing listens on its socket. "Ligar" turns it on                                                      |
-| No CLI on this computer                     | It is not in the folder that was chosen or, in an app that brings none, in the usual places. "Escolher a pasta" shows where it is |
-| No account, or runtime stopped (over SSH)   | SSH reports both the same way, so the app says it cannot tell, with a command that can                                            |
-| No number paired                            | The runtime answers without a linked account                                                                                      |
-| Runtime too old                             | It ignores an option the app needs. With no chat stored this cannot be seen, and the app connects                                 |
-| Another number                              | The runtime holds an account that is not `expectAccount`                                                                          |
+| Case                                        | How it knows                                                                                                                                                        |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SSH failed                                  | `ssh` ended; its last line is shown                                                                                                                                 |
+| No CLI account at that path (this computer) | The directory does not exist                                                                                                                                        |
+| Runtime stopped (this computer)             | The directory exists, and nothing listens on its socket. "Ligar" turns it on                                                                                        |
+| No CLI on this computer                     | It is not in the folder that was chosen or, in an app that brings none, in the usual places. "Escolher a pasta" shows where it is                                   |
+| No account, or runtime stopped (over SSH)   | SSH reports both the same way, so the app says it cannot tell, with a command that can                                                                              |
+| No number paired                            | The runtime answers without a linked account. One of the app is to be removed and added again                                                                       |
+| Runtime too old                             | It ignores an option the app needs. With no chat stored this cannot be seen, and the app connects. One that the app turned on has "Ligar", which starts the new one |
+| Another number                              | The runtime holds an account that is not `expectAccount`                                                                                                            |
+| The phone took it out (this computer)       | WhatsApp said so to the runtime. "Ler o QR de novo" [links it again](#when-the-phone-took-it-out)                                                                   |

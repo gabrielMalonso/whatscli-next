@@ -6,7 +6,6 @@ mod account;
 mod action;
 mod adding;
 mod cli;
-pub mod copies;
 mod counts;
 pub mod downloads;
 mod drafts;
@@ -17,11 +16,13 @@ pub mod links;
 mod media;
 mod muted;
 mod news;
+mod number;
 mod pairing;
 mod power;
 mod preferences;
 mod private;
 mod protocol;
+mod relinking;
 mod roster;
 pub mod saved;
 pub mod settings;
@@ -97,6 +98,8 @@ pub enum Change {
     Deactivate {},
     /// Its runtime was off, or could not be turned on before.
     TurnOn {},
+    /// Its runtime, which the app turned on, is older than what the app has now.
+    Restart {},
     Rename {
         name: String,
     },
@@ -204,6 +207,9 @@ struct Held {
     work: Mutex<JoinSet<()>>,
     /// One change at a time.
     changing: Mutex<()>,
+    /// Gives up linking the account again when it is dropped.
+    relinking: Lock<Option<oneshot::Sender<()>>>,
+    relink_turn: Mutex<()>,
 }
 
 impl Held {
@@ -212,6 +218,8 @@ impl Held {
             account,
             work: Mutex::new(work),
             changing: Mutex::default(),
+            relinking: Lock::default(),
+            relink_turn: Mutex::default(),
         }
     }
 }
@@ -377,6 +385,15 @@ impl Bridge {
                     held.account.turn_on(power).await;
                 }
             }
+            Change::Restart {} => {
+                self.free(&held)?;
+                let own = self.power.as_ref().zip(held.account.directory());
+                let own = own.filter(|(power, directory)| is_on && power.owns(directory));
+                let (power, directory) = own.ok_or(Fault::NotAllowed)?;
+                held.account.set_connecting();
+                power.off(directory).await;
+                held.account.turn_on(power).await;
+            }
             Change::Rename { name } => {
                 let name = account_label(&name).ok_or(Fault::NotAllowed)?;
                 self.roster.set(account, "name", Some(name.into()))?;
@@ -389,6 +406,7 @@ impl Bridge {
             }
             Change::Remove { unlink } => {
                 self.free(&held)?;
+                self.stop_relinking(account).await;
                 if unlink {
                     self.unlink(&held.account, is_on).await?;
                 }
@@ -445,6 +463,7 @@ impl Bridge {
     }
 
     async fn turn_off(&self, held: &Held) {
+        self.stop_relinking(held.account.number()).await;
         held.work.lock().await.shutdown().await;
         held.account.set_inactive();
         if let Some(newsroom) = &self.newsroom {
@@ -676,6 +695,7 @@ impl Bridge {
         }
         for held in self.accounts() {
             let power = self.power.clone();
+            self.stop_relinking(held.account.number()).await;
             ends.spawn(async move {
                 held.work.lock().await.shutdown().await;
                 // The runtime itself finishes what it was asked to do, and the app that opens

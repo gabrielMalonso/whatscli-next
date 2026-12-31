@@ -18,6 +18,11 @@
     text-align: center;
   }
 
+  /* A number of telephone stays in one line. */
+  .number {
+    white-space: nowrap;
+  }
+
   .scan {
     display: grid;
     grid-template-columns: var(--square) minmax(0, 1fr);

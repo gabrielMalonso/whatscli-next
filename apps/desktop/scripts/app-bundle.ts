@@ -83,6 +83,11 @@ mkdirSync(work, { recursive: true });
 run('pnpm', ['bundle'], repository);
 cpSync(join(repository, 'bundle'), runtime, { recursive: true });
 await bringNode();
+// In the executable too, where nobody can read it.
+cpSync(
+  join(root, 'dist/assets/pdfjs.LICENSE.txt'),
+  join(runtime, 'PDFJS_LICENSE.txt'),
+);
 
 /** Every size that macOS asks for. The largest is twice that of the picture that there is. */
 function makeIcon(): string {
