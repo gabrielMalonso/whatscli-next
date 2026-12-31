@@ -20,6 +20,17 @@ pnpm e2e:ci --times 8 files.test.ts   # and many times, to find what is unstable
 
 Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-driver` on Debian and Ubuntu, or its path in `WEBKIT_WEBDRIVER`) and `Xvfb`. The app brings its own letters, so what fits, and which rows are drawn, is the same on every machine; only code and other alphabets are drawn with the fonts of the system. The tests of audio and video need GStreamer's `base` and `good` plugins, which play them without a sound. Those do not decode H.264, and the tests turn off what does, so no MP4 plays: a test that plays a video uses the WebM one, of the video message. In CI they run after the app is built, with that same build, three files at a time. Only the link step of that build is lighter than the one people use, because it takes a minute less.
 
+## The app with its runtime inside
+
+`app-bundle.ts` opens what `pnpm app:bundle` makes, with an empty `PATH` and an empty home, and there the real runtime turns on, answers and stops, over an invented account. It is not one of `pnpm e2e`, because it needs the dependencies of the CLI and a Node.js of 55 MB. CI runs it on a machine of its own on Linux, and on macOS after a merge.
+
+The app starts that runtime as always, so it would reach for WhatsApp: run it without a network. On macOS the test does that by itself. On Linux it refuses to run with one:
+
+```sh
+pnpm app:build && pnpm app:bundle
+sudo unshare --net sh -c 'ip link set lo up && exec sudo -u "$1" env PATH="$2" pnpm e2e:bundle' sh "$USER" "$PATH"
+```
+
 ## Rules
 
 - **Only invented data.** Each test has its own server, app, screen and home directory, inside a temporary directory. Nothing of the person's is read.

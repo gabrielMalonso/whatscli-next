@@ -1,5 +1,4 @@
 import {
-  accessSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -10,11 +9,10 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer } from 'node:net';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Account } from './account.ts';
+import { check, checkDriver, startDriver } from './driver.ts';
 import { Newcomer } from './newcomer.ts';
 import { Page } from './page.ts';
 import { Processes } from './processes.ts';
@@ -47,27 +45,10 @@ const unused = [
   'vulkanh264dec',
   'v4l2slh264dec',
 ];
-const driver = process.env.WEBKIT_WEBDRIVER ?? '/usr/bin/WebKitWebDriver';
-
-function check(file: string, help: string): void {
-  try {
-    accessSync(file);
-  } catch {
-    throw new Error(`${file} is missing: ${help}`);
-  }
-}
 
 /** Again at the end of the process, for a test that was stopped. */
 const remove = (root: string): void =>
   rmSync(root, { recursive: true, force: true, maxRetries: 5 });
-
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((done) => probe.listen(0, '127.0.0.1', done));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise((done) => probe.close(done));
-  return port;
-}
 
 type Settings = { name: string; expectAccount: string; dataDir: string };
 
@@ -107,7 +88,7 @@ export class World {
       throw new Error('Only Linux has a WebDriver for this app.');
     check(app, 'run `pnpm e2e:build`');
     check(server, 'run `pnpm e2e:build`');
-    check(driver, 'install `webkit2gtk-driver`, or set WEBKIT_WEBDRIVER');
+    checkDriver();
     // Short on purpose: a socket path must fit in 100 bytes.
     const root = mkdtempSync(join(tmpdir(), 'wn-e2e-'));
     const processes = new Processes();
@@ -197,16 +178,6 @@ export class World {
     writeFileSync(join(root, 'accounts.json'), this.settings(stopped, alone), {
       mode: 0o600,
     });
-    const screen = processes.start(
-      'Xvfb',
-      ['-displayfd', '3', '-screen', '0', '1600x1000x24', '-nolisten', 'tcp'],
-      { PATH: process.env.PATH },
-    );
-    const display = await until(
-      'the screen',
-      () => /^(\d+)\n/.exec(screen.output())?.[1],
-    );
-    this.display = display;
     // Nothing that a test clicks reaches the browser of who runs it.
     const tools = join(root, 'bin');
     mkdirSync(tools);
@@ -216,40 +187,23 @@ export class World {
       { mode: 0o755 },
     );
     this.installCli(tools);
-    const port = await freePort();
-    processes.start(
-      driver,
-      [`--port=${port}`, '--host=127.0.0.1'],
+    const { url, display } = await startDriver(
+      processes,
+      root,
       {
         PATH: `${tools}:${process.env.PATH}`,
-        LANG: 'C.UTF-8',
-        ...(process.env.TZ && { TZ: process.env.TZ }),
         HOME: root,
-        TMPDIR: root,
         XDG_DATA_HOME: `${root}/data`,
         XDG_CACHE_HOME: `${root}/cache`,
         XDG_CONFIG_HOME: `${root}/config`,
-        XDG_RUNTIME_DIR: root,
-        DISPLAY: `:${display}`,
-        GDK_BACKEND: 'x11',
         // What the desktop is set to, in a file of the test: see desktop().
         GSETTINGS_BACKEND: 'keyfile',
-        // Without a desktop session, asking for its services takes 25 seconds to fail.
-        DBUS_SESSION_BUS_ADDRESS: `unix:path=${root}/no-bus`,
         GST_PLUGIN_FEATURE_RANK: unused.map((name) => `${name}:NONE`).join(),
-        TAURI_WEBVIEW_AUTOMATION: 'true',
-        WHATSCLI_DESKTOP_SETTINGS: `${root}/accounts.json`,
       },
       this.folder,
     );
-    const url = `http://127.0.0.1:${port}`;
-    await until(
-      'the WebDriver',
-      async () => (await fetch(`${url}/status`)).ok,
-      undefined,
-      /fetch failed/,
-    );
     this.driver = url;
+    this.display = display;
     this.window = await Page.open(this.driver, app);
     await this.window.find('option', /./);
     return this.window;

@@ -151,7 +151,9 @@ pub struct Options {
     pub accounts: Option<PathBuf>,
     /// The file with the runtimes that the app turned on. Without it, it turns none on or off.
     pub runtimes: Option<PathBuf>,
-    /// Where to look for whatscli-next and Node.js. `None` is the usual places.
+    /// The folder with the runtime and the Node.js that came inside the app, if it brings them.
+    pub embedded: Option<PathBuf>,
+    /// Where to look for whatscli-next and Node.js otherwise. `None` is the usual places.
     pub programs: Option<Vec<PathBuf>>,
 }
 
@@ -178,6 +180,7 @@ impl Default for Options {
             snoozed: None,
             accounts: None,
             runtimes: None,
+            embedded: None,
             programs: None,
         }
     }
@@ -261,10 +264,10 @@ impl Bridge {
             }),
         };
         let roster = Roster::new(options.accounts.clone());
-        let power = options
-            .runtimes
-            .clone()
-            .map(|path| Arc::new(Power::open(path, options.programs.clone())));
+        let power = options.runtimes.clone().map(|path| {
+            let (embedded, programs) = (options.embedded.clone(), options.programs.clone());
+            Arc::new(Power::open(path, embedded, programs))
+        });
         let options = Arc::new(options);
         let visible = Arc::new(AtomicBool::new(true));
         let accounts = settings.into_iter().map(|settings| {
