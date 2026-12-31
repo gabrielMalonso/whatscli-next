@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   countsOf,
   dayLabel,
+  dayTitle,
   disappearingNotice,
   itemsOf,
   kindOf,
@@ -187,7 +188,7 @@ test('rows have day separators, groups, and one line for system events in a row'
       message !== null,
     ]),
     [
-      ['a', 'Ontem', false, true],
+      ['a', 'Ontem, 4 de janeiro', false, true],
       ['b', null, false, true],
       ['c', 'Hoje', false, true],
       ['d', null, true, true],
@@ -238,6 +239,20 @@ test('days, sizes and invisible characters', () => {
   assert.equal(size(0), '1 kB');
   assert.equal(size(null), '');
   assert.equal(safeText('a\u202eb\u0007\r\nc 👩\u200d🚀'), 'ab\nc 👩\u200d🚀');
+});
+
+test('the day over its messages has a name, and the year only when it is another', () => {
+  const title = (now: Date, ...day: [number, number, number]) =>
+    dayTitle(new Date(...day, 23, 59), now);
+  const now = new Date(2026, 11, 31, 0, 5);
+  assert.equal(title(now, 2026, 11, 31), 'Hoje');
+  assert.equal(title(now, 2026, 11, 30), 'Ontem, 30 de dezembro');
+  assert.equal(title(now, 2026, 11, 26), 'Sábado, 26 de dezembro');
+  assert.equal(title(now, 2026, 11, 18), 'Sexta, 18 de dezembro');
+  assert.equal(title(now, 2025, 11, 24), 'Quarta, 24 de dezembro de 2025');
+  const later = new Date(2027, 0, 1, 0, 5);
+  assert.equal(title(later, 2026, 11, 31), 'Ontem, 31 de dezembro de 2026');
+  assert.equal(title(later, 2027, 0, 1), 'Hoje');
 });
 
 test('a mention keeps its address, also from a runtime that does not tell them', () => {
