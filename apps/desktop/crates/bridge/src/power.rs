@@ -61,8 +61,8 @@ struct Known {
     /// The folder of whatscli-next, when the person had to say where it is.
     cli: Option<PathBuf>,
     started: Vec<Started>,
-    /// The name, for the CLI, of an account that was not added to its end. The next one to be
-    /// added takes its directory.
+    /// The name, for the CLI, of an account that was not added to its end, or the path of its
+    /// directory. The next one to be added takes it.
     pairing: Option<String>,
 }
 
@@ -231,13 +231,13 @@ impl Power {
         self.change(|known| known.cli = Some(folder))
     }
 
-    /// The account that is being added, by the name that the CLI has for it.
+    /// The account that is being added, by the name that the CLI has for it or by its path.
     pub fn pairing(&self) -> Option<String> {
         self.known().pairing.clone()
     }
 
-    pub fn set_pairing(&self, name: Option<String>) -> Result<(), Fault> {
-        self.change(|known| known.pairing = name)
+    pub fn set_pairing(&self, place: Option<String>) -> Result<(), Fault> {
+        self.change(|known| known.pairing = place)
     }
 
     /// Makes sure that a runtime is on. It goes on to its end also when nobody waits any more,

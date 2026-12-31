@@ -27,13 +27,14 @@ impl Bridge {
         self.adding.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The last account that was not added to its end: its name for the CLI, and its directory.
+    /// The last account that was not added to its end: its name for the CLI, or its path when it
+    /// is not where the CLI keeps names, and its directory.
     pub(crate) fn pending(&self) -> Option<(String, PathBuf)> {
-        let name = self.power.as_ref()?.pairing()?;
-        let directory = settings::directory_of(&name).ok()?;
+        let place = self.power.as_ref()?.pairing()?;
+        let directory = settings::directory_in(&place).ok()?;
         // A crash can come between the accounts file and this one.
         let is_added = |held: &Arc<Held>| held.account.directory() == Some(directory.as_path());
-        (!self.accounts().iter().any(is_added)).then_some((name, directory))
+        (!self.accounts().iter().any(is_added)).then_some((place, directory))
     }
 
     /// The same, or a new one that nothing on this computer uses.
@@ -43,11 +44,20 @@ impl Bridge {
         }
         for number in 1.. {
             let name = format!("app-{number}");
-            let directory = settings::directory_of(&name).map_err(|_| Fault::NotStarted)?;
-            if directory.symlink_metadata().is_err() {
-                power.set_pairing(Some(name))?;
-                return Ok(directory);
+            let usual = settings::directory_of(&name).map_err(|_| Fault::NotStarted)?;
+            let short = settings::short_directory_of(&name).map_err(|_| Fault::NotStarted)?;
+            // A name is of one account only, in whichever of the two places it is.
+            if [&usual, &short].map(|path| path.symlink_metadata().is_ok()) != [false, false] {
+                continue;
             }
+            let short = short.to_string_lossy().into_owned();
+            for place in [name, short] {
+                if let Ok(directory) = settings::directory_in(&place) {
+                    power.set_pairing(Some(place))?;
+                    return Ok(directory);
+                }
+            }
+            return Err(Fault::HomeTooLong);
         }
         Err(Fault::NotStarted)
     }
@@ -149,10 +159,15 @@ impl Bridge {
         // Held to the end: a second one finds nothing to add.
         let mut adding = self.adding();
         let number = adding.linked.clone().ok_or(Fault::NotAllowed)?;
-        let (account, _) = self.pending().ok_or(Fault::NotAllowed)?;
+        let (place, _) = self.pending().ok_or(Fault::NotAllowed)?;
+        let field = if settings::is_path(&place) {
+            "dataDir"
+        } else {
+            "account"
+        };
         let row = json!({
             "name": name,
-            "account": account,
+            field: place,
             "expectAccount": format!("+{number}"),
             "addedHere": true,
         });
