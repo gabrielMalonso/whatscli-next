@@ -7,7 +7,7 @@
  * that no window shows opens the style sheet of `dist`, as the app does.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -20,8 +20,10 @@ import {
 
 const root = resolve(import.meta.dirname, '..');
 const assets = join(root, 'dist/assets');
-const sheet = readdirSync(assets).find((name) => name.endsWith('.css'));
-if (!sheet) throw new Error('Run `pnpm build` before this.');
+// The one that the app begins with has the fonts. What loads later has a sheet of its own.
+const page = readFileSync(join(root, 'dist/index.html'), 'utf8');
+const sheet = /<link[^>]* href="[^"]*\/([^"/]+\.css)"/.exec(page)?.[1];
+if (!sheet) throw new Error('The built page has no style sheet.');
 
 const inCode = emoji.filter((one) => !isKey(one));
 const script = `
