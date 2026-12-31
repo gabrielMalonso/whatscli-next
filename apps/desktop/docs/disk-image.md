@@ -45,7 +45,7 @@ The app does not run from there. It says "Arraste o WhatsNext para Aplicativos" 
 
 ## How it looks
 
-`src-tauri/dmg` has the picture behind the icons, at twice its size, and `DS_Store`, the file in which Finder keeps the size of the window and the place of each icon. It is always the same, so making the image opens no window. To change it, use [dmgbuild](https://pypi.org/project/dmgbuild/) 1.6.5 once, with an empty `WhatsNext.app` and these settings, and copy `.DS_Store` out of the image that it makes:
+`src-tauri/dmg` has the picture behind the icons, at twice its size, and `DS_Store`, the file in which Finder keeps the size of the window and the place of each icon. It is always the same, so making the image opens no window. To change it, use [dmgbuild](https://pypi.org/project/dmgbuild/) 1.6.5 once, with an empty `WhatsNext.app` and these settings, and take `.DS_Store` out of the image that it makes:
 
 ```python
 files = ["WhatsNext.app"]
@@ -55,6 +55,16 @@ window_rect = ((200, 120), (560, 340))
 icon_size = 112
 text_size = 13
 icon_locations = {"WhatsNext.app": (150, 150), "Aplicativos": (410, 150)}
+```
+
+Then leave `pBBk` out of it, with the `ds_store` that comes with dmgbuild: it knows only the volume that it was made on, and with it Finder shows no picture in any other. Without it Finder goes by the path.
+
+```python
+from ds_store import DSStore
+with DSStore.open(".DS_Store", "r") as old, DSStore.open("DS_Store", "w+") as new:
+    for entry in old:
+        if entry.code != b"pBBk":
+            new.insert(entry)
 ```
 
 The name of the volume and those of the files are in it: with others, the picture does not show.
