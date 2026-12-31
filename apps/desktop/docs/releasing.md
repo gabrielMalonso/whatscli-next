@@ -2,7 +2,7 @@
 
 One command makes a version of the app, tests it and publishes it on GitHub. It runs on the owner's Mac, and not in GitHub Actions (owner, 2026-12-31): the keys of Apple stay on that Mac, GitHub keeps no secret, and nobody waits for a macOS machine there.
 
-Nothing is out yet, and no page links to a download: the first version waits for [the key of the updates](#the-key-of-the-updates) and for the word of the owner.
+Nothing is out yet, and no page links to a download: the first version waits for the word of the owner.
 
 ## A version
 
@@ -88,7 +88,7 @@ Not with `launchctl submit`: that one runs a command again each time it ends.
 
 The app takes a version only with a signature of this key. It is of Tauri, not of Apple, and only the owner has it. **Whoever installed the app gets no other version if it is lost, and there is no way to give the app another key but a new disk image by hand.**
 
-Make it once, on the Mac that publishes, from `apps/desktop`:
+The owner made it on 2026-12-31. This is how, once, on the Mac that publishes, from `apps/desktop`:
 
 ```sh
 mkdir -m 700 -p ~/.whatsnext
@@ -97,7 +97,7 @@ chmod 600 ~/.whatsnext/updates.key
 ```
 
 - **The private half**, `~/.whatsnext/updates.key`, stays on that Mac, outside of any repository, and a copy of what is in it goes to the app Senhas, with its password if it has one. No agent and no command prints it.
-- **The public half**, `~/.whatsnext/updates.key.pub`, is one line. It goes in `apps/desktop/src-tauri/updates.pub`, in a pull request. While that file is empty the app updates nothing, and nothing can be published.
+- **The public half**, `~/.whatsnext/updates.key.pub`, is one line. It goes in `apps/desktop/src-tauri/updates.pub`, in a pull request. It is there since 2026-12-31. With that file empty the app would update nothing, and nothing could be published.
 
 Never make it again. The keys of tests are others, and are thrown away.
 

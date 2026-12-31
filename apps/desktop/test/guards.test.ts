@@ -253,12 +253,10 @@ test('the app takes versions only from GitHub and by its own key, whatever is sa
   const [, test] = /TEST_KEY: &str =\s*"([^"]+)"/.exec(tests!) ?? [];
   assert.ok(test);
   assert.notEqual(key, test);
-  // Empty until the owner makes it: then the app updates nothing.
-  if (key)
-    assert.match(
-      Buffer.from(key, 'base64').toString(),
-      /^untrusted comment: [^\n]*\n[\w+/]{56}\n?$/,
-    );
+  assert.match(
+    Buffer.from(key, 'base64').toString(),
+    /^untrusted comment: [^\n]*\n[\w+/]{56}\n?$/,
+  );
 });
 
 test('style sheets take letters and corners from the theme', () => {

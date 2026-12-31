@@ -46,7 +46,7 @@ A runtime cannot say that it is sending something, so an agent that sends throug
 
 ## Where it does not update
 
-Only an app with its runtime inside, signed with the certificate of its maker, in a folder where the person can write and on a disk that can do step 5, which every disk that macOS formats now can. Not in the disk image, nor from where macOS runs what nobody moved, nor the plain executable of `pnpm app:build`, nor on Linux: there "Sobre" only says the version. The same goes for as long as `src-tauri/updates.pub` is empty.
+Only an app with its runtime inside, signed with the certificate of its maker, in a folder where the person can write and on a disk that can do step 5, which every disk that macOS formats now can. Not in the disk image, nor from where macOS runs what nobody moved, nor the plain executable of `pnpm app:build`, nor on Linux: there "Sobre" only says the version. The same would go for a build with `src-tauri/updates.pub` empty.
 
 ## Trying it
 
