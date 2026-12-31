@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { mac } from '../../conversation/typing.ts';
 import { IconButton } from '../../list/IconButton.tsx';
@@ -48,9 +49,15 @@ async function sizesOf(book: Book, first: Size): Promise<Size[]> {
 /** A PDF, from its bytes: its pages, and under them what the person can do with them. */
 export function Pages({
   blob,
+  isWide,
+  beside,
   onTrouble,
 }: {
   blob: Blob;
+  /** The small pages fit beside the others. */
+  isWide: boolean;
+  /** What has their room until it is open. */
+  beside: ReactNode;
   onTrouble: (trouble: Trouble) => void;
 }) {
   const [open, setOpen] = useState<{ book: Book; sizes: Size[] } | null>(null);
@@ -81,9 +88,12 @@ export function Pages({
     };
   }, [blob, onTrouble]);
   return open ? (
-    <Reader {...open} lost={lost} onLost={lose} />
+    <Reader {...open} isWide={isWide} lost={lost} onLost={lose} />
   ) : (
-    <span className="loading" role="status" aria-label="Carregando" />
+    <>
+      {beside}
+      <span className="loading" role="status" aria-label="Carregando" />
+    </>
   );
 }
 
@@ -98,11 +108,13 @@ type Held = {
 function Reader({
   book,
   sizes: papers,
+  isWide,
   lost,
   onLost,
 }: {
   book: Book;
   sizes: readonly Size[];
+  isWide: boolean;
   lost: boolean;
   onLost: () => void;
 }) {
@@ -113,7 +125,11 @@ function Reader({
   const [room, setRoom] = useState<(Room & { top: number }) | null>(null);
   const [fit, setFit] = useState<Fit>('start');
   const [turns, setTurns] = useState(0);
-  const [aside, setAside] = useState(false);
+  /** Whether the person wants the small pages. Until they say it, the window does. */
+  const [chosen, choose] = useState<boolean | null>(null);
+  const aside = chosen ?? (isWide && book.count > 1);
+  /** A page is drawn. The small ones wait for it. */
+  const [isDrawn, setDrawn] = useReducer(() => true, false);
   /** The first and the last page near the screen, and the one being read. */
   const [near, setNear] = useState('0 0 0');
   /** The pages where what is selected begins and ends. */
@@ -415,6 +431,8 @@ function Reader({
           sizes={sizes}
           turns={turns}
           current={current}
+          comes={chosen !== null}
+          waits={!isDrawn}
           onGo={goTo}
           onLost={onLost}
         />
@@ -448,6 +466,7 @@ function Reader({
                       page={page}
                       turns={turns}
                       size={{ width, height }}
+                      onDrawn={setDrawn}
                       onLost={onLost}
                     />
                   )}
@@ -501,7 +520,7 @@ function Reader({
               // The pages make room.
               if (drawnRef.current)
                 glide.hold(areaRef.current!, drawnRef.current);
-              setAside(!aside);
+              choose(!aside);
             }}
           />
           <span className="pages-count">

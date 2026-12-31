@@ -13,6 +13,8 @@ export function Leaves({
   sizes,
   turns,
   current,
+  comes,
+  waits,
   onGo,
   onLost,
 }: {
@@ -20,6 +22,10 @@ export function Leaves({
   sizes: readonly Size[];
   turns: number;
   current: number;
+  /** From its side, as the person asked for it. If not, it only shows. */
+  comes: boolean;
+  /** Its pages are blank meanwhile. */
+  waits: boolean;
   onGo: (page: number) => void;
   onLost: () => void;
 }) {
@@ -104,6 +110,7 @@ export function Leaves({
     <div
       ref={column}
       className="leaves"
+      data-comes={comes}
       role="group"
       aria-label="Miniaturas"
       onScroll={look}
@@ -127,6 +134,7 @@ export function Leaves({
                   page={page}
                   turns={turns}
                   size={small[page]!}
+                  waits={waits}
                   onLost={onLost}
                 />
                 {page + 1}

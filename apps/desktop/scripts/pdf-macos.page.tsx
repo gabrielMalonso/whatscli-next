@@ -27,7 +27,12 @@ window.show = (base64) =>
         >
           {/* Of the conversation the pages only ask whether the file still waits to be sent. */}
           <SceneContext value={{} as Scene}>
-            <Pages blob={new Blob([bytes])} onTrouble={done} />
+            <Pages
+              blob={new Blob([bytes])}
+              isWide
+              beside={null}
+              onTrouble={done}
+            />
           </SceneContext>
         </dialog>
       </div>,
