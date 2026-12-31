@@ -185,6 +185,8 @@
   /* Words are behind it, so nothing of them shows through; and white paper, which it stands out of. */
   > * {
     grid-area: auto;
+    /* Its buttons stay in it where the column is narrower. */
+    max-width: none;
     margin: 0;
     outline: var(--separator) solid var(--line);
     background: var(--surface);
@@ -205,6 +207,7 @@
 .conversation .viewer .finding {
   gap: calc(var(--space) / 2);
   width: var(--panel-width);
+  max-width: 100%;
 
   > .icon {
     flex: none;
