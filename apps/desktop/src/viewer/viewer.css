@@ -269,25 +269,6 @@
     grid-column: 2;
   }
 
-  /* From edge to edge: the pages scroll there. */
-  &.pdf {
-    padding: 0;
-
-    > header {
-      margin: 0;
-    }
-  }
-
-  &.pdf[open] {
-    grid-template-rows: auto minmax(0, 1fr);
-    grid-template-columns: auto minmax(0, 1fr);
-    column-gap: 0;
-  }
-
-  &.pdf > .loading {
-    grid-column: 2;
-  }
-
   /* Over a photo that is larger than its room, too. */
   .bar {
     z-index: 1;

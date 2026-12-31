@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { IconButton } from '../../list/IconButton.tsx';
 import { hearZoom } from '../enlarge.ts';
+import { hearScroll } from '../keys.ts';
 import { Book } from './book.ts';
 import type { Trouble } from './book.ts';
 import { Layout, scaleOf } from './layout.ts';
@@ -237,30 +238,7 @@ function Reader({
 
   const zoom = useEffectEvent(zoomBy);
   const zoomAt = useEffectEvent(zoomTo);
-  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    const area = areaRef.current!;
-    const { target, key } = event;
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (!(target instanceof Element)) return;
-    if (target !== document.body && !area.closest('dialog')!.contains(target))
-      return;
-    // A button does what it says.
-    if (key === ' ' && target.closest('button')) return;
-    const view = area.clientHeight;
-    const by = {
-      ArrowUp: -40,
-      ArrowDown: 40,
-      PageUp: -0.9 * view,
-      PageDown: 0.9 * view,
-      ' ': (event.shiftKey ? -0.9 : 0.9) * view,
-      Home: -area.scrollHeight,
-      End: area.scrollHeight,
-    }[key];
-    if (by === undefined) return;
-    // By itself the area moves in steps, and a key that comes during them is lost.
-    event.preventDefault();
-    area.scrollBy(0, by);
-  });
+  const moved = useEffectEvent(onScroll);
   useEffect(() => {
     const area = areaRef.current!;
     const listening = new AbortController();
@@ -276,7 +254,8 @@ function Reader({
       },
       signal,
     );
-    window.addEventListener('keydown', (event) => onKeyDown(event), { signal });
+    // The event of the scroll comes later, and another size meanwhile would go back.
+    hearScroll(area, signal, () => moved());
     // Not from what the person went to meanwhile.
     if (document.activeElement?.matches('body, .viewer .shuts'))
       area.focus({ preventScroll: true });

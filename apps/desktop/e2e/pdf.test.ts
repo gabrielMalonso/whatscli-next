@@ -122,6 +122,27 @@ scenario(
     await page.press(' ');
     await page.press(' ');
     await page.see('3 de 300', viewer);
+    // Also one that comes as the pages get another room, which keeps the place.
+    const [from, to] = await page.run(async () => {
+      const area = document.querySelector('.pages')!;
+      const from = area.scrollTop;
+      let heard = 0;
+      await new Promise<void>((done) => {
+        new ResizeObserver(() => {
+          if (++heard !== 2) return;
+          area.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }),
+          );
+          setTimeout(done, 300);
+        }).observe(area);
+        document
+          .querySelector<HTMLElement>('.viewer [aria-label="Miniaturas"]')!
+          .click();
+      });
+      return [from, area.scrollTop];
+    });
+    assert.ok(to - from > 600, `${from} to ${to}`);
+    await page.click('button', 'Miniaturas', viewer);
 
     const small = await page.find('group', 'Miniaturas');
     await page.find('button', 'Página 3', small);

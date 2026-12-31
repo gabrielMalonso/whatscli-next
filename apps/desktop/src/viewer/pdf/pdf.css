@@ -1,3 +1,24 @@
+.conversation .viewer {
+  /* From edge to edge: the pages scroll there. */
+  &.pdf {
+    padding: 0;
+
+    > header {
+      margin: 0;
+    }
+  }
+
+  &.pdf[open] {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 0;
+  }
+
+  &.pdf > .loading {
+    grid-column: 2;
+  }
+}
+
 /* The pages of a PDF, one below the other over the app. */
 .conversation .viewer .pages {
   display: grid;

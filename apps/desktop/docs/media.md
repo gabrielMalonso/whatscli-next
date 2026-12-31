@@ -64,7 +64,7 @@ The app draws it, with [PDF.js](https://mozilla.github.io/pdf.js/) and as the sa
 - **The bar** at the foot has the small pages, which page of how many is being read, smaller, how large, larger, and turn. Turning is of all the pages, and only while the PDF is open.
 - **How large** it is, is said of the paper: 100% is its own size. A click on that goes to the width of the window, and from there to a whole page. The wheel, a pinch and the keys are [those of a photo](#an-enlarged-photo): around the pointer, or the middle, and ⌘0 goes back to the size it opened with. It goes from 25% to 500%, or further when what fits is further.
 - **The small pages** are in a column beside it, with the one being read marked and always in sight. A click goes to one.
-- **The keyboard** is of the pages from the start, and again after a click on a button: the arrows, Page Up and Page Down, the space bar, Home and End. They scroll at once: the animation of the web view loses a key that comes during it. Esc closes.
+- **The keyboard** is of the pages from the start, and again after a click on a button: the arrows, Page Up and Page Down, the space bar, Home and End. They scroll at once: the animation of the web view loses a key that comes during it (`keys.ts`). Esc closes.
 - **One with a password**, or that is not a good PDF, says so, with "Baixar" beside it. The app does not ask for the password.
 - **What cannot be drawn is said**: "Parte deste PDF não aparece aqui." It shows when PDF.js leaves out an image, the words of a font or the rest of a page, which it only writes to the console (`worker.ts`), so that nobody takes a page with nothing for a page that has nothing.
 - **Nothing in it is a link or a form to fill in**, and its words can not yet be selected or searched. What was filled in is drawn.
@@ -107,7 +107,7 @@ The owner decided on 2026-12-30 that a text and a CSV open, a CSV as a simple ta
 - **What opens** is said by how the name ends: `.txt` and `.md` as a text, `.csv` and `.tsv` as a table. Only a name without an end leaves it to the declared type. HTML, SVG, XML and code only download, and so do the files of Word and Excel.
 - **A text** is as it was written, in letters of one width, with its long lines folded. Markdown is not drawn, and an address is not a link.
 - **A CSV** is a table, whose first row stays at the top. `table.ts` finds what separates its columns: a tab, `;` or `,`, the one that gives the most rows with as many cells as each other. Quotes hold separators, lines and other quotes. When no more than half of the rows agree, or quotes never close, it opens as a text. It is only to read: nothing sorts, filters or edits it.
-- **The keys** that scroll do it wherever the keyboard is, and the text can be selected and copied.
+- **The keys** that scroll are [those of a PDF](#an-open-pdf), wherever the keyboard is, and a click beside the text closes nothing. The text can be selected and copied.
 - **Its letters** (`decode.ts`) are UTF-8, or UTF-16 when it begins by saying so. What is not UTF-8 is read as Windows-1252, which the Excel of Brazil still writes.
 - **Of a large one, only the beginning is drawn**: 500 kB of a text, cut at the end of a line, and 20,000 cells of a table within the same 500 kB. A line at the foot says so, with "Baixar" beside it. Each takes about a quarter of a second to lay out on Linux, during which the app waits; the whole file is in memory, as any other.
 - An empty file and one that is not a text say so, with "Baixar".
