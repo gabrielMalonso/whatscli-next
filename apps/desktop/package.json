@@ -13,6 +13,7 @@
     "app": "tauri dev",
     "app:build": "node ../../scripts/queue.ts verify \"tauri build --no-bundle\"",
     "app:bundle": "node scripts/app-bundle.ts",
+    "app:dmg": "node scripts/app-dmg.ts",
     "fictional": "cargo run --quiet -p fictional-server --",
     "dev": "vite",
     "build": "vite build",

@@ -33,3 +33,7 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+
+# What only builds the app stays whole: on macOS 27 a library that `strip` changed does not load.
+[profile.release.build-override]
+strip = "none"
