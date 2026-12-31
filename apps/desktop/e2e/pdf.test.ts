@@ -176,8 +176,13 @@ scenario(
     await page.gone('group', 'Miniaturas');
     await page.see('297 de 300', viewer);
 
-    // What is under the mouse stays there.
-    const before = await sheet(page, 297);
+    // What is under the mouse stays there, once the page is in the middle again without the column.
+    let before = await sheet(page, 297);
+    await until('the page in the middle', async () => {
+      before = await sheet(page, 297);
+      const { width } = await drawn(page);
+      return Math.abs(2 * before.left + before.width - width) < 2;
+    });
     const mouse = { x: before.left + 200, y: 300 };
     const part = (one: Sheet) => ({
       x: (mouse.x - one.left) / one.width,
