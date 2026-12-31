@@ -22,7 +22,7 @@ Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-
 
 ## The app with its runtime inside
 
-`app-bundle.ts` opens what `pnpm app:bundle` makes, with an empty `PATH` and an empty home, and there the real runtime turns on, answers and stops, over an invented account. On macOS it also opens the app from a disk image, where it must only say to move it. It is not one of `pnpm e2e`, because it needs the dependencies of the CLI and a Node.js of 55 MB. CI runs it on a machine of its own on Linux, and on macOS after a merge.
+`app-bundle.ts` opens what `pnpm app:bundle` makes, with an empty `PATH` and an empty home, and there the real runtime turns on, answers and stops, over an invented account. It also gives the app the database of a runtime of 2026-12-08, [`support/old-database.sql`](support/old-database.sql), the oldest one that can be opened: its chats must be there, and it must become one of this version. When a change to the schema needs more than a new table or index, add one of the version before it. On macOS it also opens the app from a disk image, where it must only say to move it. [`pnpm app:release`](../docs/releasing.md) runs it over the signed app. It is not one of `pnpm e2e`, because it needs the dependencies of the CLI and a Node.js of 55 MB. CI runs it on a machine of its own on Linux, and on macOS after a merge.
 
 The app starts that runtime as always, so it would reach for WhatsApp: run it without a network. On macOS the test does that by itself. On Linux it refuses to run with one:
 
