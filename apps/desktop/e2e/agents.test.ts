@@ -105,10 +105,10 @@ scenario(
     await page.see('E outra, agora');
     await page.press('Escape');
     await page.gone('dialog', 'Agentes');
-    // The arrow that led back is gone too, and the keyboard goes to the text of the chat.
-    assert.equal(
-      await page.run(() => document.activeElement!.tagName),
-      'TEXTAREA',
+    // The arrow that led back is gone too, and the keyboard goes to the text of the chat once the
+    // app hears that the window closed, which is a moment after it is gone.
+    await until('the keyboard in the text of the chat', () =>
+      page.run(() => document.activeElement!.matches('.composer textarea')),
     );
   },
 );
