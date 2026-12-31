@@ -9,6 +9,8 @@ export type File =
   /** With the bytes that are here so far. */
   | { state: 'waiting'; arrived: number }
   | { state: 'ready'; url: string }
+  /** A text. It has no address, so nothing can open it as a page. */
+  | { state: 'held'; blob: Blob }
   | Failed;
 export type Failed = { state: 'failed'; code: string; reason: string };
 
@@ -38,7 +40,7 @@ type Entry = {
 /** The runtime allows three streams, and this app is not its only client. */
 const atOnce = 2;
 /** Large ones come one at a time, so there is always a place for photos and voices. */
-const large: readonly Show[] = ['video', 'pdf'];
+const large: readonly Show[] = ['video', 'pdf', 'text'];
 /** What a chat keeps in memory for coming back to it. */
 const most = 32 * 1024 * 1024;
 
@@ -247,7 +249,10 @@ export class Files extends Listeners {
       );
       if (entry.ticket !== ticket) return;
       ({ size } = blob);
-      file = { state: 'ready', url: this.source.toUrl(blob) };
+      file =
+        entry.request.show === 'text'
+          ? { state: 'held', blob }
+          : { state: 'ready', url: this.source.toUrl(blob) };
     } catch (error) {
       if (entry.ticket !== ticket) return;
       file = failureOf(error);

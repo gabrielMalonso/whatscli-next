@@ -105,7 +105,7 @@ export function Video({ message }: { message: Message }) {
       ) : (
         near && (
           <Arriving
-            arrived={file?.arrived ?? 0}
+            arrived={file?.state === 'waiting' ? file.arrived : 0}
             message={message}
             onCancel={() => ask('no')}
           />

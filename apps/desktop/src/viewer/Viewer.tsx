@@ -25,6 +25,7 @@ import { Frame } from './Frame.tsx';
 import { Others } from './Others.tsx';
 
 export { Frame } from './Frame.tsx';
+export { Plain } from './Plain.tsx';
 export { Reading } from './Reading.tsx';
 
 /** Who sent it. */

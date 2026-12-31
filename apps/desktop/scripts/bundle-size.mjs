@@ -13,8 +13,8 @@ const kinds = { ...limits, '.woff2': 45_000, '.ttf': 15_250_000 };
 const apart = {
   // The content policy lets the page fetch no `.wasm`, so it is text. Only to record with it on.
   'noise filter': { name: /^assets[\\/]denoise-[\w-]{8}\.js$/, limit: 280_000 },
-  // What opens over the app: photos, videos and files. It comes just after the first chat.
-  viewer: { name: /^assets[\\/]Viewer-[\w-]{8}\.js$/, limit: 18_000 },
+  // What opens over the app: photos, videos, files and texts. It comes just after the first chat.
+  viewer: { name: /^assets[\\/]Viewer-[\w-]{8}\.js$/, limit: 24_000 },
   // Names and words, from the first time that the person looks for an emoji.
   emoji: { name: /^assets[\\/]emoji-[\w-]{8}\.js$/, limit: 105_000 },
 };
