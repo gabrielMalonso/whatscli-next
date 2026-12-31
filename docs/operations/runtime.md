@@ -108,6 +108,6 @@ The cost is processor time when much is stored at once: a first history of 60,00
 
 ## Shutdown and upgrades
 
-1. Run `stop` (keeps the socket answering with `recovery.state: "stopping"` until SDK cleanup, SQLite close, and lock release complete). If the 10s CLI wait times out, do not kill the process — check `status` and wait for PID exit.
+1. Run `stop` (keeps the socket answering with `recovery.state: "stopping"` until SDK cleanup, SQLite close, and lock release complete). In its last moment, some milliseconds, it drops who asks: `status` then asks once more and says `running: false`, and any other command fails with [`PROTOCOL`](../user/output.md#error-codes). If the 10s CLI wait times out, do not kill the process — check `status` and wait for PID exit.
 2. Confirm the old PID has exited before starting a new build. `start` with `alreadyRunning: true` never upgrades a running daemon.
 3. Verify `status.data.build.fingerprint`; see [builds and upgrades](release.md) and [systemd](systemd.md). Never delete credentials or locks as recovery shortcuts.
