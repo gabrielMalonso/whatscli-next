@@ -7,11 +7,11 @@ import '../src/viewer/viewer.css';
 
 declare global {
   interface Window {
-    show: (base64: string) => Promise<string | null>;
+    show: (base64: string) => Promise<string>;
   }
 }
 
-/** Opens it. The answer is why it does not, or null when it draws. */
+/** Opens it. The answer comes only when it does not, and says why. */
 window.show = (base64) =>
   new Promise((done) => {
     const bytes = Uint8Array.from(atob(base64), (one) => one.charCodeAt(0));
@@ -27,10 +27,4 @@ window.show = (base64) =>
         </dialog>
       </div>,
     );
-    const look = () =>
-      document.querySelector('.pages canvas') &&
-      document.querySelector('.words > span')
-        ? done(null)
-        : setTimeout(look, 50);
-    look();
   });

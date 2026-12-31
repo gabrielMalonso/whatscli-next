@@ -3,7 +3,7 @@
  *
  *   pnpm pdf:macos
  *
- * There is no WebDriver for the app there. So a web view that no window shows has the pages of an
+ * There is no WebDriver for the app there. So a web view of its own has the pages of an
  * invented PDF, made from the same source as those of the app, with the worker of `dist` and under
  * the two policies of the app. It says whether they are drawn, and whether their words can be
  * selected and found.
@@ -40,8 +40,19 @@ const script = `
   const refused = [];
   document.addEventListener('securitypolicyviolation', (event) =>
     refused.push(event.violatedDirective + ' ' + event.blockedURI));
-  while (!window.show) await new Promise((done) => setTimeout(done, 20));
-  const trouble = await window.show(${JSON.stringify(book(3).toString('base64'))});
+  const until = async (what, get) => {
+    for (let step = 0; step < 200; step++) {
+      const got = get();
+      if (got) return got;
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    throw new Error('No ' + what + ', ' + document.visibilityState + ', refused: ' + refused +
+      ', page: ' + document.body.innerHTML.slice(0, 1000));
+  };
+  await until('page', () => window.show);
+  let trouble;
+  window.show(${JSON.stringify(book(3).toString('base64'))}).then((why) => (trouble = why));
+  await until('pages', () => trouble || (document.querySelector('.pages canvas') && document.querySelector('.words > span')));
   if (trouble) return JSON.stringify({ trouble, refused });
   const canvas = document.querySelector('.pages canvas');
   const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
@@ -54,12 +65,10 @@ const script = `
   const clipboard = new DataTransfer();
   document.dispatchEvent(new ClipboardEvent('copy', { clipboardData: clipboard }));
   dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true, cancelable: true }));
-  const pause = () => new Promise((done) => setTimeout(done, 50));
-  let input;
-  while (!(input = document.querySelector('[role=searchbox]'))) await pause();
+  const input = await until('search', () => document.querySelector('[role=searchbox]'));
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'balao, pagina 3');
   input.dispatchEvent(new Event('input', { bubbles: true }));
-  while (!CSS.highlights.get('pdf-current')?.size) await pause();
+  await until('mark', () => CSS.highlights.get('pdf-current')?.size);
   return JSON.stringify({
     trouble,
     refused,

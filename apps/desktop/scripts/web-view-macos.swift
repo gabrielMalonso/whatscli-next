@@ -60,8 +60,8 @@ final class Loaded: NSObject, WKNavigationDelegate {
   ) { stop("\(error)") }
 }
 
-// No icon in the Dock and no window: nothing of this is seen.
-NSApplication.shared.setActivationPolicy(.prohibited)
+// No icon in the Dock.
+NSApplication.shared.setActivationPolicy(.accessory)
 let configuration = WKWebViewConfiguration()
 configuration.websiteDataStore = .nonPersistent()
 let files = Files()
@@ -70,6 +70,13 @@ let view = WKWebView(
   frame: NSRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
 let loaded = Loaded()
 view.navigationDelegate = loaded
+// WebKit draws no frame of a page that nobody can see, and a PDF is drawn in frames.
+let window = NSWindow(
+  contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+if shown.hasSuffix(".html") {
+  window.contentView = view
+  window.orderFrontRegardless()
+}
 view.load(URLRequest(url: URL(string: "tauri://localhost/")!))
 DispatchQueue.main.asyncAfter(deadline: .now() + 60) { stop("It took more than a minute.") }
 NSApplication.shared.run()
