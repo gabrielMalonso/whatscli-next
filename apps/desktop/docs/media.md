@@ -215,6 +215,30 @@ The dialog is [`rfd`](https://github.com/PolyMeilex/rfd), used only by `src-taur
 - **With Option on the click**, or when the settings ask for the place, the system asks once, for the folder of all of them, and a new try goes there too. It is only for these files (`place_for_several`): the page has a ticket for it, and never the path.
 - **Closing the app** while some wait for their turn is held once, and no account is turned off or removed meanwhile.
 
+## The memory of a sticker that moves
+
+A web view decodes the pictures of an animated image ahead, 1 MB for each one of 512 by 512. When the last element that shows it leaves the page **out of sight**, WebKit keeps them: 6 to 9 MB for a sticker that goes by, and up to 24 MB for one that was seen for a second. A conversation does exactly that, because it takes out what is more than a screen away. In a test on Linux the page only grew, to 2.7 GB after 160 stickers, and gave nothing back in 5 minutes, 4 of them with the window hidden. A sticker that stays on screen, one that does not move, a photo, and the panel of stickers do not grow. The sound has nothing to do with it.
+
+So as the picture of a sticker leaves (`letGo` in `src/media/Media.tsx`), a copy of one pixel is at the top left corner for 200 ms: in sight for WebKit, and too small and short to be noticed. Its height is fixed too, because who sends a sticker chooses its shape.
+
+The page in MB, private memory on Linux and the footprint on macOS, which are not counted alike. Two runs on macOS, a virtual one:
+
+|                                                 | Linux, before | Linux, now | macOS, before | macOS, now |
+| ----------------------------------------------- | ------------- | ---------- | ------------- | ---------- |
+| A chat with stickers, up and down 12 times      | 361           | 220        | 214, 207      | 168, 160   |
+| 64 different stickers that move, each seen once | 616           | 231        | 300, 290      | 183, 205   |
+
+The frames are the same with it, as near as these machines can tell.
+
+What was tried and does not go in:
+
+- **`decoding="sync"` on the stickers** holds the memory, but each picture is then decoded where the page is drawn. On macOS, with three moving while the conversation rolls, the frames fell from 59 to 29 a second. A sticker also ran more than 2 seconds ahead of its sound. On the photos it changes nothing.
+- **To empty the `src`, hide the picture or change its `decoding`** once it is out of sight: it is too late.
+- **A copy that is fully transparent**: WebKit does not count it as in sight.
+- **To give a sticker that comes back the same address**: it helps only with those that repeat, and keeps their files.
+
+Not known: where in WebKit it happens. Seen in WebKitGTK 2.52.6 and on macOS 15, with invented stickers. If a new version gives the memory back by itself, `letGo` can go.
+
 ## Profile pictures
 
 `src/list/pictures.ts` keeps them, and `Avatar` draws them wherever a person or a group is: the list, the header, the panel, the members, who reacted, the windows, and [beside the messages of a group](conversation.md#what-it-shows). The initials are there at once. The picture is drawn over them, in the same place, so nothing moves. `src/AccountPicture.tsx` does the same with an account's own picture [over the list](../README.md#the-accounts), under its count, in the settings, under its state, and where an account that shows no chats has the screen to itself. The small sign beside a chat and in the windows keeps the letters: two accounts can have the same picture.

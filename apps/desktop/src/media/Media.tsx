@@ -177,6 +177,23 @@ function Photo({ message }: { message: Message }) {
   );
 }
 
+/**
+ * For a picture that can move. WebKit keeps the memory of one that left the page while out of
+ * sight. It does not when the last to go was in sight, so a copy is, of one pixel and for a
+ * moment: docs/media.md, "The memory of a sticker that moves".
+ */
+function letGo(picture: HTMLImageElement) {
+  return () => {
+    const copy = new Image();
+    copy.alt = '';
+    copy.src = picture.src;
+    copy.style.cssText =
+      'position:fixed;inset:0 auto auto 0;width:1px;height:1px;z-index:-1;pointer-events:none';
+    document.body.append(copy);
+    setTimeout(() => copy.remove(), 200);
+  };
+}
+
 function Sticker({ message }: { message: Message }) {
   const box = useRef<HTMLDivElement>(null);
   const near = useNear(box);
@@ -188,7 +205,13 @@ function Sticker({ message }: { message: Message }) {
       ) : message.media!.sound ? (
         <Sounding message={message} url={url} onError={onError} box={box} />
       ) : (
-        <img src={url} alt="Figurinha" draggable={false} onError={onError} />
+        <img
+          ref={letGo}
+          src={url}
+          alt="Figurinha"
+          draggable={false}
+          onError={onError}
+        />
       )}
     </div>
   );
@@ -229,7 +252,13 @@ function Sounding({
         title={says}
         onClick={sound.toggle}
       >
-        <img src={sound.url!} alt="" draggable={false} onError={onError} />
+        <img
+          ref={letGo}
+          src={sound.url!}
+          alt=""
+          draggable={false}
+          onError={onError}
+        />
       </button>
       <Speaker state={sound.state} trouble={sound.trouble} />
     </>
