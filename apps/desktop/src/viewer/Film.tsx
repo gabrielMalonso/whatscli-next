@@ -185,7 +185,7 @@ export function Film({
             name={playing ? 'Pausar' : 'Tocar'}
             icon={playing ? 'pause' : 'play'}
             className="turn only-icon"
-            disabled={file?.state === 'failed'}
+            disabled={asked && file?.state === 'failed'}
             onClick={toggle}
           />
           <Seek
