@@ -31,7 +31,7 @@ Rust adds its standard library to the WebAssembly, and the SDK does not list it.
 
 CI starts, asks and stops a copy of the bundle, offline: on Linux for each change, and on macOS after a merge.
 
-The [desktop app](../../apps/desktop/README.md#install-and-use) brings it inside, with a Node.js whose version and SHA-256 are in `apps/desktop/scripts/app-bundle.ts`.
+The [desktop app](../../apps/desktop/README.md#install-and-use) brings it inside, with a Node.js whose version and SHA-256 are in `apps/desktop/scripts/app-bundle.ts`. [Its versions](../../apps/desktop/docs/releasing.md) have a number of their own.
 
 ## SDK updates that change a shape
 

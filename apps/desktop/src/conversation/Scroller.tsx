@@ -2,6 +2,7 @@ import { Component, createContext, createRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Icon } from '../list/icons.tsx';
 import { arrive, glide } from './arrive.ts';
+import { DayOnTop, firstOf } from './day.ts';
 import type { Place, Target } from './history.ts';
 import type { Item } from './message.ts';
 import { unfold } from './unfold.ts';
@@ -82,15 +83,21 @@ export class Scroller extends Component<Props, State> {
   };
   private readonly area = createRef<HTMLDivElement>();
   private readonly list = createRef<HTMLOListElement>();
+  private readonly label = createRef<HTMLDivElement>();
+  private readonly day = new DayOnTop();
   /**
    * The person scrolled, or a size changed. A scroll can be told before the change of size
    * that came with it, so sizes come first: the place moved, not the person.
    */
   private readonly check = (): void => {
     const same = () => this.sizesNow() === this.arranged;
-    const scrolled = this.held?.scroll !== this.area.current!.scrollTop;
+    const { scrollTop } = this.area.current!;
+    const scrolled = this.held?.scroll !== scrollTop;
     // Nothing is measured while it moves. Anything else that happens is the end of it.
     if (this.unfolding && same() && !scrolled) return;
+    // Where the scroller itself puts the rows is noted, and what changes of size is not the person.
+    if (scrolled && scrollTop !== this.scroll && same())
+      this.day.wake(this.label.current!);
     this.rest();
     if (!same()) this.restore(this.anchor ?? this.leftNow());
     else if (scrolled) this.held = null;
@@ -145,6 +152,7 @@ export class Scroller extends Component<Props, State> {
 
   override componentWillUnmount(): void {
     this.rest();
+    this.day.sleep(this.label.current!);
     this.sizes.disconnect();
   }
 
@@ -242,17 +250,11 @@ export class Scroller extends Component<Props, State> {
   private find(): Anchor | null {
     const rows = this.list.current!.children as HTMLCollectionOf<HTMLElement>;
     const top = this.area.current!.getBoundingClientRect().top;
-    const bottom = (index: number) =>
-      rows[index]!.getBoundingClientRect().bottom - top;
-    let from = 0;
-    let to = rows.length - 1;
-    if (to < 0) return null;
-    while (from < to) {
-      const middle = (from + to) >> 1;
-      if (bottom(middle) > 0) to = middle;
-      else from = middle + 1;
-    }
-    return { key: rows[from]!.dataset.key!, bottom: bottom(from) };
+    if (!rows.length) return null;
+    const bottomOf = (row: Element) => row.getBoundingClientRect().bottom - top;
+    const first = firstOf(rows, (row) => bottomOf(row) > 0);
+    const row = rows[Math.min(first, rows.length - 1)]!;
+    return { key: row.dataset.key!, bottom: bottomOf(row) };
   }
 
   /** From the area, which can be on its way: see arrive.ts. */
@@ -382,6 +384,11 @@ export class Scroller extends Component<Props, State> {
     this.anchor = atEnd ? null : this.find();
     const { first, last, leftAt } = this.state;
     onPlace(this.anchor && { first, last, leftAt, ...this.anchor });
+    this.day.place(
+      area,
+      this.label.current!,
+      () => items.slice(0, start).findLast(({ day }) => day)?.day,
+    );
     if (atEnd !== (this.state.leftAt === null))
       this.setState(
         atEnd
@@ -425,7 +432,11 @@ export class Scroller extends Component<Props, State> {
     const arrived = items.at(-1)?.key !== leftAt;
     const toEnd = arrived ? 'Novas mensagens' : 'Mais recentes';
     return (
-      <div className="history pattern">
+      <div
+        className="history pattern"
+        onPointerMove={(event) => (this.day.mouse = event)}
+        onPointerLeave={() => (this.day.mouse = null)}
+      >
         <div
           ref={this.area}
           className="area"
@@ -442,6 +453,8 @@ export class Scroller extends Component<Props, State> {
             </HoldContext>
           </ol>
         </div>
+        {/* Each day is among the messages too, where a screen reader finds it. */}
+        <div ref={this.label} className="day on-top" aria-hidden="true" />
         {leftAt !== null && (
           <button
             type="button"

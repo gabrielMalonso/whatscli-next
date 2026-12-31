@@ -391,6 +391,22 @@ export function dayLabel(date: Date, now: Date): string {
   return date.toLocaleDateString('pt-BR');
 }
 
+export const today = 'Hoje';
+
+/** Over the messages of a day. The year is there only when it is not this one. */
+export function dayTitle(date: Date, now: Date): string {
+  const days = dayNumber(now) - dayNumber(date);
+  if (days === 0) return today;
+  const whole = date.toLocaleDateString('pt-BR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    ...(date.getFullYear() !== now.getFullYear() && { year: 'numeric' }),
+  });
+  if (days === 1) return whole.replace(/^[^,]+/, 'Ontem');
+  return whole[0]!.toUpperCase() + whole.slice(1).replace('-feira', '');
+}
+
 /** As in "Dados da mensagem" of WhatsApp Web. */
 export const whenLabel = (milliseconds: number, now: Date): string =>
   `${dayLabel(new Date(milliseconds), now)} às ${clock(milliseconds / 1000)}`;
@@ -426,7 +442,7 @@ export function itemsOf(
       const date = new Date(message.timestamp * 1000);
       if (dayNumber(date) !== day) {
         day = dayNumber(date);
-        label = dayLabel(date, now);
+        label = dayTitle(date, now);
         run = '';
       }
     }
