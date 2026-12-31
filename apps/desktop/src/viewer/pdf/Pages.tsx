@@ -241,10 +241,10 @@ function Reader({
     const area = areaRef.current!;
     const { target, key } = event;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    // The area scrolls by itself, and a button does what it says.
-    if (!(target instanceof Element) || area.contains(target)) return;
+    if (!(target instanceof Element)) return;
     if (target !== document.body && !area.closest('dialog')!.contains(target))
       return;
+    // A button does what it says.
     if (key === ' ' && target.closest('button')) return;
     const view = area.clientHeight;
     const by = {
@@ -257,6 +257,7 @@ function Reader({
       End: area.scrollHeight,
     }[key];
     if (by === undefined) return;
+    // By itself the area moves in steps, and a key that comes during them is lost.
     event.preventDefault();
     area.scrollBy(0, by);
   });

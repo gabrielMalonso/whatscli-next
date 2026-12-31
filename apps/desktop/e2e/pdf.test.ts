@@ -112,8 +112,8 @@ scenario(
     await page.press('End');
     await page.see('300 de 300', viewer);
     await sheet(page, 300);
+    // Each key counts, also one that comes right after another.
     await page.press('Home');
-    await page.see('1 de 300', viewer);
     await page.press('PageDown');
     await page.press('PageDown');
     await page.see('2 de 300', viewer);
