@@ -58,7 +58,7 @@ scenario(
       page.run(
         () =>
           !document.querySelector('.viewer, .photo-leaves') &&
-          [...document.querySelectorAll<HTMLElement>('[data-photo] img')].every(
+          [...document.querySelectorAll<HTMLElement>('.area .photo img')].every(
             ({ style }) => !style.visibility,
           ),
       ),

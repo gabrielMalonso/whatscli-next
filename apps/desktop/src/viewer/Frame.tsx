@@ -8,16 +8,9 @@ import { rest } from './rest.ts';
 import './viewer.css';
 import './grow.css';
 
-/** The small photo that what is open came from, and goes back to. */
-export type Small = {
-  key: string;
-  /** Whether it is in the panel, and not in the conversation. */
-  inPanel: boolean;
-};
-
 /** What a click on is not one beside what is open, which closes it. */
 const taken =
-  'img, video, .pages, .leaves, .photo, .frame, .naming, .end, .arriving, .trouble, figcaption, button, .reading:has(.leaf), .bar, .others';
+  'img, video, .blank, .pages, .leaves, .photo, .frame, .naming, .end, .arriving, .trouble, figcaption, button, .reading:has(.leaf), .bar, .others';
 
 /** Around a photo, a video or a file: what it is, what can be done with it, and nothing else. */
 export function Frame({
@@ -35,7 +28,8 @@ export function Frame({
   name: string;
   title: ReactNode;
   save?: ReactNode;
-  small?: Small;
+  /** The small photo or the card that what is open came from, and goes back to. */
+  small: () => HTMLElement | null;
   className?: string;
   /** What is around it goes while the mouse rests. */
   rests?: boolean;
@@ -51,16 +45,13 @@ export function Frame({
   useEffect(() => {
     // Not on what leaves for the conversation, which comes first.
     close.current!.focus();
-    const { key, inPanel } = first.current ?? {};
-    if (key !== undefined)
-      growFrom(close.current!.closest('dialog')!, key, inPanel!);
+    growFrom(close.current!.closest('dialog')!, first.current());
   }, []);
   useEffect(
     () => (rests ? rest(close.current!.closest('dialog')!) : undefined),
     [rests],
   );
-  const leave = (dialog: HTMLElement) =>
-    goBack(dialog, small?.key, small?.inPanel ?? false);
+  const leave = (dialog: HTMLElement) => goBack(dialog, small());
   return (
     <Modal
       name={name}
@@ -90,11 +81,7 @@ export function Frame({
               icon="chat"
               onClick={(event) => {
                 // The conversation moves to the message, so there is nowhere to go back to.
-                goBack(
-                  event.currentTarget.closest('dialog')!,
-                  undefined,
-                  false,
-                );
+                goBack(event.currentTarget.closest('dialog')!, null);
                 closeOver(event);
                 onGo();
               }}

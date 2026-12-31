@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import { composing } from '../../conversation/typing.ts';
 import { IconButton } from '../../list/IconButton.tsx';
 import { Icon } from '../../list/icons.tsx';
+import { leave } from '../../motion.ts';
 import type { SearchView } from './search.ts';
 
 /** Nobody looks for more, and each letter of it costs. */
@@ -30,7 +31,13 @@ export function Find({
   onWrite: (typed: string) => void;
   onGo: (by: 1 | -1) => void;
 }) {
+  const bar = useRef<HTMLDivElement>(null);
   useEffect(() => input.current!.focus(), [input]);
+  useLayoutEffect(() => {
+    const element = bar.current!;
+    const { parentElement: foot } = element;
+    return () => leave(element, element.className, () => true, foot!);
+  }, []);
   const steps = [
     { name: 'Resultado anterior', icon: 'back', by: -1 },
     { name: 'Próximo resultado', icon: 'forward', by: 1 },
@@ -42,7 +49,7 @@ export function Find({
           Este PDF não tem texto para buscar.
         </span>
       )}
-      <div className="bar finding" role="search">
+      <div ref={bar} className="bar finding" role="search">
         <Icon name="search" />
         <input
           ref={input}

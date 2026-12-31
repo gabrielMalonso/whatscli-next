@@ -8,14 +8,17 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { mac } from '../../conversation/typing.ts';
 import { IconButton } from '../../list/IconButton.tsx';
 import { goesWhole, useScene } from '../../media/scene.tsx';
 import { hearZoom } from '../enlarge.ts';
+import { takePlace } from '../grow.ts';
 import { hearScroll } from '../keys.ts';
 import { Book } from './book.ts';
 import type { Trouble } from './book.ts';
 import { Find } from './Find.tsx';
+import { Glide, showTurned, still } from './glide.ts';
 import { Layout, scaleOf } from './layout.ts';
 import type { Fit, Place, Room, Size } from './layout.ts';
 import { Leaves } from './Leaves.tsx';
@@ -151,18 +154,27 @@ function Reader({
   /** With its fractions, which the area takes away: many steps would add up. */
   const atRef = useRef({ left: 0, top: 0 });
   const heldRef = useRef<Held>(null);
+  const [glide] = useState(() => new Glide());
+  const isGlidingRef = useRef(false);
+  /** Ends what a key still moves. */
+  const stopRef = useRef(() => {});
 
+  /** While they glide, also those that were near, which can still be leaving the screen. */
   const look = () => {
     const { clientHeight: view } = areaRef.current!;
     const { top } = atRef.current;
-    if (layout)
-      setNear(
-        [
-          layout.at(top - view / 2),
-          layout.at(top + view * 1.5),
-          layout.readAt(top, view),
-        ].join(' '),
-      );
+    if (!layout) return;
+    const from = layout.at(top - view / 2);
+    const to = layout.at(top + view * 1.5);
+    // Not all of the pages up to one that is far.
+    const stay = isGlidingRef.current && from <= last + 1 && to >= first - 1;
+    setNear(
+      [
+        stay ? Math.min(first, from) : from,
+        stay ? Math.max(last, to) : to,
+        layout.readAt(top, view),
+      ].join(' '),
+    );
   };
   const moveTo = (left: number, top: number) => {
     const area = areaRef.current!;
@@ -186,7 +198,7 @@ function Reader({
     const from = room?.top ?? 0;
     return { place: drawn.placeOf(left + x, top + y - from), x, y };
   };
-  /** Around the pointer, or the middle, or with a page at the top. */
+  /** Around the pointer, which the pages follow at once, or the middle, or with a page at the top. */
   const zoomTo = (next: Fit, at?: MouseEvent, page?: number) => {
     const area = areaRef.current!;
     const drawn = drawnRef.current;
@@ -204,11 +216,13 @@ function Reader({
     wantedRef.current = scaleOf(next, sizes, room);
     // The same size draws nothing again, and what comes later would go back to this place.
     heldRef.current = wantedRef.current === scale ? null : held;
+    if (!at && heldRef.current) glide.hold(area, drawn);
     setFit(next);
   };
   const zoomBy = (factor: number, at?: MouseEvent) =>
     zoomTo(factor === 0 ? 'start' : wantedRef.current * factor, at);
   const goTo = (page: number) => {
+    stopRef.current();
     if (layout) moveTo(atRef.current.left, layout.boxOf(page).top);
     look();
   };
@@ -223,6 +237,7 @@ function Reader({
     const down = y + room.top - top;
     const across = x - left;
     const isLow = down > view - footRef.current!.offsetHeight - far;
+    stopRef.current();
     moveTo(
       across < far || across > room.width - far ? x - room.width / 2 : left,
       down < far || isLow ? y + room.top - view * 0.4 : top,
@@ -261,34 +276,45 @@ function Reader({
       getComputedStyle(area);
     const top = parseFloat(paddingTop);
     const observer = new ResizeObserver(() =>
-      setRoom({
-        width: area.clientWidth - 2 * parseFloat(paddingLeft),
-        height: area.clientHeight - top - parseFloat(paddingBottom),
-        gap: parseFloat(rowGap),
-        top,
-      }),
+      // Before the next drawing, or the pages would be out of their places in it.
+      flushSync(() =>
+        setRoom({
+          width: area.clientWidth - 2 * parseFloat(paddingLeft),
+          height: area.clientHeight - top - parseFloat(paddingBottom),
+          gap: parseFloat(rowGap),
+          top,
+        }),
+      ),
     );
     observer.observe(area);
     return () => observer.disconnect();
   }, []);
 
   const settle = useEffectEvent((layout: Layout) => {
+    const area = areaRef.current!;
     const before = drawnRef.current;
     drawnRef.current = layout;
     wantedRef.current = scale;
     if (before) {
       const { place, x, y } =
-        heldRef.current ??
-        holdAt(before, areaRef.current!.clientWidth / 2, room?.top ?? 0);
+        heldRef.current ?? holdAt(before, area.clientWidth / 2, room?.top ?? 0);
       heldRef.current = null;
       const point = layout.pointOf(place);
       moveTo(point.x - x, point.y - y + (room?.top ?? 0));
-    }
+    } else takePlace(area);
+    isGlidingRef.current = glide.go(area);
     look();
+    if (isGlidingRef.current)
+      void still(area, true).then(() => {
+        if (drawnRef.current !== layout) return;
+        isGlidingRef.current = false;
+        look();
+      });
   });
   useLayoutEffect(() => {
     if (layout) settle(layout);
   }, [layout]);
+  useLayoutEffect(() => glide.join(areaRef.current!), [glide, near]);
 
   const { current: hit, steps } = found;
   const placeOf = useEffectEvent((hit: Hit) =>
@@ -361,7 +387,7 @@ function Reader({
     const early = { signal, capture: true };
     area.closest('dialog')!.addEventListener('cancel', onCancel, early);
     // The event of the scroll comes later, and another size meanwhile would go back.
-    hearScroll(area, signal, () => moved());
+    stopRef.current = hearScroll(area, signal, () => moved());
     // Not from what the person went to meanwhile.
     if (document.activeElement?.matches('body, .viewer .shuts'))
       area.focus({ preventScroll: true });
@@ -410,7 +436,8 @@ function Reader({
               const { left, top, width, height } = layout.boxOf(page);
               return (
                 <div
-                  key={`${page} ${turns}`}
+                  key={page}
+                  data-page={page}
                   role="img"
                   aria-label={`Página ${page + 1}`}
                   style={{ left, top }}
@@ -425,6 +452,8 @@ function Reader({
                     />
                   )}
                   <Words
+                    // Turned, nothing of them is selected.
+                    key={turns}
                     book={book}
                     page={page}
                     turns={turns}
@@ -468,7 +497,12 @@ function Reader({
             name="Miniaturas"
             icon="side"
             aria-pressed={aside}
-            onClick={() => setAside(!aside)}
+            onClick={() => {
+              // The pages make room.
+              if (drawnRef.current)
+                glide.hold(areaRef.current!, drawnRef.current);
+              setAside(!aside);
+            }}
           />
           <span className="pages-count">
             {current + 1} de {book.count}
@@ -497,7 +531,10 @@ function Reader({
           <IconButton
             name="Girar"
             icon="rotate"
-            onClick={() => setTurns((turns + 1) % 4)}
+            onClick={() => {
+              setTurns((turns + 1) % 4);
+              showTurned(areaRef.current!);
+            }}
           />
           <IconButton
             name="Buscar no documento"

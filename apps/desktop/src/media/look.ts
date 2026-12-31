@@ -32,32 +32,6 @@ export function ratioOf({ width, height }: Size): number {
   return width && height ? Math.min(2, Math.max(0.5, width / height)) : 1;
 }
 
-type Box = { left: number; top: number; width: number; height: number };
-
-/**
- * How a large photo looks when it stands exactly over a small one of the same message: as large as
- * needed to fill it, and cut where the small one is, with its corners. From its upper left corner.
- */
-export function boxOf(
-  small: Box,
-  radius: number,
-  large: Box,
-): { transform: string; clipPath: string } {
-  const scale = Math.max(
-    small.width / large.width,
-    small.height / large.height,
-  );
-  const x = small.left + (small.width - large.width * scale) / 2 - large.left;
-  const y = small.top + (small.height - large.height * scale) / 2 - large.top;
-  // In its own measures, before it is scaled.
-  const side = (large.width - small.width / scale) / 2;
-  const above = (large.height - small.height / scale) / 2;
-  return {
-    transform: `translate(${x}px, ${y}px) scale(${scale})`,
-    clipPath: `inset(${above}px ${side}px round ${radius / scale}px)`,
-  };
-}
-
 /** Whether it says it is a PDF. Its first bytes decide, once it is here. */
 export const isPdf = ({ mimetype, fileName }: MediaInfo): boolean =>
   /^application\/pdf\b/i.test(mimetype ?? '') ||

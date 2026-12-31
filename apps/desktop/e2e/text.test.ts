@@ -103,8 +103,8 @@ scenario(
     await page.press('Home');
     await page.press('PageDown');
     await page.press('PageDown');
-    assert.ok(
-      await page.run(() => {
+    await until('the way of every key', () =>
+      page.run(() => {
         const { scrollTop, clientHeight } = document.querySelector('.desk')!;
         return Math.abs(scrollTop - 1.8 * clientHeight) < 2;
       }),

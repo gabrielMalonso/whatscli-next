@@ -36,7 +36,7 @@
     font-size: var(--font-size);
   }
 
-  &[open] button {
+  &.modal button {
     padding: var(--space);
     border: 0;
     border-radius: var(--radius-full);
@@ -120,7 +120,7 @@
     list-style: none;
   }
 
-  &[open] footer li button {
+  &.modal footer li button {
     display: grid;
     gap: calc(var(--space) * 0.75);
     justify-items: center;
@@ -196,7 +196,7 @@
     outline: var(--separator) solid var(--focus);
   }
 
-  &[open] .send:enabled {
+  &.modal .send:enabled {
     background: var(--main);
     color: var(--on-main);
   }

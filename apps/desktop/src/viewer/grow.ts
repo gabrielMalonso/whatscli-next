@@ -1,84 +1,137 @@
-import { boxOf } from '../media/look.ts';
+import { largeIn, photoIn } from './picture.ts';
+import { placeOver, within } from './place.ts';
+import type { Box } from './place.ts';
 
 /** Who hides each photo of the conversation now: the last one that asked says when it shows. */
 const hiders = new WeakMap<HTMLElement, object>();
 
 /** Hides a photo of the conversation while the same one moves over it, until `moves` end. */
 function hideWhile(photo: HTMLElement, moves: readonly Animation[]): void {
-  const image = photo.querySelector<HTMLElement>('img');
+  // A card stays: what opens from it does not look the same.
+  const image = photo.matches('.paper')
+    ? null
+    : photo.querySelector<HTMLElement>('img');
   if (!image) return;
   const hider = {};
   hiders.set(image, hider);
   image.style.visibility = 'hidden';
-  void Promise.allSettled(moves.map(({ finished }) => finished)).then(() => {
+  void ended(moves).then(() => {
     if (hiders.get(image) === hider) image.style.visibility = '';
   });
 }
 
-/** The small photo of a message, when it is on screen: the panel's, or the conversation's. */
-function smallOf(key: string, inPanel: boolean): HTMLElement | null {
-  const small = document.querySelector<HTMLElement>(
-    `${inPanel ? '.panel' : '.area'} [data-photo="${CSS.escape(key)}"]`,
-  );
-  if (!small?.checkVisibility({ visibilityProperty: true })) return null;
-  const { top, bottom } = small.getBoundingClientRect();
-  const around = small.closest('.area, .body')!.getBoundingClientRect();
-  return bottom > around.top && top < around.bottom ? small : null;
-}
-
-/** Where the small photo is, for the style of the large one. */
-function placeOf(small: HTMLElement, large: DOMRect) {
-  return boxOf(
-    small.getBoundingClientRect(),
-    parseFloat(getComputedStyle(small).borderTopLeftRadius) || 0,
-    large,
-  );
-}
-
-const photoIn = (viewer: HTMLElement): HTMLImageElement | null =>
-  viewer.querySelector('figure > img');
+const ended = (moves: readonly Animation[]) =>
+  Promise.allSettled(moves.map(({ finished }) => finished));
 
 /**
- * The photo of an open viewer grows from the small one of its message, or its preview does while the
- * file is still to come. Without a small one on screen, it only shows. The movement itself is in
- * `grow.css`.
+ * What a message, or a file that waits to be sent, shows of itself: its photo, or the paper of its
+ * card. Null when it is not on screen.
  */
-export function growFrom(
-  viewer: HTMLElement,
-  key: string,
-  inPanel: boolean,
-): void {
+function smallIn(found: HTMLElement | null | undefined): HTMLElement | null {
+  const small = found?.querySelector<HTMLElement>('.paper') ?? found;
+  if (!small?.checkVisibility({ visibilityProperty: true })) return null;
+  const { width, height } = within(
+    small.getBoundingClientRect(),
+    small.closest('.area, .body, .files')!.getBoundingClientRect(),
+  );
+  return width > 0 && height > 0 ? small : null;
+}
+
+/** That of a message, in the panel or in the conversation. */
+export const smallOf = (key: string, inPanel: boolean): HTMLElement | null => {
+  const id = CSS.escape(key);
+  return smallIn(
+    document.querySelector<HTMLElement>(
+      inPanel
+        ? `.panel [data-photo="${id}"]`
+        : `.area [data-key="${id}"] :is(.photo, .paper)`,
+    ),
+  );
+};
+
+/** That of the file of the text box that is `at` among those that open. */
+export const smallAt = (at: number): HTMLElement | null =>
+  smallIn(document.querySelectorAll<HTMLElement>('.files .look')[at]);
+
+/** What of `large` shows in the window: all of it, or most of the page or the sheet that it scrolls. */
+function seenOf(large: HTMLElement): Box {
+  const all = large.getBoundingClientRect();
+  // The paper of a page can be longer than the window.
+  if (large.matches('.blank'))
+    return within(all, large.parentElement!.getBoundingClientRect());
+  const parts = [...large.querySelectorAll('.paper-sheet, pre')].map((sheet) =>
+    within(sheet.getBoundingClientRect(), all),
+  );
+  const size = ({ width, height }: Box) =>
+    Math.max(0, width) * Math.max(0, height);
+  parts.sort((one, other) => size(other) - size(one));
+  return parts[0] && size(parts[0]) ? parts[0] : all;
+}
+
+/** Where the small one is, for the large one. */
+function placeOf(small: HTMLElement, large: HTMLElement) {
+  return placeOver(
+    small.getBoundingClientRect(),
+    parseFloat(getComputedStyle(small).borderTopLeftRadius) || 0,
+    seenOf(large),
+    large.getBoundingClientRect(),
+  );
+}
+
+/** What the blank paper of the open file grows from. */
+let origin: HTMLElement | null = null;
+
+function grow(large: HTMLElement, small: HTMLElement): void {
+  large.classList.remove('grows');
+  const { transformOrigin, transform, clipPath } = placeOf(small, large);
+  large.style.transformOrigin = transformOrigin;
+  large.style.setProperty('--there', transform);
+  large.style.setProperty('--there-cut', clipPath);
+  large.classList.add('grows');
+  hideWhile(small, large.getAnimations());
+}
+
+/**
+ * The photo of an open viewer grows from the small one of its message. While the file is still to
+ * come, its preview does, or the blank paper of what is read. Without a small one on screen, it only
+ * shows. The movement itself is in `grow.css`.
+ */
+export function growFrom(viewer: HTMLElement, small: HTMLElement | null): void {
   // One that was going back would be behind.
   for (const picture of document.querySelectorAll('.photo-leaves'))
     picture.remove();
   const photo = photoIn(viewer);
-  const large = photo ?? viewer.querySelector<HTMLElement>('.frame');
-  const small = smallOf(key, inPanel);
+  const large = photo ?? viewer.querySelector<HTMLElement>('.frame, .blank');
+  origin = small;
   if (!large || !small) return;
-  const grow = () => {
-    large.classList.remove('grows');
-    const { transform, clipPath } = placeOf(
-      small,
-      large.getBoundingClientRect(),
-    );
-    large.style.setProperty('--there', transform);
-    large.style.setProperty('--there-cut', clipPath);
-    large.classList.add('grows');
-    hideWhile(small, large.getAnimations());
-  };
-  if (!photo || photo.complete) grow();
-  else photo.addEventListener('load', grow, { once: true });
+  if (!photo || photo.complete) grow(large, small);
+  else photo.addEventListener('load', () => grow(photo, small), { once: true });
+}
+
+/**
+ * What is read is here, in place of its blank paper. It goes on with the movement of that one, and
+ * once that ended it only shows.
+ */
+export function takePlace(sheet: HTMLElement): void {
+  const blank = sheet
+    .closest('dialog')!
+    .querySelector<HTMLElement>('.blank:not(.gone)');
+  if (!blank) return;
+  const [move] = blank.classList.contains('grows') ? blank.getAnimations() : [];
+  blank.classList.add('gone');
+  if (!move || !origin?.isConnected) return;
+  // None yet, when nothing of it was drawn.
+  const currentTime = move.currentTime ?? 0;
+  blank.style.transition = 'none';
+  grow(sheet, origin);
+  for (const one of sheet.getAnimations()) one.currentTime = currentTime;
 }
 
 /**
  * Call it just before the viewer closes. It closes at once, and the conversation is there to be
- * used: what goes back to the small photo is a picture of the large one, which takes no click.
+ * used: what goes back to the small one is a picture of the large one, which takes no click.
  */
-export function goBack(
-  viewer: HTMLElement,
-  key: string | undefined,
-  inPanel: boolean,
-): void {
+export function goBack(viewer: HTMLElement, small: HTMLElement | null): void {
   const picture = document.createElement('div');
   picture.className = 'photo-leaves';
   picture.ariaHidden = 'true';
@@ -87,38 +140,52 @@ export function goBack(
   const { opacity, backgroundColor } = getComputedStyle(viewer, '::backdrop');
   Object.assign(shade.style, { opacity, backgroundColor });
   picture.append(shade);
+  origin = null;
 
-  const large = photoIn(viewer);
-  let small: HTMLElement | null = null;
-  if (large?.complete) {
-    if (key !== undefined) small = smallOf(key, inPanel);
+  const open = largeIn(viewer);
+  let copy: HTMLElement | null = null;
+  if (open) {
+    const { large } = open;
     // It can still be growing, or be enlarged: it goes on from there.
-    const { transform, clipPath, borderRadius } = getComputedStyle(large);
+    const { transform, transformOrigin, clipPath, borderRadius, opacity } =
+      getComputedStyle(large);
     large.classList.remove('grows');
     large.style.transform = '';
     const at = large.getBoundingClientRect();
-    const image = large.cloneNode() as HTMLImageElement;
-    Object.assign(image.style, {
+    const place = small && placeOf(small, large);
+    copy = open.copy();
+    copy.classList.remove('gone');
+    copy.classList.add('flies');
+    if (place) {
+      copy.style.setProperty('--there', place.transform);
+      copy.style.setProperty('--there-cut', place.clipPath);
+      copy.classList.add('lands');
+      // The card shows under it, before it is there.
+      copy.classList.toggle('melts', small!.matches('.paper'));
+    }
+    Object.assign(copy.style, {
       left: `${at.left}px`,
       top: `${at.top}px`,
       width: `${at.width}px`,
       height: `${at.height}px`,
+      opacity,
       transform,
+      transformOrigin:
+        transform === 'none' && place ? place.transformOrigin : transformOrigin,
       clipPath:
         clipPath === 'none' ? `inset(0 round ${borderRadius})` : clipPath,
     });
-    if (small) {
-      const there = placeOf(small, at);
-      image.style.setProperty('--there', there.transform);
-      image.style.setProperty('--there-cut', there.clipPath);
-      image.className = 'lands';
-    }
-    picture.append(image);
+    picture.append(copy);
   }
   document.body.append(picture);
+  // A wide table, which knows it only now.
+  if (open?.large.matches('.cells')) copy!.scrollLeft = open.large.scrollLeft;
   const moves = picture.getAnimations({ subtree: true });
   if (small) hideWhile(small, moves);
-  void Promise.allSettled(moves.map(({ finished }) => finished)).then(() =>
-    picture.remove(),
-  );
+  void ended(moves).then(() => {
+    picture.remove();
+    // WebKit would keep their pixels until it next looks for what nobody uses.
+    for (const canvas of picture.querySelectorAll('canvas'))
+      canvas.width = canvas.height = 0;
+  });
 }
