@@ -96,7 +96,7 @@ jobs:
         run: pnpm health:contract
 
   desktop:
-    name: Desktop app
+    name: App
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
     uses: ./.github/workflows/desktop.yml
@@ -166,7 +166,7 @@ jobs:
 
   # The tests are most of the time, so each machine takes a quarter of their files.
   tests:
-    name: Tests of the CLI
+    name: CLI tests, part ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -184,7 +184,7 @@ jobs:
 
   # The tests above do it on Linux.
   bundle:
-    name: Bundled runtime on macOS
+    name: Runtime on macOS
     needs: changes
     if: needs.changes.outputs.cli == 'true'
     runs-on: macos-15
