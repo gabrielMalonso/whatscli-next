@@ -45,6 +45,69 @@
   > div > [role='img'] {
     position: absolute;
   }
+
+  /* The last lines can come out from behind the search. */
+  > div[data-finds='true'] {
+    margin-bottom: calc(var(--chip) + var(--space-large));
+  }
+}
+
+/*
+ * The words of a page, over it and not drawn, each piece where PDF.js puts it: these are the rules
+ * of its own style sheet that they need. Words.tsx makes them as large as the page.
+ */
+.conversation .viewer .lettering {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+
+  > div {
+    position: absolute;
+    transform-origin: 0 0;
+  }
+}
+
+.conversation .viewer .words {
+  --rotate: 0deg;
+  --scale-x: 1;
+
+  position: relative;
+  height: 100%;
+  line-height: 1;
+
+  > :is(span, br) {
+    position: absolute;
+    z-index: 1;
+    color: transparent;
+    white-space: pre;
+    cursor: text;
+    user-select: text;
+    transform: rotate(var(--rotate)) scaleX(var(--scale-x));
+    transform-origin: 0 0;
+  }
+
+  /* The words below it are of the canvas, so it lets them through. */
+  > ::selection {
+    background: color-mix(in srgb, var(--read) 35%, transparent);
+  }
+
+  > .ground {
+    position: absolute;
+    inset: 100% 0 0;
+  }
+}
+
+.conversation .viewer [data-selecting] .ground {
+  inset: 0;
+  user-select: text;
+}
+
+::highlight(pdf-found) {
+  background-color: color-mix(in srgb, var(--choice-yellow) 45%, transparent);
+}
+
+::highlight(pdf-current) {
+  background-color: color-mix(in srgb, var(--choice-orange) 70%, transparent);
 }
 
 /* The paper is white in both themes, as PDF.js draws it. */
@@ -135,4 +198,37 @@
   font-variant-numeric: tabular-nums;
   text-align: center;
   white-space: nowrap;
+}
+
+.conversation .viewer .finding {
+  gap: calc(var(--space) / 2);
+  width: min(100%, var(--panel-width));
+
+  > .icon {
+    flex: none;
+    margin: 0 var(--space);
+    color: var(--text-soft);
+  }
+
+  > input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+  }
+
+  > span {
+    flex: none;
+    color: var(--text-soft);
+    font-size: var(--font-size-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  > button:disabled {
+    opacity: 0.4;
+  }
 }

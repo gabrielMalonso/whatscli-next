@@ -314,3 +314,223 @@ scenario(
     }
   },
 );
+
+type Point = { x: number; y: number };
+/** Where some words of a page are in the window: just inside their first letter, and their last. */
+async function wordsAt(
+  page: Page,
+  number: number,
+  words: string,
+): Promise<{ from: Point; to: Point }> {
+  let found: { from: Point; to: Point } | null = null;
+  await until(`"${words}" over page ${number}`, async () => {
+    found = await page.run(
+      (number, words) => {
+        const sheet = document.querySelector(
+          `.pages [role=img][aria-label="Página ${number}"]`,
+        );
+        const span = [...(sheet?.querySelectorAll('.words > span') ?? [])].find(
+          (one) => one.textContent.includes(words),
+        );
+        if (!span) return null;
+        const start = span.textContent.indexOf(words);
+        const middleOf = (at: number) => {
+          const range = document.createRange();
+          range.setStart(span.firstChild!, at);
+          range.setEnd(span.firstChild!, at + 1);
+          return range.getBoundingClientRect();
+        };
+        const first = middleOf(start);
+        const last = middleOf(start + words.length - 1);
+        const x = last.x + last.width / 2 - first.x - first.width / 2;
+        const y = last.y + last.height / 2 - first.y - first.height / 2;
+        // Along the line, which can go down when the page is turned.
+        const length = Math.hypot(x, y);
+        const past = (box: DOMRect, by: number) => ({
+          x: box.x + box.width / 2 + (x / length) * by,
+          y: box.y + box.height / 2 + (y / length) * by,
+        });
+        const far = (box: DOMRect) =>
+          (Math.abs(x) > Math.abs(y) ? box.width : box.height) * 0.45;
+        return { from: past(first, -far(first)), to: past(last, far(last)) };
+      },
+      number,
+      words,
+    );
+    return found !== null;
+  });
+  return found!;
+}
+async function drag(page: Page, from: Point, ...to: Point[]): Promise<void> {
+  await page.point(from, 'down');
+  for (const place of to) await page.point(place);
+  await page.point(to.at(-1)!, 'up');
+}
+/** What Ctrl+C gives. */
+async function copied(page: Page): Promise<string | null> {
+  await page.run(() => {
+    Object.assign(window, { copied: null });
+    addEventListener(
+      'copy',
+      ({ clipboardData }) =>
+        Object.assign(window, { copied: clipboardData!.getData('text/plain') }),
+      { once: true },
+    );
+  });
+  await page.press('Control', 'c');
+  return page.run(
+    () => (window as unknown as { copied: string | null }).copied,
+  );
+}
+const line = (number: number) =>
+  `Linha ${number}: estas palavras são inventadas, e não falam de ninguém.`;
+
+scenario(
+  'the words of a PDF are selected with the mouse and copied, also enlarged, turned and over two pages',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1100, 850);
+    const viewer = await open(world, page, book(8));
+    const lines = async () => {
+      const { from } = await wordsAt(page, 1, line(2));
+      const { to } = await wordsAt(page, 1, line(3));
+      return { from, to };
+    };
+    const both = `${line(2)}\n${line(3)}`;
+    let { from, to } = await lines();
+    assert.equal(
+      await page.run(
+        (x, y) => getComputedStyle(document.elementFromPoint(x, y)!).cursor,
+        from.x,
+        from.y,
+      ),
+      'text',
+    );
+    // Between the two lines, and past the end of the last one, there are no words.
+    await drag(page, from, { x: to.x + 60, y: (from.y + to.y) / 2 }, to);
+    assert.equal(await copied(page), both);
+    await drag(page, from, { x: to.x + 60, y: to.y });
+    assert.equal(await copied(page), both);
+
+    // It is still there after another size, and the keys go on.
+    await page.press('Control', '+');
+    await page.press('PageDown');
+    await page.see('125%', viewer);
+    assert.equal(await copied(page), both);
+    await page.press('Home');
+    await sheet(page, 1);
+    ({ from, to } = await lines());
+    // Backwards, too.
+    await drag(page, to, from);
+    assert.equal(await copied(page), both);
+
+    await page.press('Control', '0');
+    await page.click('button', 'Girar', viewer);
+    const turned = await sheet(page, 1);
+    assert.ok(turned.width > turned.height);
+    await page.press('Home');
+    ({ from, to } = await lines());
+    assert.ok(Math.abs(from.x - to.x) < Math.abs(from.y - to.y));
+    await drag(page, from, to);
+    assert.equal(await copied(page), both);
+    for (let step = 0; step < 3; step++)
+      await page.click('button', 'Girar', viewer);
+
+    // From one page to the next, with nothing but the app between them.
+    for (let step = 0; step < 3; step++) await page.press('Control', '-');
+    await page.press('Home');
+    await sheet(page, 2);
+    ({ from } = await wordsAt(page, 1, line(14)));
+    ({ to } = await wordsAt(page, 2, 'Clube do Balão'));
+    await drag(page, from, { x: from.x, y: (from.y + to.y) / 2 }, to);
+    const over = `${line(14)}\nClube do Balão`;
+    assert.equal(await copied(page), over);
+    // The first page stays for as long as something in it is selected.
+    await page.press('End');
+    await page.see('8 de 8', viewer);
+    await sheet(page, 8);
+    assert.equal(await copied(page), over);
+    const letGo = await page.hold('Shift');
+    ({ to } = await wordsAt(page, 8, 'página 8'));
+    await page.clickAt(Math.round(to.x), Math.round(to.y));
+    await letGo();
+    await page.press('Control', 'c');
+    await page.press('Control', 'f');
+    const input = await page.find('searchbox', 'Buscar no documento');
+    // The pages between are read first, so it comes a little later.
+    let pasted = '';
+    await until('all that was selected, from the clipboard', async () => {
+      await page.press('Control', 'a');
+      await page.press('Control', 'v');
+      pasted = await page.run(
+        (input) => (input as HTMLInputElement).value,
+        input,
+      );
+      return pasted.includes(line(14));
+    });
+    assert.ok(pasted.startsWith(line(14)), pasted);
+  },
+);
+
+scenario(
+  'the words of a PDF are looked for, and the page goes to each place where they are',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1100, 850);
+    const viewer = await open(world, page, book(300));
+    await sheet(page, 1);
+    const marks = () =>
+      page.run(() => {
+        const [one] = CSS.highlights.get('pdf-current') ?? [];
+        const { top = -1 } =
+          one instanceof Range ? one.getBoundingClientRect() : {};
+        return {
+          found: CSS.highlights.get('pdf-found')?.size ?? 0,
+          current: one instanceof Range ? one.toString() : null,
+          isSeen: top > 56 && top < innerHeight - 120,
+        };
+      });
+    await page.press('Control', 'f');
+    await page.find('searchbox', 'Buscar no documento');
+    // Neither the accents nor the case, and through what the PDF writes apart. A space is written.
+    await page.type('balao, pagina 25');
+    await page.see('1 de 11', viewer);
+    await page.see('25 de 300', viewer);
+    await until('its mark', async () => {
+      const { current, isSeen } = await marks();
+      return isSeen && current === 'Balão, página 25';
+    });
+    await page.press('Enter');
+    await page.see('2 de 11', viewer);
+    await page.see('250 de 300', viewer);
+    await until('the mark of the next one', async () => (await marks()).isSeen);
+    await page.press('Shift', 'Enter');
+    await page.see('1 de 11', viewer);
+    await page.click('button', 'Resultado anterior', viewer);
+    await page.see('11 de 11', viewer);
+    await page.see('259 de 300', viewer);
+
+    // All of those of a page are marked, and one of them more.
+    await page.press('Control', 'f');
+    await page.type('inventadas');
+    await page.see('de 4.200', viewer);
+    await until('every mark', async () => (await marks()).found >= 13);
+    await page.press('Control', 'f');
+    await page.type('capivara');
+    await page.see('Nada encontrado', viewer);
+
+    // Esc leaves the search, and only the next one the PDF.
+    await page.press('Escape');
+    await page.gone('searchbox', 'Buscar no documento');
+    await page.press('Home');
+    await page.see('1 de 300', viewer);
+    assert.deepEqual(await marks(), { found: 0, current: null, isSeen: false });
+    await close(page);
+
+    const scanned = await open(world, page, scan());
+    await sheet(page, 1);
+    await page.click('button', 'Buscar no documento', scanned);
+    await page.type('capivara');
+    await page.see('Este PDF não tem texto para buscar.', scanned);
+  },
+);
