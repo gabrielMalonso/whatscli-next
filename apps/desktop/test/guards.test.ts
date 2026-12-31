@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -18,17 +17,6 @@ const policy = (text: string) =>
     }),
   );
 
-/**
- * How WebKitGTK's own PDF viewer fills its frame. The `blob:` document inherits the policy of the
- * window, so without these two exact texts the PDF is a small box. No other inline style passes.
- */
-const viewerStyles = [
-  'margin: 0px;height: 100vh;',
-  'width: 100%; height: 100%; border: 0; display: block;',
-];
-const hashOf = (text: string) =>
-  `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
-
 test('the window loads only its own files and talks only to its own Rust side', () => {
   const { security } = json('src-tauri/tauri.conf.json').app;
   assert.deepEqual(policy(security.csp), {
@@ -36,22 +24,33 @@ test('the window loads only its own files and talks only to its own Rust side', 
     // The noise filter of a recording is WASM. This allows no script from text.
     'script-src': ["'self'", "'wasm-unsafe-eval'"],
     'style-src': ["'self'"],
-    'style-src-attr': ["'unsafe-hashes'", ...viewerStyles.map(hashOf)],
     // Files of messages, which the Rust side brings into memory.
     'img-src': ["'self'", 'blob:'],
     'media-src': ['blob:'],
-    // A PDF, whose first bytes the Rust side checked, in the system's own viewer.
-    'frame-src': ['blob:'],
     'font-src': ["'self'"],
     'connect-src': ['ipc:', 'http://ipc.localhost'],
     'base-uri': ["'none'"],
     'form-action': ["'none'"],
-    // The document in that frame inherits this list, so it names the window: macOS leaves it
-    // blank with 'none' and with 'self'.
-    'frame-ancestors': ['tauri://localhost'],
+    'frame-ancestors': ["'none'"],
   });
   const { csp: _csp, devCsp: _devCsp, ...rest } = security;
   assert.deepEqual(rest, { capabilities: ['main'], freezePrototype: true });
+});
+
+test('a worker, which takes no policy from the window, has one without a network', () => {
+  const shell = readFileSync('src-tauri/src/main.rs', 'utf8');
+  const [, given] =
+    /WORKER_POLICY: HeaderValue =\s*HeaderValue::from_static\("([^"]*)"\)/.exec(
+      shell,
+    ) ?? [];
+  assert.deepEqual(policy(given ?? ''), {
+    'default-src': ["'none'"],
+    'script-src': ["'self'", "'wasm-unsafe-eval'"],
+  });
+  assert.match(
+    shell,
+    /headers\.insert\(CONTENT_SECURITY_POLICY, WORKER_POLICY\)/,
+  );
 });
 
 test('the interface has only the permissions listed here', () => {
@@ -91,7 +90,6 @@ test('the interface has only the permissions listed here', () => {
         'allow-choose-downloads',
         'allow-show-downloads',
         'allow-place-for-several',
-        'allow-open-document',
         'allow-open-link',
         'allow-transcribe',
         'allow-set-groq-key',
@@ -265,9 +263,11 @@ test('every token that is used exists, and every token of the theme is used', ()
     `${all}\n--ratio: 1; --wide: 1; --part: 1; --clear: 1; --front: 1; --above: 1; --height: 1; --there: 1; --there-cut: 1; --there-mark: 1; --by: 1; --at: 1`,
     /(--[\w-]+):/g,
   );
-  // Read by the list, the settings and the audios themselves.
+  // Read by the list, the settings, the audios and the pages of a PDF themselves.
   const read = [...defined].filter((name) =>
-    /^--(row-|choice-|time-words-back|ease-words|lens|ripple)/.test(name!),
+    /^--(row-|choice-|time-words-back|ease-words|leaf-|lens|ripple)/.test(
+      name!,
+    ),
   );
   assert.deepEqual(
     [...used].filter((name) => !defined.has(name) && !own.has(name)),

@@ -17,7 +17,7 @@ export type Small = {
 
 /** What a click on is not one beside what is open, which closes it. */
 const taken =
-  'img, video, iframe, .photo, .frame, .naming, .end, .arriving, .trouble, figcaption, button, .leaf, .bar, .others';
+  'img, video, .pages, .leaves, .photo, .frame, .naming, .end, .arriving, .trouble, figcaption, button, .reading:has(.leaf), .bar, .others';
 
 /** Around a photo, a video or a file: what it is, what can be done with it, and nothing else. */
 export function Frame({

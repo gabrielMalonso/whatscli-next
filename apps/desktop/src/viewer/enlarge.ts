@@ -92,16 +92,24 @@ export type Zoom = {
   end: () => void;
 };
 
-/**
- * Lets the person enlarge an open photo, and move it then, until its `end`. It draws straight on
- * the photo, and writes in `percent` how large it is, so nothing is rendered while it moves.
- * `grow.ts` takes it back to the conversation from wherever it is.
- */
-export function enlarge(photo: HTMLImageElement, percent: HTMLElement): Zoom {
-  const listening = new AbortController();
-  const { signal } = listening;
-  const enlarged = new Enlarged(photo, percent);
-  const viewer = photo.closest('dialog')!;
+/** What the wheel, a pinch and the keys enlarge. */
+export type Enlarging = {
+  /** The wheel moves it, and does not scroll. */
+  readonly isOn: boolean;
+  /** Around the pointer, or the middle; 0 is the size that fits. */
+  zoomBy: (factor: number, at?: MouseEvent) => void;
+  zoomTo: (scale: number, at?: MouseEvent, atOnce?: boolean) => void;
+  move: (right: number, down: number) => void;
+  /** Where it is, also on its way to another size. */
+  stop: () => { scale: number };
+};
+
+/** The wheel, a pinch and the keys, over all of the viewer. */
+export function hearZoom(
+  viewer: HTMLElement,
+  enlarged: Enlarging,
+  signal: AbortSignal,
+): void {
   const now = { signal, passive: false, capture: true };
 
   let turnedAt = -Infinity;
@@ -112,7 +120,7 @@ export function enlarge(photo: HTMLImageElement, percent: HTMLElement): Zoom {
     if (timeStamp - turnedAt > pauseMs) turn = null;
     turnedAt = timeStamp;
     const zooms = event.ctrlKey || (mac && event.metaKey);
-    if (!zooms && !enlarged.isOn) return;
+    if (!zooms && !enlarged.isOn && !turn) return;
     event.preventDefault();
     if (turn === 'nothing') return;
     if (zooms) {
@@ -143,6 +151,19 @@ export function enlarge(photo: HTMLImageElement, percent: HTMLElement): Zoom {
     enlarged.zoomBy(step);
   };
   window.addEventListener('keydown', onKeyDown, now);
+}
+
+/**
+ * Lets the person enlarge an open photo, and move it then, until its `end`. It draws straight on
+ * the photo, and writes in `percent` how large it is, so nothing is rendered while it moves.
+ * `grow.ts` takes it back to the conversation from wherever it is.
+ */
+export function enlarge(photo: HTMLImageElement, percent: HTMLElement): Zoom {
+  const listening = new AbortController();
+  const { signal } = listening;
+  const enlarged = new Enlarged(photo, percent);
+  const viewer = photo.closest('dialog')!;
+  hearZoom(viewer, enlarged, signal);
 
   // Esc. Before the viewer itself, which closes.
   const onCancel = (event: Event) => {
@@ -151,7 +172,7 @@ export function enlarge(photo: HTMLImageElement, percent: HTMLElement): Zoom {
     event.stopImmediatePropagation();
     enlarged.zoomBy(0);
   };
-  viewer.addEventListener('cancel', onCancel, now);
+  viewer.addEventListener('cancel', onCancel, { signal, capture: true });
 
   followMouse(photo, viewer, enlarged, signal);
   const observer = new ResizeObserver(() => enlarged.move(0, 0, true));
@@ -227,7 +248,7 @@ function followMouse(
 }
 
 /** An open photo, which follows the size and the place that the person gives it. */
-class Enlarged {
+class Enlarged implements Enlarging {
   private readonly photo: HTMLImageElement;
   /** Around the photo, between the buttons: what is behind those can always come from there. */
   private readonly frame: HTMLElement;
