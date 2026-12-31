@@ -172,7 +172,7 @@ function Pages({
               <ul>
                 {group.map((message) =>
                   kind === 'documents' ? (
-                    <li key={message.key}>
+                    <li key={message.key} data-photo={message.key}>
                       <Document message={message} about={sent(message)} />
                       {go(message)}
                     </li>

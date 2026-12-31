@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { size } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { plainOf } from '../media/look.ts';
@@ -10,6 +10,7 @@ import {
   useScene,
 } from '../media/scene.tsx';
 import { decode, mostBytes } from './decode.ts';
+import { takePlace } from './grow.ts';
 import { hearScroll } from './keys.ts';
 import { tableOf } from './table.ts';
 import { Whole } from './Whole.tsx';
@@ -53,6 +54,9 @@ export function Plain({ message }: { message: Message }) {
       here = false;
     };
   }, [blob, isTable]);
+  useLayoutEffect(() => {
+    if (sheet.current) takePlace(sheet.current);
+  }, [read]);
   useEffect(() => {
     if (!sheet.current) return;
     if (document.activeElement?.matches('body, .viewer .shuts'))
@@ -70,6 +74,7 @@ export function Plain({ message }: { message: Message }) {
   const left = read && missing(read);
   return (
     <>
+      {!refused && file?.state !== 'failed' && <div className="blank" />}
       {refused ? (
         <div className="trouble">
           <span role="status">{refused}</span>

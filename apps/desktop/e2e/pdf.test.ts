@@ -78,10 +78,11 @@ const drawn = (page: Page) =>
   });
 type Sheet = Awaited<ReturnType<typeof drawn>>['pages'][number];
 
-/** A page of the document, once it is drawn as large as it is. */
+/** A page of the document, once it is still, and drawn as large as it is. */
 async function sheet(page: Page, number: number): Promise<Sheet> {
   let found: Sheet | undefined;
   await until(`page ${number}, drawn`, async () => {
+    if (await page.run(() => document.getAnimations().length > 0)) return false;
     found = (await drawn(page)).pages.find(
       ({ name, sharp }) =>
         name === `Página ${number}` && Math.abs(sharp - 1) < 0.02,

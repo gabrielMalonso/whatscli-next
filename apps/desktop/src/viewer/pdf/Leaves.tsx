@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { leave } from '../../motion.ts';
+import { release } from './book.ts';
 import type { Book } from './book.ts';
+import { still } from './glide.ts';
 import { Layout, inside } from './layout.ts';
 import type { Size } from './layout.ts';
 import { Sheet } from './Sheet.tsx';
@@ -53,6 +56,30 @@ export function Leaves({
       gap: px('--space'),
     });
   }, []);
+  // It goes back to its side, with its pages: a copy of a canvas is empty.
+  useLayoutEffect(() => {
+    const list = column.current!;
+    return () => {
+      const { parentElement: viewer } = list;
+      const canvases = [...list.querySelectorAll('canvas')];
+      const { scrollTop } = list;
+      const letGo = () => canvases.forEach(release);
+      const back = (picture: HTMLElement) => {
+        picture
+          .querySelectorAll('canvas')
+          .forEach((copy, index) => copy.replaceWith(canvases[index]!));
+        // Only what is in a picture keeps its scroll.
+        const pages = picture.firstElementChild as HTMLElement | null;
+        if (pages) pages.style.marginTop = `${-scrollTop}px`;
+        // Once it is in the document, unless all of the viewer closed.
+        queueMicrotask(() => void still(picture).then(letGo));
+        return viewer!.isConnected;
+      };
+      leave(list, 'leaves', back, viewer!);
+      // Before each page lets go of its own.
+      for (const canvas of canvases) canvas.remove();
+    };
+  }, []);
   const look = () => {
     const { scrollTop, clientHeight } = column.current!;
     if (layout)
@@ -88,7 +115,7 @@ export function Leaves({
             const { top } = layout.boxOf(page);
             return (
               <button
-                key={`${page} ${turns}`}
+                key={page}
                 type="button"
                 aria-label={`Página ${page + 1}`}
                 aria-current={page === current}

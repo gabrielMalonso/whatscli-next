@@ -10,6 +10,7 @@ import {
   useScene,
 } from '../media/scene.tsx';
 import { Frame } from './Frame.tsx';
+import { smallOf } from './grow.ts';
 import type { Trouble } from './pdf/book.ts';
 import { Plain } from './Plain.tsx';
 import { Whole } from './Whole.tsx';
@@ -30,7 +31,7 @@ export function Reading({
   message: Message;
   onClose: () => void;
 }) {
-  const { go } = useScene();
+  const { go, apart } = useScene();
   const pdf = isPdf(message.media!);
   const name = fileNameOf(message.media!);
   return (
@@ -43,6 +44,7 @@ export function Reading({
         </span>
       }
       save={<SaveFile message={message} />}
+      small={() => smallOf(message.key, apart)}
       onGo={() => go(message.id!)}
       onClose={onClose}
     >
@@ -70,13 +72,18 @@ export function Book({ message }: { message: Message }) {
       <span role="status">{words[trouble]}</span>
       <Whole message={message} />
     </div>
-  ) : pdf && file?.state === 'held' ? (
-    <pdf.Pages blob={file.blob} onTrouble={setTrouble} />
   ) : (
-    <Arriving
-      arrived={file?.state === 'waiting' ? file.arrived : 0}
-      message={message}
-      onCancel={closeOver}
-    />
+    <>
+      <div className="blank" />
+      {pdf && file?.state === 'held' ? (
+        <pdf.Pages blob={file.blob} onTrouble={setTrouble} />
+      ) : (
+        <Arriving
+          arrived={file?.state === 'waiting' ? file.arrived : 0}
+          message={message}
+          onCancel={closeOver}
+        />
+      )}
+    </>
   );
 }

@@ -102,6 +102,20 @@
   }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes pdf-come {
+    from {
+      transform: translateX(calc(-1 * var(--far-panel)));
+    }
+  }
+
+  @keyframes pdf-go {
+    to {
+      transform: translateX(calc(-1 * var(--far-panel)));
+    }
+  }
+}
+
 ::highlight(pdf-found) {
   background-color: color-mix(in srgb, var(--choice-yellow) 40%, transparent);
 }
@@ -111,7 +125,7 @@
 }
 
 /* The paper is white in both themes, as PDF.js draws it. */
-.conversation .viewer .paper-sheet {
+:is(.conversation .viewer, .photo-leaves) .paper-sheet {
   overflow: hidden;
   border-radius: var(--radius-paper);
   background: var(--paper);
@@ -133,7 +147,18 @@
   height: 100%;
   padding: var(--space) 0 var(--space-large);
   overflow: hidden auto;
+  animation:
+    pdf-come var(--time-panel) var(--ease),
+    motion-show var(--time-panel) ease-out;
   scrollbar-width: none;
+
+  &.leaving {
+    position: fixed;
+    animation:
+      pdf-go var(--time-panel-back) var(--ease-back) forwards,
+      motion-gone var(--time-panel-back) ease-out forwards;
+    pointer-events: none;
+  }
 
   &::-webkit-scrollbar {
     display: none;
@@ -208,6 +233,13 @@
   gap: calc(var(--space) / 2);
   width: var(--panel-width);
   max-width: 100%;
+  animation: motion-show var(--time-menu) ease-out;
+
+  &.leaving {
+    position: fixed;
+    animation: motion-gone var(--time-gone) ease-out forwards;
+    pointer-events: none;
+  }
 
   > .icon {
     flex: none;

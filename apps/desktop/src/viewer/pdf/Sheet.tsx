@@ -1,13 +1,17 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { release } from './book.ts';
 import type { Book } from './book.ts';
+import { still } from './glide.ts';
 import type { Size } from './layout.ts';
 
 /** A page that only passes is not drawn, and one that changes its size only once it is still: in ms. */
 const passingMs = 40;
 const settlingMs = 150;
 
-/** The paper of one page. Its canvas is here only while this is, and stretches until the next one. */
+/**
+ * The paper of one page. Its canvas is here only while this is, and stretches, or lies on its side,
+ * until the next one.
+ */
 export function Sheet({
   book,
   page,
@@ -23,6 +27,23 @@ export function Sheet({
   onLost: () => void;
 }) {
   const paper = useRef<HTMLDivElement>(null);
+  /** How the canvas that is here was drawn. */
+  const drawnTurns = useRef(turns);
+  useLayoutEffect(() => {
+    const canvas = paper.current!.querySelector('canvas');
+    if (!canvas) return;
+    const quarters = (turns - drawnTurns.current + 4) % 4;
+    const isAcross = quarters % 2 === 1;
+    Object.assign(canvas.style, {
+      width: isAcross ? `${height}px` : '',
+      height: isAcross ? `${width}px` : '',
+      transform: isAcross
+        ? `translate(${(width - height) / 2}px, ${(height - width) / 2}px) rotate(${quarters * 90}deg)`
+        : quarters
+          ? 'rotate(180deg)'
+          : '',
+    });
+  }, [turns, width, height]);
   useEffect(() => {
     const place = paper.current!;
     const stopping = new AbortController();
@@ -32,10 +53,16 @@ export function Sheet({
       place.replaceChildren(...(canvas ? [canvas] : []));
     };
     const draw = async () => {
+      // Once, where it stops.
+      await still(place.parentElement!);
+      if (signal.aborted) return;
       try {
         const canvas = await book.draw(page, width, turns, signal);
         if (canvas && signal.aborted) release(canvas);
-        else if (canvas) swap(canvas);
+        else if (canvas) {
+          drawnTurns.current = turns;
+          swap(canvas);
+        }
       } catch {
         if (!signal.aborted) onLost();
       }

@@ -27,14 +27,21 @@
 
 /* Where the small photo is: see grow.ts. */
 .viewer .grows {
-  transform-origin: 0 0;
   animation: media-grow var(--time-photo) var(--ease);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .viewer .grows {
-    animation: motion-show var(--time-photo);
-  }
+/* Not what the card shows, so it covers that softly. */
+.viewer > .grows {
+  animation:
+    media-grow var(--time-photo) var(--ease),
+    motion-show var(--time-gone) ease-out;
+}
+
+/* The blank paper goes once what is read is over it. */
+.viewer > .blank.gone {
+  opacity: 0;
+  transition: opacity var(--time-gone) var(--time-photo);
+  animation: none;
 }
 
 /* What a photo that closed leaves for a moment, over the conversation. */
@@ -45,23 +52,33 @@
   overflow: hidden;
   pointer-events: none;
 
-  > div {
+  > * {
     height: 100%;
     animation: motion-gone var(--time-photo-back) ease-out forwards;
   }
 
-  > img {
+  > .flies {
     position: absolute;
-    transform-origin: 0 0;
-    animation: motion-gone var(--time-gone) ease-out forwards;
+    overflow: hidden;
+    animation-duration: var(--time-gone);
   }
 
   > .lands {
     animation: media-land var(--time-photo-back) var(--ease-back) forwards;
   }
+
+  > .melts {
+    animation:
+      media-land var(--time-photo-back) var(--ease-back) forwards,
+      motion-gone var(--time-photo-back) ease-in forwards;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .viewer .grows.grows {
+    animation: motion-show var(--time-photo);
+  }
+
   .photo-leaves > .lands {
     animation: motion-gone var(--time-photo-back) forwards;
   }

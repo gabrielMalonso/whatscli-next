@@ -81,5 +81,10 @@ export function leave(
 export function leaveOpen(dialog: HTMLDialogElement): void {
   const picture = pictureOf(dialog, dialog.className);
   hold(picture, dialog);
-  show(picture, scrolledIn(dialog));
+  // One of the conversation has its messages in it, which look so only there.
+  show(
+    picture,
+    scrolledIn(dialog),
+    dialog.closest('.conversation') ?? undefined,
+  );
 }

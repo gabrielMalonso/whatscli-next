@@ -269,6 +269,33 @@
     grid-column: 2;
   }
 
+  /* The paper of what is read, until it is here: behind the rest, which has no place without it. */
+  > .blank {
+    position: absolute;
+    z-index: -1;
+    grid-row: 2;
+    inset: 0;
+    width: min(100% - 2 * var(--space-large), var(--conversation-width));
+    margin: 0 auto;
+    border-radius: var(--radius-small);
+    background: var(--raised);
+  }
+
+  /* A page of A4, as a PDF opens. */
+  &.pdf > .blank {
+    inset: var(--space) 0 auto;
+    width: min(210mm, 100% - 2 * var(--space-large));
+    border-radius: var(--radius-paper);
+    background: var(--paper);
+    aspect-ratio: 210 / 297;
+  }
+
+  /* As light as the paper, in both themes. */
+  &.pdf > :is(.arriving, .loading) {
+    color: var(--text);
+    color-scheme: light;
+  }
+
   /* Over a photo that is larger than its room, too. */
   .bar {
     z-index: 1;

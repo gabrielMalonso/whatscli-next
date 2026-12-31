@@ -14,13 +14,13 @@ const apart = {
   // The content policy lets the page fetch no `.wasm`, so it is text. Only to record with it on.
   'noise filter': { name: /^assets[\\/]denoise-[\w-]{8}\.js$/, limit: 280_000 },
   // What opens over the app: photos, videos, files and texts. It comes just after the first chat.
-  viewer: { name: /^assets[\\/]Viewer-[\w-]{8}\.js$/, limit: 24_000 },
+  viewer: { name: /^assets[\\/]Viewer-[\w-]{8}\.js$/, limit: 29_500 },
   // The line of a newer version, and what the settings say of the app.
   updates: { name: /^assets[\\/]Updating-[\w-]{8}\.js$/, limit: 4_000 },
   // PDF.js: what draws, how it looks, what reads, and what a scanned page needs, which is text as the filter is.
   // The first three come with the first PDF that opens, and the last one only when it asks for it.
   'PDF pages': { name: /^assets[\\/]Pages-[\w-]{8}\.js$/, limit: 525_000 },
-  'PDF styles': { name: /^assets[\\/]Pages-[\w-]{8}\.css$/, limit: 3_500 },
+  'PDF styles': { name: /^assets[\\/]Pages-[\w-]{8}\.css$/, limit: 4_000 },
   'PDF worker': { name: /^assets[\\/]worker-[\w-]{8}\.js$/, limit: 1_270_000 },
   'PDF scans': { name: /^assets[\\/]kept-[\w-]{8}\.js$/, limit: 500_000 },
   // The days of a conversation, from the first click on a date.

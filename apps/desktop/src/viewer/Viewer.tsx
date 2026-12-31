@@ -28,7 +28,7 @@ import type { Zoom } from './enlarge.ts';
 import { Film } from './Film.tsx';
 import type { Reel } from './Film.tsx';
 import { Frame } from './Frame.tsx';
-import { goBack } from './grow.ts';
+import { goBack, smallAt, smallOf } from './grow.ts';
 import { Others } from './Others.tsx';
 import { Plain } from './Plain.tsx';
 import { Book } from './Reading.tsx';
@@ -183,11 +183,7 @@ export function Viewer({
               if (event.detail > 1) return;
               if (among) goTo(at ? at - 1 : 1);
               else {
-                goBack(
-                  event.currentTarget.closest('dialog')!,
-                  undefined,
-                  false,
-                );
+                goBack(event.currentTarget.closest('dialog')!, null);
                 closeOver(event);
               }
               takeOut(message);
@@ -197,7 +193,12 @@ export function Viewer({
           <SaveFile message={message} />
         ))
       }
-      small={{ key, inPanel: apart }}
+      small={() =>
+        takeOut
+          ? // There the oldest is the first.
+            smallAt(sights.length - 1 - at)
+          : smallOf(key, apart)
+      }
       rests={sight === 'photo' || (isVideo && playing)}
       {...(message && !takeOut && { onGo: () => go(message.id!) })}
       onClose={onClose}

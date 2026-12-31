@@ -158,7 +158,7 @@ function Photo({ message }: { message: Message }) {
   // The place is taken before the photo comes, so nothing moves when it does.
   const style = { '--ratio': ratioOf(message.media!) } as CSSProperties;
   return (
-    <div ref={box} className="photo" style={style} data-photo={message.key}>
+    <div ref={box} className="photo" style={style}>
       {url ? (
         <button
           type="button"

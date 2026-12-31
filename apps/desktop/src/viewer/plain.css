@@ -1,5 +1,5 @@
 /* A text or a CSV: a sheet of the color of the app, over the app out of focus. */
-.conversation .viewer {
+:is(.conversation .viewer, .photo-leaves) {
   /* All of the width scrolls, and not only the sheet. */
   .desk {
     grid-column: 1 / -1;
