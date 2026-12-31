@@ -134,6 +134,20 @@ test('older pages find their place when others arrived first', async () => {
   assert.equal(view.messages.length, 190);
 });
 
+test('one that goes away at the end of a page leaves the list', async () => {
+  const { state, history, settled } = runtime(250);
+  void history.refresh();
+  await settled();
+  // The last of the first page, which is then longer than what is known.
+  state.rows.splice(97, 3);
+  void history.refresh();
+  const view = await settled();
+  assert.deepEqual(
+    view.messages.map(({ id }) => id),
+    state.rows.slice(0, 100).map(({ id }) => id),
+  );
+});
+
 const balloon = { emoji: '🎈', fromMe: null, sender: null };
 
 test('what is on screen is read again after a change', async () => {
