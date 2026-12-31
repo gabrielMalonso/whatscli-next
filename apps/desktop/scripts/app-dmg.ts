@@ -17,6 +17,7 @@ import {
   symlinkSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { assessApp, assessImage, type Ask } from './gatekeeper.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const target = resolve(root, process.env.CARGO_TARGET_DIR ?? 'target');
@@ -131,17 +132,6 @@ function sign(path: string, ...options: string[]): void {
   ]);
 }
 
-/** What Gatekeeper says of a file that was downloaded. */
-function assess(path: string, ...how: string[]): void {
-  const { stderr } = spawnSync(
-    '/usr/sbin/spctl',
-    ['--assess', '--verbose=2', ...how, path],
-    { encoding: 'utf8' },
-  );
-  if (!/: accepted\nsource=Notarized Developer ID\n/.test(stderr))
-    throw new Error(`Gatekeeper would not open ${path}`);
-}
-
 if (process.platform !== 'darwin' || process.arch !== 'arm64')
   throw new Error('Only a Mac with Apple silicon makes the disk image.');
 const made = join(bundle, 'dmg', name);
@@ -181,11 +171,9 @@ run('hdiutil', [
 if (notary) {
   sign(image, '--identifier', `${identifier}.dmg`);
   notarize(notary, image, image);
-  assess(app, '--type', 'execute');
-  assess(
-    image,
-    ...['--type', 'open', '--context', 'context:primary-signature'],
-  );
+  const ask: Ask = (file, args) => spawnSync(file, args, { encoding: 'utf8' });
+  assessApp(ask, app);
+  assessImage(ask, image);
 }
 mkdirSync(join(bundle, 'dmg'), { recursive: true });
 renameSync(image, made);

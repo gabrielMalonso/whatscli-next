@@ -5,6 +5,8 @@
  *
  * The app starts a runtime as always, with a network, so this keeps the network away: on macOS by
  * itself, and on Linux it asks to be run without one (see `README.md`).
+ *
+ * `WHATSCLI_APP` names another `.app` to use, as `pnpm app:release` does with the signed one.
  */
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
@@ -18,8 +20,9 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { networkInterfaces, tmpdir } from 'node:os';
+import { homedir, networkInterfaces, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { promisify } from 'node:util';
@@ -33,19 +36,38 @@ const runFile = promisify(execFile);
 const isMac = process.platform === 'darwin';
 const desktop = resolve(import.meta.dirname, '..');
 const repository = resolve(desktop, '../..');
-const app = join(
-  resolve(desktop, process.env.CARGO_TARGET_DIR ?? 'target'),
-  'release/bundle',
-  isMac ? 'macos/WhatsNext.app/Contents' : 'linux',
-);
+const given = process.env.WHATSCLI_APP;
+const app = given
+  ? join(resolve(given), 'Contents')
+  : join(
+      resolve(desktop, process.env.CARGO_TARGET_DIR ?? 'target'),
+      'release/bundle',
+      isMac ? 'macos/WhatsNext.app/Contents' : 'linux',
+    );
 const executable = join(app, isMac ? 'MacOS' : 'bin', 'whatscli-desktop');
 const inside = join(app, isMac ? 'Resources' : 'lib/WhatsNext', 'runtime');
 const number = '12025550199';
 
 type Status = { running: boolean; pid: number };
 
-/** An invented account that was paired once, in the settings of the app, with one chat. */
-async function place(context: TestContext) {
+/** Everything that a database has room for: each column of each table, and each index. */
+const shapeOf = (path: string): string[] => {
+  const db = new DatabaseSync(path, { readOnly: true });
+  const rows = db
+    .prepare(
+      `SELECT m.type||' '||m.name||' '||ifnull(c.name,'') AS one
+        FROM sqlite_master m LEFT JOIN pragma_table_info(m.name) c`,
+    )
+    .all();
+  db.close();
+  return rows.map(({ one }) => String(one));
+};
+
+/**
+ * An invented account that was paired once, in the settings of the app, with one chat. With `old`,
+ * its database is that of an older version.
+ */
+async function place(context: TestContext, old = false) {
   check(executable, 'run `pnpm app:build && pnpm app:bundle`');
   // Short: the path of a socket must fit in 100 bytes.
   const root = realpathSync(
@@ -84,7 +106,8 @@ async function place(context: TestContext) {
   const built = join(repository, 'dist/src');
   const { Store } = await import(join(built, 'store.js'));
   const { sqliteAuth } = await import(join(built, 'auth.js'));
-  const store = new Store(data);
+  const now = old ? join(root, 'now') : data;
+  const store = new Store(now);
   sqliteAuth(store).save({
     me: { id: `${number}:7@s.whatsapp.net`, lid: '123450001:7@lid' },
     account: {
@@ -99,7 +122,20 @@ async function place(context: TestContext) {
     messageTimestamp: Math.floor(Date.now() / 1000),
     message: { conversation: 'Bom dia do banco inventado' },
   });
+  const auth = store.db
+    .prepare("SELECT id, json FROM values_store WHERE category='auth'")
+    .all() as { id: string; json: string }[];
   store.close();
+  if (old) {
+    const path = join(data, 'probe.sqlite');
+    writeFileSync(path, '', { mode: 0o600 });
+    const db = new DatabaseSync(path);
+    const from = join(import.meta.dirname, 'support/old-database.sql');
+    db.exec(readFileSync(from, 'utf8'));
+    for (const { id, json } of auth)
+      db.prepare("INSERT INTO values_store VALUES ('auth',?,?)").run(id, json);
+    db.close();
+  }
   writeFileSync(
     join(root, 'accounts.json'),
     JSON.stringify({
@@ -115,6 +151,9 @@ async function place(context: TestContext) {
     processes,
     cli,
     own,
+    database: join(data, 'probe.sqlite'),
+    /** What a database of this version has. */
+    shape: shapeOf(join(now, 'probe.sqlite')),
     status: async () => (await cli(own, 'status')) as unknown as Status,
     log: () => readFileSync(join(data, 'daemon.log'), 'utf8'),
   };
@@ -146,7 +185,16 @@ async function openOnLinux({ processes, root, home }: Place) {
 
 /** Opens it without Finder, to give it an empty environment. */
 function openOnMac({ processes, root, home }: Place, path = executable) {
-  const rules = '(version 1)(allow default)(deny network-outbound (remote ip))';
+  // Nor may it touch the accounts of the person, or the notifications of the app that is theirs: to
+  // macOS both apps are the same one.
+  const own = ['com.gabrielmalonso.whatscli-desktop', 'whatscli-next']
+    .map((name) => join(homedir(), 'Library/Application Support', name))
+    .concat(join(homedir(), '.whatscli'))
+    .map((path) => `(subpath ${JSON.stringify(path)})`);
+  const rules = `(version 1)(allow default)
+    (deny network-outbound (remote ip))
+    (deny file-read* file-write* ${own.join(' ')})
+    (deny mach-lookup (global-name "com.apple.usernotifications.usernotificationservice"))`;
   const { pid } = processes.start(
     '/usr/bin/sandbox-exec',
     ['-p', rules, path],
@@ -219,6 +267,60 @@ test('with nothing installed, the app turns on the runtime inside it, talks to i
   assert.equal(here.log().match(/"event":"startup"/g)?.length, 1);
 });
 
+test('an account of an older version opens with its chats, and its database becomes one of this version', async (context) => {
+  const here = await place(context, true);
+  const missing = () => {
+    const has = new Set(shapeOf(here.database));
+    return here.shape.filter((one) => !has.has(one));
+  };
+  assert.notDeepEqual(missing(), []);
+  await here.cli(here.own, 'observability', 'enable');
+  const quit = isMac ? openOnMac(here).quit : await openOnLinux(here);
+  // The app itself asked for the chats, before anything here did.
+  await until(
+    'the app to read the chats',
+    async () => {
+      const { data } = await here.cli(
+        here.own,
+        ...['observability', 'query', '--command', 'chats'],
+      );
+      return /"action":"chats".*"count":[1-9]/.test(JSON.stringify(data));
+    },
+    30_000,
+  );
+  const read = async (...args: string[]) =>
+    JSON.stringify(await here.cli(here.own, ...args));
+  const chats = await read('chats');
+  for (const name of ['Dona Marmota', 'Seu Tatu', 'Clube do Balão'])
+    assert.ok(chats.includes(name), name);
+  const direct = await read('messages', '--jid', '12025550101@s.whatsapp.net');
+  assert.match(
+    direct,
+    /Bom dia do banco antigo.*Foto do balão|Foto do balão.*Bom dia do banco antigo/,
+  );
+  assert.match(direct, /👍/);
+  const group = await read('messages', '--jid', '120363000000000001@g.us');
+  assert.match(group, /Eu vou/);
+  assert.match(group, /Quem vem no sábado\?/);
+  await quit();
+  await until('the runtime to end', async () => !(await here.status()).running);
+  assert.match(
+    here.log(),
+    /"event":"shutdown-complete","reason":"stop-command"/,
+  );
+  assert.deepEqual(missing(), []);
+  const db = new DatabaseSync(here.database, { readOnly: true });
+  assert.deepEqual(
+    db
+      .prepare('PRAGMA integrity_check')
+      .all()
+      .map(({ integrity_check }) => integrity_check),
+    ['ok'],
+  );
+  assert.equal(db.prepare('SELECT count(*) AS n FROM messages').get()?.n, 6);
+  db.close();
+});
+
 test(
   'a runtime that another installation turned on is used, and stays on',
   { skip: isMac && 'only the window says that the app uses it' },
@@ -240,7 +342,11 @@ test(
 
 test(
   'opened from a disk image, the app only says to move it, and turns nothing on',
-  { skip: !isMac && 'only macOS opens an app from there' },
+  {
+    skip:
+      (!isMac && 'only macOS opens an app from there') ||
+      (given && 'it takes the keyboard from who uses the Mac'),
+  },
   async (context) => {
     const here = await place(context);
     const content = join(here.root, 'content');

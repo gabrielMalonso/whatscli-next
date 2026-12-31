@@ -2,7 +2,7 @@
 
 `WhatsNext.dmg` is how a person installs the app on a Mac with Apple silicon: open it, drag WhatsNext to "Aplicativos", open it there. The app is signed and Apple notarized it, so macOS asks only whether to open what came from the internet.
 
-It is not published yet: do not link to one.
+It is not published yet: do not link to one. [Releasing a version](releasing.md) says how it will be.
 
 ## Making it
 
@@ -16,7 +16,7 @@ NOTARY_KEY=/path/of/the/key.p8 NOTARY_KEY_ID=… NOTARY_ISSUER=… pnpm app:dmg
 
 It builds the app, puts [the runtime and Node.js](../README.md#install-and-use) inside, signs, asks Apple to notarize, and leaves `target/release/bundle/dmg/WhatsNext.dmg`. It needs:
 
-- **A "Developer ID Application" certificate**, the only one of its kind in the keychain, which must be unlocked. Over SSH it is locked, and `codesign` fails: run it from a session with a screen.
+- **A "Developer ID Application" certificate**, the only one of its kind in the keychain, which must be unlocked. Over SSH it is locked, and `codesign` fails: run it from a session with a screen, or [give it to one](releasing.md#over-ssh).
 - **A key of the App Store Connect API**, with the role Developer. The command gives its path to Apple's `notarytool`, and never reads, copies or prints it.
 - **Some minutes**, for Apple. It looks twice: at the app, which then carries the answer after it leaves the image, and at the image.
 
