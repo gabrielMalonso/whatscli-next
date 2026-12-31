@@ -332,6 +332,8 @@ pub struct Preferences {
     pub agents_seen: Sends,
     /// The chats that are away show below their heading.
     pub away_open: bool,
+    /// The app also takes the versions that are not for everyone yet.
+    pub test_versions: bool,
 }
 
 /// The app as it was before there was anything to choose, with the options of writing on.
@@ -376,6 +378,7 @@ impl Default for Preferences {
             emoji_tones: Tones::default(),
             agents_seen: Sends::default(),
             away_open: false,
+            test_versions: false,
         }
     }
 }

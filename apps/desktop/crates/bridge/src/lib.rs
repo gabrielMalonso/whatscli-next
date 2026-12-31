@@ -27,9 +27,11 @@ mod roster;
 pub mod saved;
 pub mod settings;
 mod snoozed;
+pub mod swapping;
 mod telling;
 pub mod transcription;
 mod tunnel;
+pub mod updates;
 mod upload;
 mod wording;
 
@@ -52,6 +54,7 @@ use account::Account;
 pub use account::{AccountState, Status};
 pub use action::{ActionCommand, Failed, Sent};
 use adding::Adding;
+pub use cli::brings_runtime;
 use drafts::Drafts;
 pub use help::Next;
 pub use media::{Media, MediaRequest, Show, type_of};
@@ -324,7 +327,30 @@ impl Bridge {
         if let (Some(power), Some((_, directory))) = (bridge.power.clone(), bridge.pending()) {
             tokio::spawn(async move { power.off_new(&directory).await });
         }
+        if let Some(power) = &bridge.power {
+            let pending = bridge.pending().map(|(_, directory)| directory);
+            for directory in power.paused() {
+                if Some(&directory) == pending.as_ref() {
+                    // The one that is being added comes back when the person goes on with it.
+                    power.resumed(&directory);
+                    continue;
+                }
+                let power = power.clone();
+                tokio::spawn(async move { power.resume(&directory).await });
+            }
+        }
         bridge
+    }
+
+    /// Whether each account that is on already said how it is, and what stopped for the app to
+    /// change its version is on again.
+    pub fn is_settled(&self) -> bool {
+        let is_paused = self
+            .power
+            .as_ref()
+            .is_some_and(|power| !power.paused().is_empty());
+        let states = self.states();
+        !is_paused && states.iter().all(|one| one.status != Status::Connecting)
     }
 
     fn accounts(&self) -> Vec<Arc<Held>> {
@@ -470,6 +496,7 @@ impl Bridge {
             newsroom.remove(held.account.number());
         }
         if let (Some(power), Some(directory)) = (&self.power, held.account.directory()) {
+            power.resumed(directory);
             power.off(directory).await;
         }
     }

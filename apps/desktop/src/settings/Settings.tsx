@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useLayoutEffect,
   useRef,
@@ -21,8 +23,21 @@ import { Notifying } from './Notifying.tsx';
 import { Shortcuts } from './Shortcuts.tsx';
 import { Sounds, sounding } from './Sounds.tsx';
 import { Writing } from './Writing.tsx';
+import { update } from '../updating/told.ts';
 import { Modal } from '../modal/Modal.tsx';
 import './settings.css';
+
+const AboutApp = lazy(async () => ({
+  default: (await import('../updating/Updating.tsx')).About,
+}));
+function About({ values, set }: Use) {
+  const told = useSyncExternalStore(update.subscribe, update.snapshot);
+  return (
+    <Suspense>
+      <AboutApp values={values} set={set} told={told} />
+    </Suspense>
+  );
+}
 
 type Props = {
   mutes: Mutes;
@@ -46,6 +61,7 @@ const sections: readonly {
   { name: sounding, icon: 'audio', Content: Sounds },
   { name: 'Notificações', icon: 'bell', Content: Notifying },
   { name: 'Atalhos', icon: 'keys', Content: Shortcuts },
+  { name: 'Sobre', icon: 'info', Content: About },
 ];
 
 /** A window over the list and the conversation, which wait behind it as they were. */

@@ -581,6 +581,8 @@ export type PreferenceValues = {
   agentsSeen: Readonly<Record<string, number>>;
   /** The chats that are away show below their heading, in every list. */
   awayOpen: boolean;
+  /** The app also takes the versions that are not for everyone yet. */
+  testVersions: boolean;
   /** The skins last chosen for an emoji, by the one without them: `1` to `5`, one or two. */
   emojiTones: Readonly<Record<string, string>>;
 };
@@ -591,6 +593,23 @@ export const readPreferences = (): Promise<PreferenceValues> =>
 /** Rejects when they could not be kept, and then nothing changed. */
 export const keepPreferences = (preferences: PreferenceValues): Promise<void> =>
   invoke('set_preferences', { preferences });
+
+/** A newer version of the app waits, or did not go in and this one went on. */
+export type UpdateTold = 'ready' | 'failed' | null;
+export type AppAbout = {
+  version: string;
+  /** Whether this app can update itself. */
+  updates: boolean;
+};
+
+export const aboutApp = (): Promise<AppAbout> => invoke('about_app');
+
+/** Looks for a newer version now. One that is there is brought before this resolves. */
+export const lookForUpdate = (): Promise<'newer' | 'nothing' | 'unreachable'> =>
+  invoke('look_for_update');
+
+/** Ends the app and opens it with the version that waits. Rejects while something is being sent. */
+export const restartToUpdate = (): Promise<void> => invoke('restart_to_update');
 
 /** What was written in each account and did not go, from before the app ended. */
 export const readDrafts = (): Promise<Record<string, unknown>> =>
@@ -651,17 +670,20 @@ export function subscribe(
   onOpen: (account: string, jid: string) => void,
   /** An account is no longer in the app. */
   onRemoved: (account: string) => void,
+  onUpdate: (told: UpdateTold) => void,
 ): Promise<void> {
   const channel = new Channel<
     | BridgeEvent
     | { type: 'closing'; loses: boolean }
     | { type: 'open'; account: string; jid: string }
     | { type: 'removed'; account: string }
+    | { type: 'update'; told: UpdateTold }
   >();
   channel.onmessage = (event) => {
     if (event.type === 'closing') return onClosing(event.loses);
     if (event.type === 'open') return onOpen(event.account, event.jid);
     if (event.type === 'removed') return onRemoved(event.account);
+    if (event.type === 'update') return onUpdate(event.told);
     onEvent(event);
   };
   return invoke('subscribe', { channel });

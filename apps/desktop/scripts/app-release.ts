@@ -23,6 +23,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { assessApp, assessImage, type Ask } from './gatekeeper.ts';
+import {
+  checkManifest,
+  checkSignature,
+  packed,
+  writeManifest,
+} from './update-files.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const repository = 'gabrielMalonso/whatscli-next';
@@ -35,10 +41,20 @@ export type Tools = {
   show: (file: string, args: string[], env?: Record<string, string>) => void;
   say: (text: string) => void;
 };
-type Common = { tools: Tools; target: string; rehearse: boolean };
+type Common = {
+  tools: Tools;
+  target: string;
+  rehearse: boolean;
+  /** The half of the key of the updates that is in the app. */
+  publicKey: string;
+};
+/** The path of the other half, which no version goes out without, and its password. */
+type PrivateKey = { path: string; password: string };
 type Release = { tag_name: string; draft: boolean; prerelease: boolean };
 
 const tagOf = (version: string): string => `app-v${version}`;
+const filesOf = (version: string): string =>
+  `https://github.com/${repository}/releases/download/${tagOf(version)}`;
 
 /** Only numbers, as macOS asks for. Whether it is a test is said by its release, not by its name. */
 function numbersOf(version: string): number[] {
@@ -209,6 +225,12 @@ function openImage(
   } finally {
     rmdirSync(volume);
   }
+  checkApp(ask, app, version);
+  return app;
+}
+
+/** What a Mac asks of the app itself, wherever it came out of. */
+function checkApp(ask: Ask, app: string, version: string): void {
   ask('codesign', ['--verify', '--deep', '--strict', app]);
   ask('xcrun', ['stapler', 'validate', app]);
   assessApp(ask, app);
@@ -218,7 +240,6 @@ function openImage(
   ]).stdout.trim();
   if (inside !== version)
     throw new Error(`The app says that it is ${inside}, and not ${version}.`);
-  return app;
 }
 
 /** Exactly the files of the list, each with the SHA-256 that it had when it was made. */
@@ -235,6 +256,50 @@ function checkFiles(folder: string, list: string): void {
       throw new Error(`${name} is not the file that was made here.`);
 }
 
+/** Signs a file as the app expects it, and leaves the signature beside it. */
+function sign(
+  { tools, publicKey }: Common,
+  key: PrivateKey,
+  file: string,
+  version: string,
+): void {
+  tools.show(
+    'pnpm',
+    ['tauri', 'signer', 'sign', '--app-version', version, file],
+    {
+      TAURI_SIGNING_PRIVATE_KEY_PATH: key.path,
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: key.password,
+    },
+  );
+  const signature = readFileSync(`${file}.sig`, 'utf8');
+  checkSignature(file, signature, publicKey, version);
+}
+
+/** Without this, who has the app would never get another version, and nobody could mend that. */
+function checkKey(common: Common, key: PrivateKey, version: string): void {
+  if (!common.publicKey)
+    throw new Error(
+      'src-tauri/updates.pub has no key: make the one of the updates first, as docs/releasing.md says.',
+    );
+  if (!key.path) throw new Error('Set UPDATE_KEY, the path of its other half.');
+  const probe = join(emptyFolder(common.target, 'app-release/key'), 'probe');
+  writeFileSync(probe, version);
+  sign(common, key, probe, version);
+}
+
+/** The app that an older one takes: the same checks as of the one in the image. */
+function checkUpdate(common: Common, folder: string, version: string): void {
+  const { tools, target, publicKey } = common;
+  checkManifest(folder, version, publicKey, filesOf(version));
+  const out = emptyFolder(target, 'app-release/unpacked');
+  tools.ask('tar', ['-xzf', join(folder, packed), '-C', out]);
+  const app = join(out, 'WhatsNext.app');
+  checkApp(tools.ask, app, version);
+  const program = readFileSync(join(app, 'Contents/MacOS/whatscli-desktop'));
+  if (!program.includes(publicKey))
+    throw new Error('The app does not have the key of its updates.');
+}
+
 function download({ tools, target }: Common, tag: string): string {
   const folder = emptyFolder(target, 'app-release/downloaded');
   gh(
@@ -246,12 +311,13 @@ function download({ tools, target }: Common, tag: string): string {
 
 /** Makes a version, tests it, and publishes it as a pre-release, which only who tests gets. */
 export function publish(
-  common: Common & { version: string; notes: string },
+  common: Common & { version: string; notes: string; key: PrivateKey },
 ): void {
-  const { tools, target, rehearse, version, notes } = common;
+  const { tools, target, rehearse, version, notes, key } = common;
   if (!notes.trim()) throw new Error('The notes of the version are empty.');
   const tag = tagOf(version);
   const { commit } = checkStart(common, version);
+  checkKey(common, key, version);
 
   const install = ['install', '--frozen-lockfile', '--ignore-scripts'];
   tools.show('pnpm', ['--dir', '../..', ...install]);
@@ -263,9 +329,16 @@ export function publish(
   if (cleanCommit(tools) !== commit)
     throw new Error('Another commit was checked out during the build.');
 
-  // What the app will need to update itself goes here too: see docs/releasing.md.
   const upload = emptyFolder(target, 'app-release/upload');
   copyFileSync(made, join(upload, image));
+  // As it came out of the image, with Apple's answer in it, and nothing that only macOS adds.
+  tools.ask('tar', [
+    ...['--no-mac-metadata', '--no-xattrs', '-czf', join(upload, packed)],
+    ...['-C', join(app, '..'), 'WhatsNext.app'],
+  ]);
+  sign(common, key, join(upload, packed), version);
+  writeManifest(upload, version, notes, filesOf(version));
+  checkUpdate(common, upload, version);
   const list = readdirSync(upload)
     .map((name) => `${hashOf(join(upload, name))}  ${name}\n`)
     .join('');
@@ -290,6 +363,7 @@ export function publish(
     const folder = download(common, tag);
     checkFiles(folder, list);
     openImage(tools, target, join(folder, image), version);
+    checkUpdate(common, folder, version);
   } catch (cause) {
     throw new Error(
       `Nothing was published, but the draft ${tag} may be on GitHub. ${howToRemove(tag)}`,
@@ -333,6 +407,7 @@ export function promote(common: Common & { version: string }): void {
   const folder = download(common, tag);
   checkFiles(folder, readFileSync(join(folder, sums), 'utf8'));
   openImage(tools, target, join(folder, image), version);
+  checkUpdate(common, folder, version);
   if (rehearse) {
     tools.say(`${tag} can be given to everyone. Nothing changed on GitHub.`);
     return;
@@ -349,6 +424,23 @@ export function promote(common: Common & { version: string }): void {
   if (latest !== tag)
     throw new Error(`GitHub says that the latest is ${latest}: look at it.`);
   tools.say(`${tag} is out for everyone.`);
+}
+
+/**
+ * The key that is in the app. Only a rehearsal takes the one of a test: an app with it, or that asks
+ * the server of a test, never goes out.
+ */
+export function publicKeyOf(
+  rehearse: boolean,
+  kept: string,
+  env: Record<string, string | undefined>,
+): string {
+  const test = Object.keys(env).find((name) =>
+    name.startsWith('WHATSCLI_UPDATE_TEST_'),
+  );
+  if (test && !rehearse)
+    throw new Error(`${test} is only for a test: unset it.`);
+  return (env.WHATSCLI_UPDATE_TEST_KEY ?? kept).trim();
 }
 
 function main(): void {
@@ -392,12 +484,19 @@ function main(): void {
     say: (text) => process.stdout.write(`${text}\n`),
   };
   const target = resolve(root, process.env.CARGO_TARGET_DIR ?? 'target');
-  const common = { tools, target, rehearse: values.rehearse };
+  const { rehearse } = values;
+  const kept = readFileSync(join(root, 'src-tauri/updates.pub'), 'utf8');
+  const publicKey = publicKeyOf(rehearse, kept, process.env);
+  const common = { tools, target, rehearse, publicKey };
   if (values.promote !== undefined)
     promote({ ...common, version: values.promote });
   else
     publish({
       ...common,
+      key: {
+        path: process.env.UPDATE_KEY ?? '',
+        password: process.env.UPDATE_KEY_PASSWORD ?? '',
+      },
       version: readVersion(readFileSync(join(root, 'Cargo.toml'), 'utf8')),
       // From where the person is, and pnpm changes the folder.
       notes: readFileSync(

@@ -3,13 +3,12 @@ import type { ReactNode } from 'react';
 import { finishPairing, openAddress } from '../bridge.ts';
 import { Trouble } from '../settings/controls.tsx';
 import { ByNumber, Failed, isStopped, Square, usePairing } from './Adding.tsx';
+import { about } from './about.ts';
 import { useChanging } from './changing.ts';
 import './first.css';
 
 /** Nobody has to think of a name for the only account. The settings change it. */
 const name = 'WhatsApp';
-const about =
-  'https://github.com/gabrielMalonso/whatscli-next/blob/main/apps/desktop/docs/app-nao-oficial.md';
 
 /**
  * All of the window while the app has no account: the QR of the first one. Once the phone confirms,

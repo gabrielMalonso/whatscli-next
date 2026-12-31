@@ -1,6 +1,12 @@
-import { useSyncExternalStore } from 'react';
+import { lazy, Suspense, useSyncExternalStore } from 'react';
 import type { Agents } from '../agents/agents.ts';
 import { Icon } from '../list/icons.tsx';
+import { update } from '../updating/told.ts';
+
+/** Most of the time there is no newer version to say. */
+const Line = lazy(async () => ({
+  default: (await import('../updating/Updating.tsx')).Line,
+}));
 
 /** What agents did, in every account. A mark says that something of it needs the person. */
 function Robot({ agents, onChoose }: { agents: Agents; onChoose: () => void }) {
@@ -34,6 +40,7 @@ export function Tools({
   onSettings: () => void;
   onAgents: () => void;
 }) {
+  const told = useSyncExternalStore(update.subscribe, update.snapshot);
   return (
     <div className="tools" inert={inert}>
       <button
@@ -47,6 +54,11 @@ export function Tools({
         <Icon name="gear" />
       </button>
       <Robot agents={agents} onChoose={onAgents} />
+      {told && (
+        <Suspense>
+          <Line told={told} />
+        </Suspense>
+      )}
     </div>
   );
 }
