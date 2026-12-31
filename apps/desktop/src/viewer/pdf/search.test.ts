@@ -28,7 +28,11 @@ function slow(texts: readonly string[], most?: number) {
   const come = async (count = 1) => {
     for (let one = 0; one < count; one++) {
       waiting.shift()!();
-      await new Promise((done) => setTimeout(done, 1));
+      // On a busy machine it rests before it asks for the next one. A stopped one never asks.
+      for (let step = 0; step < 50; step++) {
+        await new Promise((done) => setTimeout(done, 1));
+        if (waiting.length || search.snapshot().state === 'done') break;
+      }
     }
   };
   const seen = () => {

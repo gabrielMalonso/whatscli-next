@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Message } from '../conversation/message.ts';
 import { SaveFile } from '../media/Document.tsx';
-import { fileNameOf } from '../media/look.ts';
+import { fileNameOf, isPdf } from '../media/look.ts';
 import {
   Arriving,
   Failure,
@@ -11,6 +11,8 @@ import {
 } from '../media/scene.tsx';
 import { Frame } from './Frame.tsx';
 import type { Trouble } from './pdf/book.ts';
+import { Plain } from './Plain.tsx';
+import { Whole } from './Whole.tsx';
 
 /** What draws a PDF is large, and in a file of its own: it comes with the first one that opens. */
 const load = () => import('./pdf/Pages.tsx');
@@ -20,7 +22,7 @@ const words: Record<Trouble, string> = {
   broken: 'O PDF não abriu.',
 };
 
-/** A PDF over the app. */
+/** What is read, over the app. */
 export function Reading({
   message,
   onClose,
@@ -28,18 +30,13 @@ export function Reading({
   message: Message;
   onClose: () => void;
 }) {
-  const { files, go } = useScene();
-  const file = useFile(message, 'pdf', true);
-  const [pdf, setPdf] = useState<Awaited<ReturnType<typeof load>> | null>(null);
-  const [trouble, setTrouble] = useState<Trouble | null>(null);
-  useEffect(() => {
-    load().then(setPdf, () => setTrouble('broken'));
-  }, []);
+  const { go } = useScene();
+  const pdf = isPdf(message.media!);
   const name = fileNameOf(message.media!);
   return (
     <Frame
       name={name}
-      className="reading pdf"
+      className={pdf ? 'reading pdf' : 'reading'}
       title={
         <span className="file" dir="auto">
           {name}
@@ -49,25 +46,37 @@ export function Reading({
       onGo={() => go(message.id!)}
       onClose={onClose}
     >
-      {file?.state === 'failed' ? (
-        <Failure
-          failed={file}
-          onRetry={(reupload) => files.retry(message.key, reupload)}
-        />
-      ) : trouble ? (
-        <div className="trouble">
-          <span role="status">{words[trouble]}</span>
-          <SaveFile message={message} />
-        </div>
-      ) : pdf && file?.state === 'held' ? (
-        <pdf.Pages blob={file.blob} onTrouble={setTrouble} />
-      ) : (
-        <Arriving
-          arrived={file?.state === 'waiting' ? file.arrived : 0}
-          message={message}
-          onCancel={closeOver}
-        />
-      )}
+      {pdf ? <Book message={message} /> : <Plain message={message} />}
     </Frame>
+  );
+}
+
+/** A PDF, once it is here. */
+export function Book({ message }: { message: Message }) {
+  const { files } = useScene();
+  const file = useFile(message, 'pdf', true);
+  const [pdf, setPdf] = useState<Awaited<ReturnType<typeof load>> | null>(null);
+  const [trouble, setTrouble] = useState<Trouble | null>(null);
+  useEffect(() => {
+    load().then(setPdf, () => setTrouble('broken'));
+  }, []);
+  return file?.state === 'failed' ? (
+    <Failure
+      failed={file}
+      onRetry={(reupload) => files.retry(message.key, reupload)}
+    />
+  ) : trouble ? (
+    <div className="trouble">
+      <span role="status">{words[trouble]}</span>
+      <Whole message={message} />
+    </div>
+  ) : pdf && file?.state === 'held' ? (
+    <pdf.Pages blob={file.blob} onTrouble={setTrouble} />
+  ) : (
+    <Arriving
+      arrived={file?.state === 'waiting' ? file.arrived : 0}
+      message={message}
+      onCancel={closeOver}
+    />
   );
 }

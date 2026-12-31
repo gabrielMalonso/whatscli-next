@@ -41,6 +41,8 @@ A photo, a video, a PDF or [a text](#an-open-text) opens over all of the app, wh
 - **"Baixar"** is the same as [for a document](#a-saved-file). A photo and a video have no name, so the app gives them one with when they were sent, such as `Foto 2026-12-29 16.34.12.jpg`. The file is brought again, whole, straight to its place. A [toast](#a-saved-file) says how it ended, over the photo. Closing the photo does not stop it.
 - **What can be seen only once** never opens here and is never saved: `inPlace` and `Saves` refuse it, and so does the runtime.
 
+A file that [waits to be sent](conversation.md#what-waits-seen-before-it-leaves) opens in the same viewer, where a PDF and a text are among the others.
+
 All of `src/viewer` is in a file of its own, which the app brings just after it draws the first chat (`ready.ts`): the app starts with less, and a click still opens at once.
 
 ## An open video
@@ -58,7 +60,7 @@ Its look is that of the sample that the owner approved on 2026-12-30; the owner 
 
 ## An open PDF
 
-The app draws it, with [PDF.js](https://mozilla.github.io/pdf.js/) and as the sample that the owner approved on 2026-12-30; the owner has not reviewed this text yet. Before, the viewer of the system did, in a frame. `src/viewer/Reading.tsx` opens it, and `src/viewer/pdf` has the rest.
+The app draws it, with [PDF.js](https://mozilla.github.io/pdf.js/) and as the sample that the owner approved on 2026-12-30; the owner has not reviewed this text yet. Before, the viewer of the system did, in a frame. `Book`, in `src/viewer/Reading.tsx`, opens it, and `src/viewer/pdf` has the rest.
 
 - **The pages** are over the blurred app, one below the other, as large as their paper, or as the window when it is narrower. What is around them stays while the mouse rests, because this is reading. A click beside a page closes nothing.
 - **The bar** at the foot has the small pages, which page of how many is being read, smaller, how large, larger, turn, and [the search](#the-words-of-a-pdf). Turning is of all the pages, and only while the PDF is open.
@@ -76,7 +78,7 @@ Only what is near is drawn: the pages within half a screen, and the small ones w
 
 The owner approved the search and the selection on 2026-12-30, the button in the same sample, and has reviewed neither this text nor the look of the search yet.
 
-- **To select**, the mouse goes over the words as over any text, also in a larger page, in a turned one and from one page to the next. The arrow becomes that of a text there. ⌘C (Ctrl+C on Linux) copies in the order that the PDF gives, with a line where the page has one, and without the invisible characters that hide or reorder text. The keys that scroll and enlarge leave the selection as it is, and turning the pages ends it.
+- **To select**, the mouse goes over the words as over any text, also in a larger page, in a turned one and from one page to the next. The arrow becomes that of a text there. ⌘C (Ctrl+C on Linux) copies in the order that the PDF gives, with a line where the page has one, and without the invisible characters that hide or reorder text. The keys that scroll and enlarge leave the selection as it is, and turning the pages ends it. Among [the files that wait](conversation.md#what-waits-seen-before-it-leaves), the arrows Left and Right go to no other file while something is selected, or while the search has the keyboard.
 - **⌘A selects the page being read**, not the document: only what is near the screen has its words, and a part must not look like the whole.
 - **To look for something**, the magnifier of the bar or ⌘F opens a small box over the bar. It says "3 de 12"; Enter and its arrows go to the next one and the one before, with Shift, and around the ends. Every place is marked, the one that the person is at in orange. Esc closes the search, and the next one the PDF.
 - **What is the same** (`words.ts`): the case, the accents, the shape of quotes and dashes and how many spaces there are do not count, as in the readers of PDF of the browsers. A phrase is found through the pieces and the lines that the PDF breaks it in, and a word through the hyphen at the end of a line, written with it or without. A phrase that goes from one page to the next is not found.

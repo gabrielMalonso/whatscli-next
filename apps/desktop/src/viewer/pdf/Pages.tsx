@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { mac } from '../../conversation/typing.ts';
 import { IconButton } from '../../list/IconButton.tsx';
+import { goesWhole, useScene } from '../../media/scene.tsx';
 import { hearZoom } from '../enlarge.ts';
 import { hearScroll } from '../keys.ts';
 import { Book } from './book.ts';
@@ -20,7 +21,7 @@ import type { Fit, Place, Room, Size } from './layout.ts';
 import { Leaves } from './Leaves.tsx';
 import { Search } from './search.ts';
 import type { Hit } from './search.ts';
-import { hearSelection } from './selection.ts';
+import { hearSelection, isSelecting } from './selection.ts';
 import { Sheet } from './Sheet.tsx';
 import { Words } from './Words.tsx';
 import './pdf.css';
@@ -102,6 +103,7 @@ function Reader({
   lost: boolean;
   onLost: () => void;
 }) {
+  const { takeOut } = useScene();
   const areaRef = useRef<HTMLDivElement>(null);
   const footRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -336,7 +338,13 @@ function Reader({
       signal,
     );
     const onKeyDown = (event: KeyboardEvent) => {
-      const { key, ctrlKey, metaKey, altKey, shiftKey } = event;
+      const { key, ctrlKey, metaKey, altKey, shiftKey, target } = event;
+      // Where there are other files beside this one, these go to them.
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        if (target === inputRef.current || isSelecting())
+          event.stopImmediatePropagation();
+        return;
+      }
       if (key.toLowerCase() !== 'f' || altKey || shiftKey) return;
       if (ctrlKey === mac || metaKey !== mac) return;
       event.preventDefault();
@@ -433,7 +441,8 @@ function Reader({
       <div ref={footRef} className="pages-foot">
         {lost && (
           <span className="trouble" role="status">
-            Parte deste PDF não aparece aqui. Baixe para ver tudo.
+            Parte deste PDF não aparece aqui.{' '}
+            {takeOut ? goesWhole : 'Baixe para ver tudo.'}
           </span>
         )}
         {uncopied && (

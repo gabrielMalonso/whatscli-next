@@ -32,6 +32,10 @@ function selected(): { selection: Selection; range: Range } | null {
   return { selection, range: selection.getRangeAt(0) };
 }
 
+/** Whether some words of the pages are selected. */
+export const isSelecting = (): boolean =>
+  lettersOf(selected()?.selection.anchorNode ?? null) !== undefined;
+
 /** What a selection has of one page. */
 function cut({ spans, words }: Letters, range: Range): string {
   let from = -1;

@@ -117,7 +117,7 @@ fn is_text(bytes: &[u8]) -> bool {
 }
 
 /// The only types the interface shows. What the sender declared decides nothing.
-fn type_of(show: Show, bytes: &[u8]) -> Option<&'static str> {
+pub fn type_of(show: Show, bytes: &[u8]) -> Option<&'static str> {
     let at = |from: usize, mark: &[u8]| bytes.get(from..from + mark.len()) == Some(mark);
     match show {
         Show::Image if at(0, b"\xff\xd8\xff") => Some("image/jpeg"),

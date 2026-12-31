@@ -106,6 +106,10 @@ export function plainOf(media: MediaInfo): 'text' | 'table' | null {
     : null;
 }
 
+/** Whether a document opens over the app. Any other only downloads. */
+export const opensHere = (media: MediaInfo): boolean =>
+  isPdf(media) || isPicture(media) || isFilm(media) || plainOf(media) !== null;
+
 const kinds = {
   pdf: 'pdf',
   text: 'doc docx odt rtf txt md pages',
