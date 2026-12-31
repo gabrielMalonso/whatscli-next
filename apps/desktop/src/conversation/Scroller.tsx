@@ -1,9 +1,10 @@
 import { Component, createContext, createRef } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import { opens } from '../actions/Floating.tsx';
 import { Icon } from '../list/icons.tsx';
 import { arrive, glide } from './arrive.ts';
 import { DayOnTop, firstOf } from './day.ts';
-import type { Place, Target } from './history.ts';
+import type { Place, Side, Target } from './history.ts';
 import type { Item } from './message.ts';
 import { unfold } from './unfold.ts';
 import type { Unfolding } from './unfold.ts';
@@ -22,10 +23,18 @@ type Props = {
   /** The row to bring to the middle, once, when it changes. */
   target: Target | null;
   hasOlder: boolean;
+  /** Others come after the last row, which is not the end of the conversation. */
+  hasNewer: boolean;
+  /** The newest row of the conversation. */
+  newest: string | null;
   /** Above the oldest row. */
   top: ReactNode;
   row: (item: Item) => ReactNode;
-  onOlder: () => void;
+  onMore: (side: Side) => void;
+  /** The person goes to the end, which can be away from these rows. */
+  onEnd: () => void;
+  /** A click on a date. Null when nobody can say which days there are. */
+  onDates: ((dates: Dates) => void) | null;
   /** Where to start, or null for the end. */
   place: Place | null;
   /** Where the person is, or null at the end of the conversation. */
@@ -33,9 +42,12 @@ type Props = {
   /** The rows in the document changed. */
   onRows: (items: readonly Item[]) => void;
 };
+/** The date that was clicked, and the one in the middle that is on top, if any. */
+export type Dates = { opener: HTMLElement; day: Element | undefined };
 type State = Window & {
   /** The rows of the last drawing, to find who was near one that is gone. */
   items: readonly Item[];
+  hasNewer: boolean;
   target: Target | null;
   /** The newest row when the person left the end; null while there. */
   leftAt: string | null;
@@ -76,6 +88,7 @@ const nearEnd = 8;
 export class Scroller extends Component<Props, State> {
   override state: State = {
     items: this.props.items,
+    hasNewer: this.props.hasNewer,
     first: this.props.place?.first ?? null,
     last: this.props.place?.last ?? null,
     target: null,
@@ -83,7 +96,7 @@ export class Scroller extends Component<Props, State> {
   };
   private readonly area = createRef<HTMLDivElement>();
   private readonly list = createRef<HTMLOListElement>();
-  private readonly label = createRef<HTMLDivElement>();
+  private readonly label = createRef<HTMLButtonElement>();
   private readonly day = new DayOnTop();
   /**
    * The person scrolled, or a size changed. A scroll can be told before the change of size
@@ -119,7 +132,7 @@ export class Scroller extends Component<Props, State> {
   private targetTop = 0;
 
   static getDerivedStateFromProps(
-    { items, target }: Props,
+    { items, target, hasNewer, newest }: Props,
     state: State,
   ): Partial<State> | null {
     const near = (key: string | null) => survivor(state.items, items, key);
@@ -128,8 +141,13 @@ export class Scroller extends Component<Props, State> {
         ? null
         : {
             items,
+            hasNewer,
             first: near(state.first),
-            last: near(state.last),
+            last: near(
+              // What comes after the last row then is not at the end, where all is drawn.
+              state.last ??
+                ((state.hasNewer && state.items.at(-1)?.key) || null),
+            ),
             leftAt: near(state.leftAt),
           };
     if (target === state.target) return kept;
@@ -140,7 +158,7 @@ export class Scroller extends Component<Props, State> {
           ...kept,
           ...windowAround(items, index),
           target,
-          leftAt: (kept ?? state).leftAt ?? items.at(-1)!.key,
+          leftAt: (kept ?? state).leftAt ?? newest,
         };
   }
 
@@ -212,8 +230,15 @@ export class Scroller extends Component<Props, State> {
   private arrange(anchor: Anchor | null, toTarget: boolean): void {
     if (toTarget) {
       const area = this.area.current!;
-      const row = this.rowOf(this.state.target!.key);
-      if (row) {
+      const { key, land } = this.state.target!;
+      const row = this.rowOf(key);
+      if (row && land) {
+        const label = this.label.current!;
+        // At once, because it would be over the date that lights.
+        label.classList.add('at-once');
+        this.day.sleep(label);
+        land(row, area, label);
+      } else if (row) {
         const { top, height } = row.getBoundingClientRect();
         const middle = area.getBoundingClientRect().top + area.clientHeight / 2;
         area.scrollTop +=
@@ -243,7 +268,9 @@ export class Scroller extends Component<Props, State> {
     const { items } = this.props;
     const at = (wanted?: string) =>
       items.findIndex(({ key }) => key === wanted);
-    return at(key) < at(this.find()?.key) ? -Infinity : Infinity;
+    const now = at(this.find()?.key);
+    // With nothing of what was there, it is a day before all of it.
+    return now < 0 || at(key) < now ? -Infinity : Infinity;
   }
 
   /** The first row whose lower edge is on screen. */
@@ -373,14 +400,14 @@ export class Scroller extends Component<Props, State> {
   /** Notes where the person is, and brings more rows when an end is near. */
   private readonly settle = (): void => {
     const area = this.area.current!;
-    const { items, hasOlder, onOlder, onPlace } = this.props;
+    const { items, hasOlder, hasNewer, newest, onMore, onPlace } = this.props;
     this.arranged = this.sizesNow();
     this.scroll = area.scrollTop;
     this.end = area.scrollHeight - area.clientHeight;
     const [start, end] = rangeOf(items, this.state);
     const above = area.scrollTop;
     const below = area.scrollHeight - above - area.clientHeight;
-    const atEnd = end === items.length && below <= nearEnd;
+    const atEnd = !hasNewer && end === items.length && below <= nearEnd;
     this.anchor = atEnd ? null : this.find();
     const { first, last, leftAt } = this.state;
     onPlace(this.anchor && { first, last, leftAt, ...this.anchor });
@@ -398,7 +425,7 @@ export class Scroller extends Component<Props, State> {
               first: selecting(area) ? state.first : null,
             })
           : {
-              leftAt: items.at(-1)?.key ?? null,
+              leftAt: newest,
               first: items[start]?.key ?? null,
             },
       );
@@ -407,16 +434,25 @@ export class Scroller extends Component<Props, State> {
     if (above < area.clientHeight) {
       if (start > 0)
         this.setState((state) => extendUp(items, state, selecting(area)));
-      else if (hasOlder) onOlder();
+      else if (hasOlder) onMore('hasOlder');
     }
-    if (below < area.clientHeight && end < items.length)
-      this.setState((state) => extendDown(items, state, selecting(area)));
+    if (below < area.clientHeight) {
+      if (end < items.length)
+        this.setState((state) => extendDown(items, state, selecting(area)));
+      else if (hasNewer) onMore('hasNewer');
+    }
   };
 
   readonly toEnd = (): void => {
     this.rest();
     this.held = null;
     this.setState({ first: null, last: null, leftAt: null });
+    this.props.onEnd();
+  };
+
+  private readonly openDates = ({ target }: MouseEvent): void => {
+    const opener = (target as Element).closest<HTMLElement>('.day');
+    if (opener) this.props.onDates?.({ opener, day: this.day.day });
   };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -426,17 +462,35 @@ export class Scroller extends Component<Props, State> {
   };
 
   override render(): ReactNode {
-    const { items, row, top } = this.props;
+    const { items, row, top, newest, onDates } = this.props;
     const { leftAt } = this.state;
     const [start, end] = rangeOf(items, this.state);
-    const arrived = items.at(-1)?.key !== leftAt;
+    const arrived = newest !== leftAt;
     const toEnd = arrived ? 'Novas mensagens' : 'Mais recentes';
     return (
       <div
-        className="history pattern"
-        onPointerMove={(event) => (this.day.mouse = event)}
-        onPointerLeave={() => (this.day.mouse = null)}
+        className={`history pattern ${onDates ? 'dated' : ''}`}
+        onClick={this.openDates}
       >
+        {/* Each day is among the messages too, where a screen reader finds it. Before them, as Tab goes. */}
+        <button
+          ref={this.label}
+          type="button"
+          className="day on-top"
+          disabled={!onDates}
+          aria-hidden={!onDates}
+          title="Ir para uma data"
+          {...opens('dialog')}
+          onFocus={({ currentTarget }) => {
+            this.day.wake(currentTarget);
+            this.settle();
+          }}
+          // It is over the messages, which still scroll.
+          onWheel={({ deltaY }) => (this.area.current!.scrollTop += deltaY)}
+        >
+          <span />
+          <Icon name="menu" />
+        </button>
         <div
           ref={this.area}
           className="area"
@@ -453,8 +507,6 @@ export class Scroller extends Component<Props, State> {
             </HoldContext>
           </ol>
         </div>
-        {/* Each day is among the messages too, where a screen reader finds it. */}
-        <div ref={this.label} className="day on-top" aria-hidden="true" />
         {leftAt !== null && (
           <button
             type="button"

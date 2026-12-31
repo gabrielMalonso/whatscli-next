@@ -21,6 +21,12 @@ const apart = {
   'PDF styles': { name: /^assets[\\/]Pages-[\w-]{8}\.css$/, limit: 2_500 },
   'PDF worker': { name: /^assets[\\/]worker-[\w-]{8}\.js$/, limit: 1_270_000 },
   'PDF scans': { name: /^assets[\\/]kept-[\w-]{8}\.js$/, limit: 500_000 },
+  // The days of a conversation, from the first click on a date.
+  calendar: { name: /^assets[\\/]Calendar-[\w-]{8}\.js$/, limit: 7_000 },
+  'calendar styles': {
+    name: /^assets[\\/]Calendar-[\w-]{8}\.css$/,
+    limit: 2_500,
+  },
   // Names and words, from the first time that the person looks for an emoji.
   emoji: { name: /^assets[\\/]emoji-[\w-]{8}\.js$/, limit: 105_000 },
 };

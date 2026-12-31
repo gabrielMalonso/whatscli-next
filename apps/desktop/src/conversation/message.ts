@@ -14,13 +14,14 @@ export type Fields = Record<string, unknown>;
 /** The most messages the runtime gives at once. */
 export const pageSize = 100;
 
-export const messagesQuery = (jid: string, offset: number): ReadCommand => ({
-  command: 'messages',
-  jid,
-  limit: pageSize,
-  offset,
-  include: ['media-preview'],
-});
+export const messagesQuery = (jid: string, offset: number) =>
+  ({
+    command: 'messages',
+    jid,
+    limit: pageSize,
+    offset,
+    include: ['media-preview'],
+  }) satisfies ReadCommand;
 
 /** What the sender declared about a file. An older runtime tells only the first two. */
 export type MediaInfo = {
@@ -316,10 +317,12 @@ export function place(
   const first = known.findIndex(({ key }) => keys.has(key));
   if (first < 0) return null;
   const last = known.findLastIndex(({ key }) => keys.has(key));
+  const end = page.at(-1)!.timestamp ?? 0;
   return reuse(known, [
     ...(newest ? [] : known.slice(0, first)),
     ...page,
-    ...known.slice(last + 1),
+    // One that is gone, and was just before the end, is not after it.
+    ...known.slice(last + 1).filter(({ timestamp }) => (timestamp ?? 0) <= end),
   ]);
 }
 

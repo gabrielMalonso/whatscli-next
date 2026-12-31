@@ -35,7 +35,14 @@ function useSeen({ account, history, message }: About): readonly Person[] {
     () =>
       new Receivers(async () => {
         const now = placeIn(history.snapshot().messages);
-        return now < 0 ? null : seenBy(call, account.account, { jid, id }, now);
+        return now < 0
+          ? null
+          : seenBy(
+              history.past?.around(message) ?? call,
+              account.account,
+              { jid, id },
+              now,
+            );
       }),
   );
   useEffect(() => receivers.stop, [receivers]);

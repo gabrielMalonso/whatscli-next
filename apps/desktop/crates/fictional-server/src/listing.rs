@@ -102,50 +102,62 @@ impl World {
             .collect()
     }
 
-    /// One page of a conversation, newest first: a list, or an object when it is asked by what
-    /// the messages have.
-    pub(crate) fn messages(&self, request: &Value, named: Option<&Chat>) -> Value {
-        let number = |field: &str, or: u64| request[field].as_u64().unwrap_or(or) as usize;
+    /// Those of a conversation, over both halves of a proven person.
+    pub(crate) fn newest_first<'a>(&'a self, named: Option<&'a Chat>) -> Vec<&'a Value> {
         let halves = named
             .into_iter()
             .chain(named.and_then(|chat| self.other(chat)));
         let mut messages: Vec<&Value> = halves.flat_map(|chat| &chat.messages).collect();
         messages.sort_by_key(|message| std::cmp::Reverse(message["timestamp"].as_u64()));
+        messages
+    }
+
+    /// A message with what the request asks to include.
+    pub(crate) fn drawn(&self, request: &Value, message: &Value) -> Value {
+        let mut message = message.clone();
+        if self.mood == Mood::Older
+            && let Some(media) = message["media"].as_object_mut()
+        {
+            media.remove("sound");
+        }
+        if includes(request, "media-preview") {
+            media::preview(&mut message);
+            self.mark_sticker(&mut message);
+        }
+        if includes(request, "receipt-people") {
+            self.name_receivers(&mut message);
+        }
+        message
+    }
+
+    /// One page of a conversation, newest first: a list, or an object when it is asked by what
+    /// the messages have or from a place on. After a place, the oldest is the first.
+    pub(crate) fn messages(&self, request: &Value, named: Option<&Chat>) -> Value {
+        let number = |field: &str, or: u64| request[field].as_u64().unwrap_or(or) as usize;
+        let mut messages = self.newest_first(named);
         // An older runtime does not know the filter, and gives everything.
         let has = request["has"].as_str().filter(|_| self.mood != Mood::Older);
         if let Some(has) = has {
             messages.retain(|message| carries(message, has));
         }
-        let before = request["beforeId"]
-            .as_str()
-            .and_then(|next| next.strip_prefix('@'));
-        let after = before
-            .and_then(|id| messages.iter().position(|message| message["id"] == id))
-            .map_or(0, |at| at + 1);
+        let place_of = |field: &str| {
+            let id = request[field].as_str()?.strip_prefix('@')?;
+            messages.iter().position(|message| message["id"] == id)
+        };
+        if request["afterId"].is_string() {
+            let mut answer = self.newer(request, &messages[..place_of("afterId").unwrap_or(0)]);
+            answer["after"] = request["afterId"].clone();
+            answer["afterStored"] = json!(true);
+            return answer;
+        }
+        let after = place_of("beforeId").map_or(0, |at| at + 1);
         let mut rest = messages.into_iter().skip(after + number("offset", 0));
-        let preview = includes(request, "media-preview");
-        let people = includes(request, "receipt-people");
         let page: Vec<Value> = rest
             .by_ref()
             .take(number("limit", 20))
-            .cloned()
-            .map(|mut message| {
-                if self.mood == Mood::Older
-                    && let Some(media) = message["media"].as_object_mut()
-                {
-                    media.remove("sound");
-                }
-                if preview {
-                    media::preview(&mut message);
-                    self.mark_sticker(&mut message);
-                }
-                if people {
-                    self.name_receivers(&mut message);
-                }
-                message
-            })
+            .map(|message| self.drawn(request, message))
             .collect();
-        if has.is_none() {
+        if has.is_none() && request["beforeId"].is_null() {
             return page.into();
         }
         let truncated = rest.next().is_some();

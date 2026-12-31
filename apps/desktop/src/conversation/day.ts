@@ -2,6 +2,8 @@ import { today } from './message.ts';
 
 /** How long it stays after the last movement. */
 const linger = 1600;
+/** Used now: it stays, and says "Hoje" too. */
+const held = ':hover, :focus-visible, [aria-expanded=true]';
 
 /** The place of the first element that `is`, among those that begin with others that are not. */
 export function firstOf(
@@ -27,14 +29,14 @@ export class DayOnTop {
   /** Not zero while it is wanted. */
   private timer = 0;
   private under: Element | undefined;
-  /** Where the mouse is. It clicks what is below, so no style knows that it is there. */
-  mouse: { clientX: number; clientY: number } | null = null;
+  /** The one in the middle that it says, or undefined when that is before the first row. */
+  day: Element | undefined;
 
   /** The person scrolled. Call `place` after it. */
   wake(label: HTMLElement): void {
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
-      if (this.isPointed(label)) this.wake(label);
+      if (label.matches(held)) this.wake(label);
       else this.sleep(label);
     }, linger);
   }
@@ -58,9 +60,9 @@ export class DayOnTop {
     const { offsetTop: gap, offsetHeight: height } = label;
     const topOf = (day: Element) => day.getBoundingClientRect().top - top;
     const next = firstOf(days, (day) => topOf(day) > gap);
-    const day = days[next - 1];
+    const day = (this.day = days[next - 1]);
     const text = day ? day.textContent : before();
-    const shown = !!text && text !== today;
+    const shown = !!text && (text !== today || label.matches(held));
     const inSight = !!day && topOf(day) > -height;
     const push = next < days.length ? topOf(days[next]!) - 2 * gap - height : 0;
 
@@ -69,7 +71,8 @@ export class DayOnTop {
     label.classList.toggle('at-once', inSight);
     label.classList.toggle('shown', shown);
     if (!shown) return;
-    if (label.textContent !== text) label.textContent = text;
+    const words = label.firstChild!;
+    if (words.textContent !== text) words.textContent = text;
     label.style.transform = `translateY(${Math.min(0, push)}px)`;
   }
 
@@ -78,18 +81,5 @@ export class DayOnTop {
     this.under?.classList.remove('under');
     day?.classList.add('under');
     this.under = day;
-  }
-
-  private isPointed(label: HTMLElement): boolean {
-    const { left, right, top, bottom } = label.getBoundingClientRect();
-    const { mouse } = this;
-    return (
-      mouse !== null &&
-      label.classList.contains('shown') &&
-      mouse.clientX >= left &&
-      mouse.clientX < right &&
-      mouse.clientY >= top &&
-      mouse.clientY < bottom
-    );
   }
 }

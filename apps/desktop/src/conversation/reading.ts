@@ -86,20 +86,26 @@ export function useReading({
   const tray = useSyncExternalStore(shipping.subscribe, () =>
     shipping.tray(holder),
   );
-  const { messages, hasOlder, loaded } = view;
+  const { messages, recent, hasOlder, hasNewer, loaded } = view;
   const keyOf = useCallback(
     (messageId: string) => people.journal.keyOf(messageId),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- The answers of `people` change with each version.
     [people, version],
   );
+  // What is on its way is at the end of the conversation, also while the person is elsewhere.
+  const further = hasOlder || hasNewer;
+  const newest = useMemo(
+    () => withOutgoing(recent, outgoing, id, further, keyOf),
+    [recent, outgoing, id, further, keyOf],
+  );
+  const drawn = useCallback(
+    (messages: readonly Message[]) => itemsOf(messages, senderOf, new Date()),
+    [senderOf],
+  );
+  const last = useMemo(() => drawn(newest), [drawn, newest]);
   const items = useMemo(
-    () =>
-      itemsOf(
-        withOutgoing(messages, outgoing, id, hasOlder, keyOf),
-        senderOf,
-        new Date(),
-      ),
-    [messages, outgoing, id, hasOlder, keyOf, senderOf],
+    () => (hasNewer ? drawn(messages) : last),
+    [hasNewer, drawn, messages, last],
   );
   useEffect(() => {
     if (!loaded) return;
@@ -109,13 +115,13 @@ export function useReading({
   }, [writing, people, loaded, jid, jids]);
   useEffect(() => {
     if (!loaded) return;
-    writing.listed(jids, messages, keyOf);
-    shipping.listed(jids, messages, keyOf);
-  }, [writing, shipping, loaded, jids, messages, outgoing, keyOf]);
+    writing.listed(jids, recent, keyOf);
+    shipping.listed(jids, recent, keyOf);
+  }, [writing, shipping, loaded, jids, recent, outgoing, keyOf]);
   // The runtime has it, and the next look at the journal can be a second away.
   const arrived = outgoing.some(({ messageId }) => messageId !== null);
   useEffect(() => {
     if (arrived && connected) void history.refresh();
   }, [history, arrived, connected]);
-  return { view, senderOf, jids, outgoing, holder, tray, items };
+  return { view, senderOf, jids, outgoing, holder, tray, items, last };
 }

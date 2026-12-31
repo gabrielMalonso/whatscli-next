@@ -1,0 +1,97 @@
+.calendar {
+  /* Seven days, each a square. */
+  --cell: var(--menu-item);
+
+  min-width: 0;
+  padding: calc(var(--space) * 1.5);
+  font-size: var(--font-size-small);
+
+  > :is(.week, .days) {
+    display: grid;
+    grid-template-columns: repeat(7, var(--cell));
+    text-align: center;
+  }
+
+  > .month,
+  > .ends {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .month {
+    padding-bottom: calc(var(--space) / 2);
+
+    b {
+      font-weight: var(--font-weight-strong);
+
+      &::first-letter {
+        text-transform: uppercase;
+      }
+    }
+
+    button {
+      justify-content: center;
+      width: var(--cell);
+      padding: 0;
+
+      &:last-child .icon {
+        rotate: 180deg;
+      }
+    }
+  }
+
+  .week {
+    color: var(--text-soft);
+  }
+
+  .days button {
+    justify-content: center;
+    height: calc(var(--cell) - var(--space) / 2);
+    padding: 0;
+    border-radius: var(--radius-small);
+    font-weight: var(--font-weight-strong);
+    font-variant-numeric: tabular-nums;
+
+    &[aria-disabled='true'] {
+      color: var(--text-soft);
+      font-weight: var(--font-weight);
+
+      &:hover {
+        background: none;
+      }
+    }
+
+    &[aria-current] {
+      background: var(--main);
+      color: var(--on-main);
+    }
+  }
+
+  :is(.month, .days) [aria-disabled='true']:not([aria-current]) {
+    opacity: 0.5;
+  }
+
+  .problem {
+    /* No wider than the days. */
+    width: calc(7 * var(--cell));
+    padding: var(--space) 0;
+    white-space: normal;
+  }
+
+  .ends {
+    margin-top: var(--space);
+    padding-top: calc(var(--space) / 2);
+    border-top: var(--separator) solid var(--line);
+
+    button {
+      justify-content: center;
+    }
+  }
+
+  .problem button,
+  .ends button {
+    width: auto;
+    padding: 0 var(--space);
+  }
+}

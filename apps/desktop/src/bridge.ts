@@ -68,9 +68,22 @@ export type ReadCommand =
       include?: ('media-preview' | 'receipt-people')[];
       /** Only messages with one. The answer is then an object; an older runtime ignores this. */
       has?: 'media' | 'documents' | 'links';
-      /** The `next` of the answer before. */
+      /** The `next` of the answer before, or the `before` of `messages-since`. */
       beforeId?: string;
+      /** The `next` of `messages-since`, and of each answer to this. The oldest message first. */
+      afterId?: string;
     }
+  /** From an instant on, the oldest message first. An older runtime refuses it as wrong. */
+  | {
+      command: 'messages-since';
+      jid: string;
+      since: string;
+      timeZone: string;
+      limit: number;
+      include?: ('media-preview' | 'receipt-people')[];
+    }
+  /** The days of a month (`YYYY-MM`), as numbers, that have a message here. An older runtime refuses it. */
+  | { command: 'message-days'; jid: string; month: string; timeZone: string }
   | {
       command: 'search';
       query: string;

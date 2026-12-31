@@ -46,7 +46,7 @@ const goes = (page: Page) =>
   until('the day on top to go', async () => !(await seen(page)).onTop);
 
 scenario(
-  'the day of what is read stays on top while the person scrolls, once, and lets clicks through',
+  'the day of what is read stays on top while the person scrolls, once, and the messages still scroll under it',
   async (world) => {
     const page = await world.open();
     const [account] = world.accounts;
@@ -93,7 +93,7 @@ scenario(
     assert.equal((await bring(page, 'Hoje', 30)).onTop?.text, day);
     assert.equal((await bring(page, 'Hoje', -5)).onTop, null);
 
-    // It is not there for a click, and stays under the mouse.
+    // It stays under the mouse, and the wheel there is for the messages.
     await bring(page, day!, -10);
     const place = await page.run(() => {
       const { left, top, width, height } = document
@@ -102,16 +102,14 @@ scenario(
       return { x: left + width / 2, y: top + height / 2 };
     });
     await page.point(place);
-    const under = await page.run(
-      ({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.area'),
-      place,
-    );
-    assert.ok(under, 'it takes the click');
     const since = await page.run(() => performance.now());
     await until('longer than it stays', () =>
       page.run((since) => performance.now() - since > 2000, since),
     );
     assert.equal((await seen(page)).onTop?.text, day);
+    await page.wheel(await page.find('button', day!), 40);
+    assert.deepEqual((await seen(page)).onTop, { text: day, at: 8 });
+    await bring(page, day!, -10);
     await page.hover(await page.find('button', 'Mais recentes'));
     await goes(page);
     assert.deepEqual((await seen(page)).middle, [{ text: day, at: -10 }]);

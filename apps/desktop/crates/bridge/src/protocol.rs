@@ -68,6 +68,25 @@ pub enum ReadCommand {
         has: Option<Carried>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         before_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after_id: Option<String>,
+    },
+    /// From a day or an instant on, the oldest first. An older runtime refuses it as wrong.
+    #[serde(rename = "messages-since")]
+    MessagesSince {
+        jid: String,
+        since: String,
+        time_zone: String,
+        limit: u32,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        include: Vec<MessageInclude>,
+    },
+    /// The days of a month that have a message. An older runtime refuses it as wrong.
+    #[serde(rename = "message-days")]
+    MessageDays {
+        jid: String,
+        month: String,
+        time_zone: String,
     },
     Events {
         after: u64,
@@ -247,8 +266,9 @@ pub enum Fault {
     NoCode,
     /// Too many requests wait for an event there: this one must not wait.
     TooManyWaits,
-    /// The runtime cannot tell how a contact is, or it cannot be changed from here: its reason.
-    Contact(&'static str),
+    /// The runtime cannot tell how a contact is, or it cannot be changed from here, or it does not
+    /// know the time zone of this computer: its reason.
+    Because(&'static str),
     /// The runtime refused; a code of the CLI, or `UNKNOWN`.
     Refused(&'static str),
 }
@@ -294,7 +314,7 @@ impl Fault {
             Self::HomeTooLong => "HOME_TOO_LONG",
             Self::NotAPhone => "NOT_A_PHONE",
             Self::NoCode => "NO_CODE",
-            Self::Refused(code) | Self::Contact(code) => code,
+            Self::Refused(code) | Self::Because(code) => code,
         }
     }
 
@@ -344,7 +364,7 @@ impl Fault {
             Self::HomeTooLong => "O caminho da sua pasta pessoal é longo demais.",
             Self::NotAPhone => "Use o número com o código do país.",
             Self::NoCode => "O WhatsApp não deu um código para esse número.",
-            Self::TooManyWaits | Self::Refused(_) | Self::Contact(_) => {
+            Self::TooManyWaits | Self::Refused(_) | Self::Because(_) => {
                 "O runtime recusou o pedido."
             }
         }
@@ -365,12 +385,13 @@ pub fn known_code(code: Option<&str>) -> &'static str {
     .unwrap_or("UNKNOWN")
 }
 
-/// Why `saved-contact` does not say how a contact is.
-const CONTACT_REASONS: [&str; 4] = [
+/// Why `saved-contact` does not say how a contact is, and `message-days` which days there are.
+const REASONS: [&str; 5] = [
     "contacts-not-read",
     "unknown-contact-fields",
     "saved-without-number",
     "mapping-conflict",
+    "unknown-time-zone",
 ];
 
 #[derive(Debug)]
@@ -445,10 +466,10 @@ impl Response {
             (Some("ACCOUNT_MISMATCH"), _) => Fault::WrongAccount,
             (_, Some("too-many-event-waits")) => Fault::TooManyWaits,
             (_, Some("runtime-stopping")) => Fault::NotRunning,
-            (code, reason) => CONTACT_REASONS
+            (code, reason) => REASONS
                 .into_iter()
                 .find(|known| Some(*known) == reason)
-                .map_or_else(|| Fault::Refused(known_code(code)), Fault::Contact),
+                .map_or_else(|| Fault::Refused(known_code(code)), Fault::Because),
         }
     }
 }

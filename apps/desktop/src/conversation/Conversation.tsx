@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -43,6 +45,7 @@ import { useReading } from './reading.ts';
 import { useSeen } from './seen.ts';
 import { Row } from './Row.tsx';
 import { Scroller } from './Scroller.tsx';
+import type { Dates } from './Scroller.tsx';
 import { LinkContext, PeopleContext, SharingContext } from './Text.tsx';
 import { writable } from './address.ts';
 import type { ChatAddress } from './address.ts';
@@ -116,6 +119,8 @@ type Props = {
 };
 
 const histories = new Histories(call);
+/** In a file of its own, which comes with the first click on a date. */
+const Calendar = lazy(() => import('../calendar/Calendar.tsx'));
 
 /** One chat. Seeing it reads it (`Seen`); it sends only what the person writes in it. */
 export function Conversation({ jid, ...props }: Props) {
@@ -154,7 +159,7 @@ function Open({
   const id = account.account;
   const { jid } = history;
   const favoring = favoringOf(id, doing);
-  const { view, senderOf, jids, outgoing, holder, tray, items } = useReading({
+  const reading = useReading({
     account,
     history,
     people,
@@ -163,6 +168,7 @@ function Open({
     messageId,
     turn,
   });
+  const { view, senderOf, jids, outgoing, holder, tray, items, last } = reading;
   const { messages, loaded } = view;
   const connected = account.status === 'connected';
   const online = connected && !!account.online;
@@ -217,6 +223,9 @@ function Open({
     [account, onChat, onAuthor],
   );
   const closeAuthor = useCallback(() => setAuthor(null), []);
+  /** Where the calendar is open. */
+  const [dates, setDates] = useState<Dates | null>(null);
+  const closeDates = useCallback(() => setDates(null), []);
   /** Who is being saved in the contacts. */
   const [saving, setSaving] = useState<Savable | null>(null);
   const closeSaving = useCallback(() => setSaving(null), []);
@@ -255,7 +264,8 @@ function Open({
   const scroller = useRef<Scroller>(null);
   /** A draft keeps the message it answers, which can have been deleted meanwhile. */
   const latest = (message: Message) =>
-    messages.find(({ key }) => key === message.key) ?? message;
+    [...messages, ...view.recent].find(({ key }) => key === message.key) ??
+    message;
   const sendText = () =>
     writing.send(jid, (message) => quotable(latest(message), chat));
   const joinedNow = jids.length > 1;
@@ -394,7 +404,7 @@ function Open({
           (message?.quote?.id && loadedById.get(message.quote.id)) || null
         }
         pinned={message !== null && pinned.has(pinKey(message))}
-        target={item.key === view.target?.key}
+        target={item.key === view.target?.key && !view.target.land}
         onLanded={history.landed}
         onQuote={history.goQuoted}
         readReceipts={account.readReceipts}
@@ -518,6 +528,8 @@ function Open({
                   items={items}
                   target={view.target}
                   hasOlder={view.hasOlder}
+                  hasNewer={view.hasNewer}
+                  newest={last.at(-1)?.key ?? null}
                   top={
                     <p className="top">
                       {view.hasOlder
@@ -531,7 +543,9 @@ function Open({
                     </p>
                   }
                   row={row}
-                  onOlder={history.older}
+                  onMore={history.ask}
+                  onEnd={history.present}
+                  onDates={view.dated && items.length ? setDates : null}
                   place={history.place}
                   onPlace={onPlace}
                   onRows={onRows}
@@ -586,6 +600,16 @@ function Open({
             shipping={shipping}
             holder={holder}
           />
+        )}
+        {dates && (
+          <Suspense>
+            <Calendar
+              {...dates}
+              history={history}
+              onClose={closeDates}
+              onEnd={() => scroller.current!.toEnd()}
+            />
+          </Suspense>
         )}
         {dropping && <p className="dropping">Solte aqui para anexar</p>}
         {author && (
