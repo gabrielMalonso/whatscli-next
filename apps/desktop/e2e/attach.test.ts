@@ -207,8 +207,44 @@ scenario(
     );
     await page.press('End');
     await page.see('3 de 3', viewer);
-
+    // The arrows are of what is written and of what is selected, and Esc of the search first.
+    await page.press('Control', 'f');
+    await page.type('pagina 2');
+    await page.see('1 de 1', viewer);
+    await page.see('2 de 3', viewer);
     await page.press('ArrowRight');
+    await page.press('ArrowLeft');
+    await page.type('1');
+    await page.see('Nada encontrado', viewer);
+    await page.press('Escape');
+    await page.gone('searchbox', 'Buscar no documento');
+    const isSelected = (wanted: boolean) =>
+      until(`something selected: ${wanted}`, async () => {
+        // Only what is over the page can be.
+        if (wanted) await page.press('Control', 'a');
+        return page.run(
+          (wanted) => getSelection()!.toString().includes('Linha 3') === wanted,
+          wanted,
+        );
+      });
+    await isSelected(true);
+    await page.press('ArrowRight');
+    await page.find('dialog', 'mapa.pdf');
+    await page.see('2 de 3', viewer);
+    const { x, y } = await page.run(() => {
+      const { left, top, width } = document
+        .querySelector('.pages')!
+        .getBoundingClientRect();
+      return { x: Math.round(left + width / 2), y: Math.round(top + 300) };
+    });
+    await page.clickAt(x, y);
+    await isSelected(false);
+    await page.press('ArrowRight');
+    await page.find('dialog', 'lista.csv');
+    await page.press('ArrowLeft');
+    await page.find('dialog', 'mapa.pdf');
+
+    await page.click('button', 'Próxima');
     viewer = await page.find('dialog', 'lista.csv');
     await page.see('caixas', viewer);
     // Enter is of the button that was clicked, and sends nothing.
