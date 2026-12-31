@@ -73,7 +73,21 @@
     padding: 0 calc(var(--space) * 4.5) 0 calc(var(--space) * 1.5);
   }
 
-  .files .sheet > :is(.icon, .paper) {
+  /* All of it opens, but for its buttons. */
+  .files .sheet > .look {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    padding: inherit;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+  }
+
+  .files .sheet :is(.icon, .paper) {
     flex: none;
   }
 

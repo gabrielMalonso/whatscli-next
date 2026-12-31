@@ -54,7 +54,7 @@ pub use action::{ActionCommand, Failed, Sent};
 use adding::Adding;
 use drafts::Drafts;
 pub use help::Next;
-pub use media::{Media, MediaRequest};
+pub use media::{Media, MediaRequest, Show, type_of};
 use muted::Muted;
 pub use muted::{Lasts, Mute};
 use news::Newsroom;

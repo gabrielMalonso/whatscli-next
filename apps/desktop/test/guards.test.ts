@@ -84,6 +84,7 @@ test('the interface has only the permissions listed here', () => {
         'allow-stop-relinking',
         'allow-send-media',
         'allow-media',
+        'allow-type-of',
         'allow-cancel-media',
         'allow-save-media',
         'allow-downloads-folder',

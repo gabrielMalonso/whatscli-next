@@ -198,7 +198,7 @@ export function Composer({
             tray={tray}
             shipping={shipping}
             jid={holder}
-            onRemoved={() => box.current?.focus()}
+            onGone={() => box.current?.focus()}
           />
         )}
         {speaking ? (

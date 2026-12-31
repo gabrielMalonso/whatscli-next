@@ -10,7 +10,7 @@ const asWritten = (item: Outgoing) => {
   return { text: text || null, mentions };
 };
 /** A message on its way, drawn as the others are. */
-const asMessage = (item: Outgoing, account: string): Message => ({
+export const asMessage = (item: Outgoing, account: string): Message => ({
   key: item.key,
   jid: item.jid,
   id: null,

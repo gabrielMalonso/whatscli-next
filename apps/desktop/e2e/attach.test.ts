@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   draft,
@@ -10,7 +12,8 @@ import {
   wordsOf,
 } from './support/conversation.ts';
 import type { Page } from './support/page.ts';
-import { choose } from './support/files.ts';
+import { choose, chooseDocuments } from './support/files.ts';
+import { book, locked } from './support/pdf.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
 
@@ -122,6 +125,153 @@ scenario(
     assert.equal(await draft(page), 'Leia');
     assert.equal(sent().length, 3);
     assert.deepEqual(other.actions, []);
+  },
+  { actions: ['send-media'] },
+);
+
+const film = readFileSync(
+  join(import.meta.dirname, '../crates/fictional-server/media/note.webm'),
+);
+
+scenario(
+  'what waits is seen as it leaves, one after another, and only the send button sends',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1100, 850);
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    await page.run(() => {
+      const held = new Set<string>();
+      Object.assign(window, { held });
+      const { createObjectURL, revokeObjectURL } = URL;
+      URL.createObjectURL = (blob) => {
+        const url = createObjectURL.call(URL, blob);
+        held.add(url);
+        return url;
+      };
+      URL.revokeObjectURL = (url) => {
+        held.delete(url);
+        revokeObjectURL.call(URL, url);
+      };
+    });
+    const held = () =>
+      page.run(() => (window as unknown as { held: Set<string> }).held.size);
+    await page.type('Olha');
+    await choose(page, 'Escolher: Fotos e vídeos', ['ilha.png']);
+    await chooseDocuments(page, [
+      { name: 'volta.webm', type: 'video/webm', bytes: film },
+      { name: 'mapa.pdf', type: 'application/pdf', bytes: book(3) },
+      { name: 'lista.csv', type: 'text/csv', bytes: 'fruta;caixas\nuva;3\n' },
+      { name: 'secreto.pdf', type: 'application/pdf', bytes: locked() },
+      { name: 'estranho.txt', type: 'text/plain', bytes: 'a\0b' },
+      { name: 'mudo.mp4', type: 'video/mp4', bytes: '\0\0\0 ftypisom' },
+      { name: 'contas.xlsx', bytes: 'PK' },
+    ]);
+    await until('all of them', async () => (await waiting(page)).length === 8);
+    // The small photo of the text box.
+    const before = await held();
+
+    await page.click('button', 'Ver ilha.png');
+    let viewer = await page.find('dialog', 'ilha.png');
+    // The one that leaves, which is smaller than the one that was chosen.
+    await until('the photo', () =>
+      page.run(
+        (viewer) =>
+          viewer.querySelector<HTMLImageElement>('figure > img')
+            ?.naturalWidth === 1600,
+        viewer,
+      ),
+    );
+    for (const name of [/^Baixar/, 'Ver na conversa', 'Enviar'])
+      assert.deepEqual(await page.all('button', name, viewer), []);
+    await page.click('button', 'Aumentar', viewer);
+    await page.see('125%', viewer);
+
+    await page.press('ArrowRight');
+    viewer = await page.find('dialog', 'volta.webm');
+    await page.click('button', /^Tocar o vídeo/, viewer);
+    await until('the video to play', () =>
+      page.run(() => {
+        const video = document.querySelector('video');
+        return !!video && !video.paused && video.currentTime > 0;
+      }),
+    );
+    await page.press(' ');
+    await page.find('button', 'Tocar', viewer);
+
+    await page.click('button', 'Próxima', viewer);
+    viewer = await page.find('dialog', 'mapa.pdf');
+    await page.see('1 de 3', viewer);
+    await until('its page, drawn', () =>
+      page.run(() => document.querySelector('.pages canvas') !== null),
+    );
+    await page.press('End');
+    await page.see('3 de 3', viewer);
+
+    await page.press('ArrowRight');
+    viewer = await page.find('dialog', 'lista.csv');
+    await page.see('caixas', viewer);
+    // Enter is of the button that was clicked, and sends nothing.
+    await page.press('Enter');
+    await page.find('dialog', 'secreto.pdf');
+    await page.press('ArrowLeft');
+    viewer = await page.find('dialog', 'lista.csv');
+    await page.click('button', 'Tirar lista.csv', viewer);
+    viewer = await page.find('dialog', 'secreto.pdf');
+    const whole = 'Ao enviar, vai o arquivo inteiro.';
+    await page.see('Este PDF pede uma senha.', viewer);
+    await page.see(whole, viewer);
+    await page.click('button', 'estranho.txt', viewer);
+    viewer = await page.find('dialog', 'estranho.txt');
+    await page.see('Não é um arquivo de texto.', viewer);
+    await page.see(whole, viewer);
+    await page.click('button', 'mudo.mp4', viewer);
+    viewer = await page.find('dialog', 'mudo.mp4');
+    await page.see('O vídeo não abriu.', viewer);
+    await page.see(whole, viewer);
+    // The last one: what does not open is not among them.
+    await page.press('ArrowRight');
+    await page.press('ArrowLeft');
+    await page.find('dialog', 'estranho.txt');
+    await page.press('Escape');
+    await page.gone('dialog', /./);
+    assert.deepEqual(await page.all('button', 'Ver contas.xlsx'), []);
+    await until('nothing of them left', async () => (await held()) === before);
+    assert.deepEqual(account.actions, []);
+
+    // The text has the keyboard again, and what does not open leaves too.
+    await page.type('!');
+    assert.equal(await draft(page), 'Olha!');
+    await page.press('Enter');
+    await until('all to leave', () => account.actions.length === 7);
+    assert.deepEqual(
+      account.actions.map(({ kind, fileName, caption }) => [
+        kind,
+        fileName,
+        caption,
+      ]),
+      [
+        ['image', undefined, 'Olha!'],
+        ['document', 'volta.webm', undefined],
+        ['document', 'mapa.pdf', undefined],
+        ['document', 'secreto.pdf', undefined],
+        ['document', 'estranho.txt', undefined],
+        ['document', 'mudo.mp4', undefined],
+        ['document', 'contas.xlsx', undefined],
+      ],
+    );
+
+    // Taken out from there, the only one closes it.
+    await page.type('De novo');
+    await choose(page, 'Escolher: Documento', ['carta.txt']);
+    await page.click('button', 'Ver carta.txt');
+    viewer = await page.find('dialog', 'carta.txt');
+    await page.see('de carta.txt', viewer);
+    await page.click('button', 'Tirar carta.txt', viewer);
+    await page.gone('dialog', /./);
+    assert.deepEqual(await waiting(page), []);
+    await page.type('!');
+    assert.equal(await draft(page), 'De novo!');
   },
   { actions: ['send-media'] },
 );

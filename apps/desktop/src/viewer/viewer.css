@@ -395,6 +395,40 @@
     }
   }
 
+  /* A file that is read, with others beside it: it leaves room for the arrows. */
+  &.among :is(.desk, .cells) {
+    grid-column: 2;
+  }
+
+  &.among.pdf[open] {
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+  }
+
+  &.among.pdf {
+    > :is(.pages, .pages-foot, .loading, .trouble, .arriving) {
+      grid-column: 3;
+    }
+
+    > .leaves {
+      grid-column: 2;
+    }
+
+    > :is(.before, .after) {
+      grid-row: 2;
+      grid-column: 1;
+      margin: 0 var(--space-large);
+    }
+
+    > .after {
+      grid-column: 4;
+    }
+
+    > .others {
+      margin: var(--space-large) 0;
+    }
+  }
+
   /* While the mouse rests, only what is under it stays around the photo: see rest.ts. */
   > :is(header, .before, .after, .others),
   .bar,
