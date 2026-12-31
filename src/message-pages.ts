@@ -69,13 +69,12 @@ export function datedAnswer(
   // An undated message is stored with 0, and is of no day.
   const dated = (seconds: number) => Math.max(1, seconds);
   if (command.command === 'message-days') {
-    const { month } = command;
-    const days = daysOf(month, timeZone)
+    const days = daysOf(command.month, timeZone)
       .filter(({ from, until }) =>
         store.dated.has(jid, dated(from), dated(until)),
       )
       .map(({ day }) => day);
-    return { jid, month, timeZone, days, coverage: 'local' };
+    return { timeZone, days, coverage: 'local' };
   }
   const since = sinceSeconds(command.since, timeZone);
   const place = { timestamp: dated(since), position: 0 };

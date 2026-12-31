@@ -84,20 +84,20 @@ export function sinceSeconds(since: string, timeZone: string): number {
     : startOf(day, clockOf(timeZone));
 }
 
-/** Each day of a month with its first second and that of the next day. */
+/** Each day of a month, by its number, with its first second and that of the next day. */
 export function daysOf(
   month: string,
   timeZone: string,
-): { day: string; from: number; until: number }[] {
+): { day: number; from: number; until: number }[] {
   const clock = clockOf(timeZone);
   const first = utcDay(`${month}-01`)!;
-  const days: { day: string; from: number; until: number }[] = [];
+  const days: { day: number; from: number; until: number }[] = [];
   let from = startOf(first, clock);
   for (let at = first; ; at += DAY) {
-    const day = new Date(at * 1000).toISOString().slice(0, 10);
-    if (!day.startsWith(month)) return days;
+    const date = new Date(at * 1000);
+    if (!date.toISOString().startsWith(month)) return days;
     const until = startOf(at + DAY, clock);
-    days.push({ day, from, until });
+    days.push({ day: date.getUTCDate(), from, until });
     from = until;
   }
 }

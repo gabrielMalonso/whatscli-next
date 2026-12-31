@@ -40,7 +40,7 @@ const ids = ({ messages }: Answer) => messages.map(({ id }) => id);
 test('a day begins and ends where the clock of its time zone says', () => {
   const day = (date: string, timeZone: string) => {
     const { from, until } = daysOf(date.slice(0, 7), timeZone).find(
-      (one) => one.day === date,
+      (one) => one.day === Number(date.slice(8)),
     )!;
     assert.equal(sinceSeconds(date, timeZone), from);
     return [
@@ -93,14 +93,10 @@ test('the days of a month are those of who asks, over both halves of a person, a
   });
   const days = async (month: string, timeZone = saoPaulo, jid = pn) =>
     (await ask({ command: 'message-days', month, timeZone, jid })).days;
-  const december = ['2026-12-01', '2026-12-17', '2026-12-20', '2026-12-31'];
+  const december = [1, 17, 20, 31];
   assert.deepEqual(await days('2026-12'), december);
   assert.deepEqual(await days('2026-12', saoPaulo, lid), december);
-  assert.deepEqual(await days('2026-12', 'UTC'), [
-    '2026-12-01',
-    '2026-12-18',
-    '2026-12-20',
-  ]);
+  assert.deepEqual(await days('2026-12', 'UTC'), [1, 18, 20]);
   assert.deepEqual(await days('1970-01', 'UTC'), []);
   assert.deepEqual(
     await ask({
@@ -109,8 +105,6 @@ test('the days of a month are those of who asks, over both halves of a person, a
       timeZone: saoPaulo,
     }),
     {
-      jid: pn,
-      month: '2026-10',
       timeZone: saoPaulo,
       days: [],
       coverage: 'local',
