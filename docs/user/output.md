@@ -111,7 +111,7 @@ Failures return `{ok: false, error, code, details?}` and exit `1` (`start --fore
 | `LOCAL_STATE`         | Local persistence, config, or backup failure                                                                        |
 | `NOT_RUNNING`         | No runtime: socket `ENOENT`/`ECONNREFUSED`; run `start` (`status`/`stop` return `ok: true, running: false`)         |
 | `TIMEOUT`             | Wait expired without cancelling runtime work                                                                        |
-| `PROTOCOL`            | Invalid, mismatched, oversized, or incomplete RPC response                                                          |
+| `PROTOCOL`            | Invalid, oversized, cut or no RPC response: the result is not known; with `--key`, inspect `request --key`          |
 | `UNKNOWN`             | Unclassified error; `details.reason` names an unreadable file to send or a missing output directory                 |
 
 ### Error details

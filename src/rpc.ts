@@ -36,7 +36,19 @@ function notRunning(): RpcError {
   );
 }
 
-/** One command per connection. A timeout never causes an automatic command retry. */
+/** The runtime left without an answer, so nobody here knows whether the command was done. */
+function cut(): RpcError {
+  return new RpcError(
+    'PROTOCOL',
+    'Daemon closed before returning a result; query the idempotency key before resending',
+  );
+}
+
+/**
+ * One command per connection. No command is sent again by itself, whatever happens to it, but a
+ * `status` that was cut before any answer: it changes nothing. A runtime cuts who asks in the last
+ * moment of its end, and then the second one says that it is not running.
+ */
 export async function rpc(
   directory: string,
   command: Command,
@@ -53,14 +65,17 @@ export async function rpc(
   let response: Record<string, unknown> | undefined;
   let code = 'UNKNOWN';
   try {
-    response = await exchange(
-      directory,
-      command,
-      timeoutMs,
-      id,
-      bytes,
-      expectAccount,
-    );
+    const ask = () =>
+      exchange(directory, command, timeoutMs, id, bytes, expectAccount);
+    response = await ask().catch((error: unknown) => {
+      const again =
+        command.command === 'status' &&
+        error instanceof RpcError &&
+        error.code === 'PROTOCOL' &&
+        !bytes.responseBytes;
+      if (again) return ask();
+      throw error;
+    });
     code = response.ok ? 'OK' : obsCode(response.code);
     return response;
   } catch (error) {
@@ -172,18 +187,12 @@ async function exchange(
       }
     });
     socket.once('error', (error) => {
-      const missing =
-        'code' in error &&
-        ['ENOENT', 'ECONNREFUSED'].includes(String(error.code));
-      finish(missing ? notRunning() : error);
+      const code = 'code' in error ? String(error.code) : '';
+      if (['ENOENT', 'ECONNREFUSED'].includes(code)) finish(notRunning());
+      // Linux says so, where macOS can just end the connection.
+      else if (['ECONNRESET', 'EPIPE'].includes(code)) finish(cut());
+      else finish(error);
     });
-    socket.once('end', () =>
-      finish(
-        new RpcError(
-          'PROTOCOL',
-          'Daemon closed before returning a result; query the idempotency key before resending',
-        ),
-      ),
-    );
+    socket.once('end', () => finish(cut()));
   });
 }
