@@ -5,6 +5,9 @@ use serde_json::{Value, json};
 use crate::sending::{Mood, refusal_line};
 use crate::{Chat, World, contact, now, pn};
 
+/// Of WhatsApp itself, as in `src/identity.ts`.
+pub(crate) const OFFICIAL: &str = "0@s.whatsapp.net";
+
 impl World {
     /// The chat under an address, also under the number of someone who only has one by LID.
     pub(crate) fn named(&self, jid: &str) -> Option<&Chat> {
@@ -110,6 +113,16 @@ impl World {
             through: Some(jid.to_owned()),
             messages: Vec::new(),
         });
+    }
+
+    /// WhatsApp writes in the chat that is its own, which the runtime names nobody in.
+    pub fn write_officially(&mut self, text: &str) {
+        let known = self.chats.iter().position(|chat| chat.jid == OFFICIAL);
+        let index = known.unwrap_or_else(|| {
+            self.add(OFFICIAL, None, Value::Null, 0, 0);
+            self.chats.len() - 1
+        });
+        self.receive_in(index, None, Some(text));
     }
 
     /// Someone writes in the first group: one of the account's numbers by its last digits, or by

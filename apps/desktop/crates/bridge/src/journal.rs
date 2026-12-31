@@ -54,8 +54,8 @@ pub struct Journal {
     pub cleared: HashSet<String>,
 }
 
-/// People and groups, by the CLI's own rule (`recipientJid` in `src/identity.ts`): the runtime
-/// refuses to read any other. Not status posts, channels, or WhatsApp's own chat.
+/// People and groups, by the CLI's own rule (`recipientJid` in `src/identity.ts`). Not status posts,
+/// channels, or WhatsApp's own chat, which the runtime reads and nobody can write to.
 pub fn is_chat(jid: &str) -> bool {
     let is_number = |text: &str| {
         !text.is_empty() && !text.starts_with('0') && text.bytes().all(|byte| byte.is_ascii_digit())
@@ -216,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn only_chats_the_runtime_can_read_count() {
+    fn only_people_and_groups_count() {
         for jid in [
             "12025550101@s.whatsapp.net",
             "9000100002@lid",

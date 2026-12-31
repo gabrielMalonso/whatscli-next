@@ -3,6 +3,7 @@
  * `rich` and the day labels come from the CLI's terminal interface (`apps/tui/src`, #119),
  * so both say the same thing.
  */
+import { isPn, whatsApp } from '../conversation/address.ts';
 
 const segments = new Intl.Segmenter('pt-BR');
 export const graphemes = (text: string): string[] =>
@@ -134,10 +135,8 @@ export const formatPhone = (phone: string): string =>
 
 /** A number only from a phone-number address, never from a LID. */
 export function addressPhone(jid: string): string | null {
-  const [user, server] = jid.split('@');
-  return server === 's.whatsapp.net' && /^\d+$/.test(user!)
-    ? formatPhone(`+${user}`)
-    : null;
+  const [user] = jid.split('@');
+  return isPn(jid) && /^\d+$/.test(user!) ? formatPhone(`+${user}`) : null;
 }
 
 const unnamedPerson = 'Contato sem nome';
@@ -176,7 +175,7 @@ export function labelName(
     value('name') ??
     (oneLine(title ?? '') || undefined) ??
     value('verifiedName') ??
-    (notify ? `~${notify}` : null)
+    (notify ? `~${notify}` : jid === whatsApp ? 'WhatsApp' : null)
   );
 }
 

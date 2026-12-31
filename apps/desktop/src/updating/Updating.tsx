@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import {
   aboutApp,
   lookForUpdate,
@@ -12,6 +12,7 @@ import { failureOf } from '../media/files.ts';
 import { Option, Switch, Trouble } from '../settings/controls.tsx';
 import type { Use } from '../settings/controls.tsx';
 import { toasts } from '../toasts/all.ts';
+import { update } from './told.ts';
 import './updating.css';
 
 const words = {
@@ -46,9 +47,9 @@ export function Line({ told }: { told: NonNullable<UpdateTold> }) {
   );
 }
 
-const found = {
-  // The line says it.
-  newer: null,
+const looks = {
+  asking: 'Procurando…',
+  bringing: 'Baixando a versão nova…',
   nothing: 'Você tem a última versão',
   unreachable: 'Sem resposta agora',
 } as const;
@@ -56,8 +57,13 @@ const found = {
 /** What the app is, and how it gets its versions. */
 export function About({ told, ...use }: Use & { told: UpdateTold }) {
   const [app, setApp] = useState<AppAbout | null>(null);
-  const [said, setSaid] = useState<string | null>(null);
+  const looking = useSyncExternalStore(update.subscribe, update.looking);
   const { busy, problem, run } = useChanging();
+  useEffect(() => {
+    // One that came with nobody here is as old.
+    update.forget();
+    return update.forget;
+  }, []);
   useEffect(() => {
     let isOver = false;
     void aboutApp().then((app) => {
@@ -68,6 +74,7 @@ export function About({ told, ...use }: Use & { told: UpdateTold }) {
     };
   }, []);
   if (!app) return null;
+  const isLooking = looking === 'asking' || looking === 'bringing';
   return (
     <div role="group" aria-label="Versão" className="about">
       <Option icon="info" label={`Versão ${app.version}`}>
@@ -76,17 +83,13 @@ export function About({ told, ...use }: Use & { told: UpdateTold }) {
         ) : (
           app.updates && (
             <>
-              <span role="status">{busy ? 'Procurando…' : said}</span>
-              {!busy && (
+              <span role="status">{looking && looks[looking]}</span>
+              {!isLooking && (
                 <button
                   type="button"
                   className="other"
-                  onClick={() => {
-                    setSaid(null);
-                    void run(() =>
-                      lookForUpdate().then((what) => setSaid(found[what])),
-                    );
-                  }}
+                  disabled={busy}
+                  onClick={() => void run(lookForUpdate)}
                 >
                   Procurar
                 </button>

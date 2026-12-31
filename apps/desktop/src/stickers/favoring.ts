@@ -3,6 +3,7 @@ import type { Doing } from '../actions/doing.ts';
 import { newKey } from '../actions/key.ts';
 import { unsure } from '../actions/refusals.ts';
 import type { Call } from '../bridge.ts';
+import { writable } from '../conversation/address.ts';
 import type { Message } from '../conversation/message.ts';
 import { record } from '../json.ts';
 import { requestOf } from '../media/files.ts';
@@ -170,7 +171,10 @@ export function lookOf(
 /** The same for a message, or null for one without a sticker that can be a favorite. */
 export function lookIn(wishes: Wishes, message: Message): Look | null {
   const sticker = message.media?.sticker;
-  return sticker && message.id !== null && !message.deletion
+  return sticker &&
+    writable(message.jid) &&
+    message.id !== null &&
+    !message.deletion
     ? // Null is that nobody knows: to add one that is there already does no harm.
       lookOf(wishes, sticker.sha256, message.key, sticker.favorite === true)
     : null;

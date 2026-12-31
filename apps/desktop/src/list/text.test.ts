@@ -11,6 +11,7 @@ import {
   withNames,
   waited,
 } from './text.ts';
+import { whatsApp, writable } from '../conversation/address.ts';
 import { mentionsOf } from './rows.ts';
 
 test('an address gives a number only when it is one', () => {
@@ -122,4 +123,15 @@ test('how long someone waits, in minutes, hours and days', () => {
   );
   assert.equal(waited(hour)[1], 'Esperando há 1 hora');
   assert.equal(waited(5 * hour)[1], 'Esperando há 5 horas');
+});
+
+test("WhatsApp's own chat has a name, no number, and nobody writes there", () => {
+  assert.equal(labelName([], whatsApp, false), 'WhatsApp');
+  assert.equal(
+    labelName([], whatsApp, false, 'Dado pelo runtime'),
+    'Dado pelo runtime',
+  );
+  assert.equal(addressPhone(whatsApp), null);
+  assert.equal(writable(whatsApp), false);
+  assert.equal(writable('12025550101@s.whatsapp.net'), true);
 });

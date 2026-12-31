@@ -95,6 +95,7 @@ async fn main() -> Result<(), Failure> {
     println!("person does), !unpin Name,");
     println!("!says 125 Text (that number, 1202555 and it, writes in the Clube do Bal\u{e3}o), or");
     println!("!says lid9 Text (someone whose number nobody knows),");
+    println!("!official Text (WhatsApp itself writes in its own chat),");
     println!("!years Name 50000 (that many messages of the two years before, in that chat),");
     println!("!face 0 to 3 (another picture of the account), !face (none),");
     println!(
@@ -178,6 +179,7 @@ fn obey(world: &mut World, order: &str) -> bool {
             let (who, text) = rest.split_once(' ').unwrap_or((rest, "Oi"));
             return world.write_in_group(who, text);
         }
+        "official" => world.write_officially(rest),
         "years" => {
             let (name, count) = rest.rsplit_once(' ').unwrap_or((rest, "50000"));
             return world.grow_old(name, count.parse().unwrap_or(50_000));

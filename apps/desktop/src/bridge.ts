@@ -596,6 +596,9 @@ export const keepPreferences = (preferences: PreferenceValues): Promise<void> =>
 
 /** A newer version of the app waits, or did not go in and this one went on. */
 export type UpdateTold = 'ready' | 'failed' | null;
+/** A look for a newer version: each step of it and, for who asked, what came of it. */
+export type UpdateLooking =
+  'asking' | 'bringing' | 'nothing' | 'unreachable' | null;
 export type AppAbout = {
   version: string;
   /** Whether this app can update itself. */
@@ -604,9 +607,8 @@ export type AppAbout = {
 
 export const aboutApp = (): Promise<AppAbout> => invoke('about_app');
 
-/** Looks for a newer version now. One that is there is brought before this resolves. */
-export const lookForUpdate = (): Promise<'newer' | 'nothing' | 'unreachable'> =>
-  invoke('look_for_update');
+/** Looks for a newer version now, and brings it. The channel says each step. */
+export const lookForUpdate = (): Promise<void> => invoke('look_for_update');
 
 /** Ends the app and opens it with the version that waits. Rejects while something is being sent. */
 export const restartToUpdate = (): Promise<void> => invoke('restart_to_update');
@@ -670,20 +672,20 @@ export function subscribe(
   onOpen: (account: string, jid: string) => void,
   /** An account is no longer in the app. */
   onRemoved: (account: string) => void,
-  onUpdate: (told: UpdateTold) => void,
+  onUpdate: (told: UpdateTold, looking: UpdateLooking) => void,
 ): Promise<void> {
   const channel = new Channel<
     | BridgeEvent
     | { type: 'closing'; loses: boolean }
     | { type: 'open'; account: string; jid: string }
     | { type: 'removed'; account: string }
-    | { type: 'update'; told: UpdateTold }
+    | { type: 'update'; told: UpdateTold; looking: UpdateLooking }
   >();
   channel.onmessage = (event) => {
     if (event.type === 'closing') return onClosing(event.loses);
     if (event.type === 'open') return onOpen(event.account, event.jid);
     if (event.type === 'removed') return onRemoved(event.account);
-    if (event.type === 'update') return onUpdate(event.told);
+    if (event.type === 'update') return onUpdate(event.told, event.looking);
     onEvent(event);
   };
   return invoke('subscribe', { channel });

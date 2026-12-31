@@ -1,6 +1,10 @@
 import type { Message } from './message.ts';
 
-export const isPn = (jid: string): boolean => jid.endsWith('@s.whatsapp.net');
+/** WhatsApp itself writes from it, and takes no answer. The runtime only reads it. */
+export const whatsApp = '0@s.whatsapp.net';
+/** Whether it is of a person, by number. */
+export const isPn = (jid: string): boolean =>
+  jid.endsWith('@s.whatsapp.net') && jid !== whatsApp;
 export const isLid = (jid: string): boolean => jid.endsWith('@lid');
 
 /** The chats WhatsApp lets this account write to, archive or mark. */

@@ -3,20 +3,13 @@ import type { RefObject } from 'react';
 import type { Part } from '../account.tsx';
 import { below, opens } from '../actions/Floating.tsx';
 import type { MenuPlace } from '../actions/Floating.tsx';
+import { whatsApp } from '../conversation/address.ts';
 import { marksOf, returnOf } from './chatItems.ts';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import type { ChatRow } from './rows.ts';
 
-/** The buttons of a row, in place of its time: they do what the menu of the chat does, and the last one opens it. */
-export function RowActions({
-  chat,
-  part,
-  reached,
-  box,
-  onSnooze,
-  onMenu,
-}: {
+type Props = {
   chat: ChatRow;
   part: Part;
   /** The arrows are on the row, so Tab goes on to its buttons. */
@@ -26,7 +19,14 @@ export function RowActions({
   /** Asks until when. */
   onSnooze: (at: MenuPlace) => void;
   onMenu: (at: MenuPlace) => void;
-}) {
+};
+
+/** The buttons of a row, in place of its time: they do what the menu of the chat does, and the last one opens it. */
+export const RowActions = (props: Props) =>
+  // Nothing can be done to WhatsApp's own.
+  props.chat.jid === whatsApp ? null : <Buttons {...props} />;
+
+function Buttons({ chat, part, reached, box, onSnooze, onMenu }: Props) {
   const marks = marksOf(chat, part);
   const back = returnOf(chat, part);
   const acts = useRef<HTMLSpanElement>(null);

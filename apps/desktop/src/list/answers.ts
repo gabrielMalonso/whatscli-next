@@ -13,12 +13,9 @@ const nextRead = 100;
 /** Where it gives up, such as in a group that an agent wrote to long ago. */
 const furthest = 420;
 
-/** WhatsApp itself writes from it, and takes no answer. */
-const whatsApp = '0@s.whatsapp.net';
-
 /** Whether a chat waits for an answer if the person wrote last: one that shows as unread. */
 export const canWait = ({ jid, unread, saidAt }: ChatRow): boolean =>
-  unread === true && isPerson(jid) && jid !== whatsApp && saidAt !== null;
+  unread === true && isPerson(jid) && saidAt !== null;
 
 /** What the messages say. */
 type Ends = {

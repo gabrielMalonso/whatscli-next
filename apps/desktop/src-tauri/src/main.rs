@@ -78,6 +78,7 @@ enum Message {
     Update {
         r#type: &'static str,
         told: Option<Told>,
+        looking: Option<updating::Looking>,
     },
     Event(Event),
 }
@@ -160,8 +161,7 @@ fn subscribe(
         snoozed: bridge.snoozed(),
     };
     channel.send(first).map_err(|error| error.to_string())?;
-    let (r#type, told) = ("update", updates.told());
-    let _ = channel.send(Message::Update { r#type, told });
+    let _ = channel.send(updates.message());
     // A new page has nothing open.
     bridge.set_open_chat(None);
     #[cfg(target_os = "macos")]
