@@ -96,7 +96,7 @@ jobs:
         run: pnpm health:contract
 
   desktop:
-    name: Desktop app
+    name: App
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
     uses: ./.github/workflows/desktop.yml
@@ -166,7 +166,7 @@ jobs:
 
   # The tests are most of the time, so each machine takes a quarter of their files.
   tests:
-    name: Tests of the CLI
+    name: CLI tests, part ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -182,11 +182,12 @@ jobs:
       - name: Build and test offline fixtures
         run: pnpm test --test-shard=${{ matrix.part }}/4
 
-  # The tests above do it on Linux.
+  # The tests above do it on Linux. After a merge only: GitHub often has no macOS machine free, and
+  # a cancelled job must not hold a pull request.
   bundle:
-    name: Bundled runtime on macOS
+    name: Runtime on macOS
     needs: changes
-    if: needs.changes.outputs.cli == 'true'
+    if: github.event_name == 'push' && needs.changes.outputs.cli == 'true'
     runs-on: macos-15
     timeout-minutes: 10
     steps:
@@ -201,7 +202,7 @@ jobs:
   # The one job that can stand for all of them in branch protection.
   all:
     name: All checks
-    needs: [changes, tui, desktop, sdk, verify, tests, bundle]
+    needs: [changes, tui, desktop, sdk, verify, tests]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -213,5 +214,5 @@ jobs:
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$NEEDS" | jq -e '
             all(.changes, .sdk, .verify, .tests; .result == "success") and
-            all(.tui, .desktop, .bundle; .result | IN("success", "skipped"))
+            all(.tui, .desktop; .result | IN("success", "skipped"))
           ' > /dev/null
