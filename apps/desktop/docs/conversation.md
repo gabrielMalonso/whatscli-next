@@ -305,6 +305,15 @@ The paper clip in the text box asks for photos and videos, a document, or audio.
 - **One file goes at a time** in each account, in order, and texts do not wait for them. The answer goes with the first of what leaves, and only with it.
 - At most 100 files at once, of 64 MB each. An empty or larger one is refused before anything leaves.
 
+| On screen                              | What is known                                                                                                                      |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| "Na fila", or how much left, with an X | Nothing was sent, and the X gives it up                                                                                            |
+| "Enviando ao WhatsApp…"                | The runtime has the whole file. It can no longer be given up                                                                       |
+| "Não enviada", with the reason         | It is proven that nothing left. "Tentar de novo" sends it as a new one, only on that click                                         |
+| "Não confirmada"                       | Nobody knows. It is never sent again and has no button. Its key is looked up after each change, and no record there proves nothing |
+
+The files stay in memory only. Those that wait in line end with the app, unsent, and the notice before closing counts only the one on its way.
+
 ### What waits, seen before it leaves
 
 The owner approved on 2026-12-30 that a file can be looked at before it is sent, and has not reviewed this text yet. A click on what waits opens it in the [same viewer](media.md#an-open-photo) as what was sent, with the same controls: a photo, a video, a PDF, a text or a CSV. Word, Excel, ZIP and the others do not open.
@@ -316,15 +325,6 @@ The owner approved on 2026-12-30 that a file can be looked at before it is sent,
 - **Closing it** gives the keyboard back to the text, which is as it was. Enter in the viewer sends nothing.
 
 `src/viewer/Waiting.tsx` gives the viewer these files in place of those of messages. Each goes from memory to the screen, under the type that its bytes say: the Rust side tells it (`type_of`), by the same rule as for [what comes](media.md#where-the-bytes-go). Nothing is written to disk or leaves the computer. The address of a file is dropped as soon as another one is on screen.
-
-| On screen                              | What is known                                                                                                                      |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| "Na fila", or how much left, with an X | Nothing was sent, and the X gives it up                                                                                            |
-| "Enviando ao WhatsApp…"                | The runtime has the whole file. It can no longer be given up                                                                       |
-| "Não enviada", with the reason         | It is proven that nothing left. "Tentar de novo" sends it as a new one, only on that click                                         |
-| "Não confirmada"                       | Nobody knows. It is never sent again and has no button. Its key is looked up after each change, and no record there proves nothing |
-
-The files stay in memory only. Those that wait in line end with the app, unsent, and the notice before closing counts only the one on its way.
 
 ## Voice messages
 
