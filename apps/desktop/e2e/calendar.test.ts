@@ -204,10 +204,11 @@ scenario(
     await release();
     await page.press('Enter');
     await page.find('dialog', calendar);
-    const { days } = await monthsBack(page, 3);
-    // The arrows stop at every day, so the names say which ones have something.
+    await monthsBack(page, 3);
+    // The arrows stop at every day, so the names say which ones have something. From the end of a
+    // month they go on to the next one.
     await until('a day that can be chosen', async () => {
-      const { focused } = await shown(page);
+      const { days, focused } = await shown(page);
       if (days.includes(focused!)) return true;
       await page.press('ArrowRight');
       return false;
