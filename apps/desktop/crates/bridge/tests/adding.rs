@@ -4,7 +4,7 @@
 mod support;
 
 use std::fs;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
@@ -86,10 +86,15 @@ impl Test {
         }
     }
 
+    /// The app's own folder. It is not there before the first account, as on a new computer.
+    fn folder(&self) -> PathBuf {
+        self.root.0.join("app")
+    }
+
     fn options(&self) -> Options {
         Options {
-            accounts: Some(self.root.0.join("accounts.json")),
-            runtimes: Some(self.root.0.join("runtimes.json")),
+            accounts: Some(self.folder().join("accounts.json")),
+            runtimes: Some(self.folder().join("runtimes.json")),
             programs: Some(self.programs.clone()),
             timeout: Duration::from_secs(5),
             ..support::options()
@@ -97,7 +102,7 @@ impl Test {
     }
 
     fn read(&self, file: &str) -> Value {
-        let text = fs::read(self.root.0.join(file)).unwrap_or_default();
+        let text = fs::read(self.folder().join(file)).unwrap_or_default();
         serde_json::from_slice(&text).unwrap_or_default()
     }
 
@@ -204,6 +209,8 @@ async fn a_new_account_goes_from_its_qr_to_the_list_with_the_number_of_whatsapp(
         json!([{ "name": "Loja", "account": "app-1", "expectAccount": format!("+{NEW}"), "addedHere": true }])
     );
     assert_eq!(test.read("runtimes.json")["pairing"], Value::Null);
+    let mode = fs::metadata(test.folder()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
     let state = app.bridge.states().remove(0);
     assert!(state.added_here && !state.outside);
     app.bridge.shutdown(Duration::ZERO).await;
@@ -233,7 +240,7 @@ async fn an_account_given_up_leaves_nothing_on_and_the_next_takes_its_directory(
         "pairing": "app-1",
     });
     support::write(
-        &test.root.0.join("runtimes.json"),
+        &test.folder().join("runtimes.json"),
         &known.to_string(),
         0o600,
     );

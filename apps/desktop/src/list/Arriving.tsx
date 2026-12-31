@@ -4,8 +4,10 @@ import type { Arriving } from './arriving.ts';
 
 /** The history that is on its way, until it is whole or nothing more of it comes. */
 export function useArriving(parts: readonly Part[]): Arriving | null {
-  const part = parts.find(({ account }) => account.arriving);
-  const arriving = part?.account.arriving ?? null;
+  // The last to end, because one that stopped coming can still be there.
+  const [arriving = null] = parts
+    .flatMap(({ account }) => account.arriving ?? [])
+    .sort((one, other) => other.until - one.until);
   const until = arriving?.until ?? 0;
   const [over, setOver] = useState(0);
   useEffect(() => {

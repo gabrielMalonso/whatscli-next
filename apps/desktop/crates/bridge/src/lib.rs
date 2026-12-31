@@ -33,7 +33,9 @@ mod upload;
 mod wording;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::path::PathBuf;
+use std::fs::DirBuilder;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as Lock, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
@@ -243,6 +245,11 @@ impl Bridge {
             .any(|account| matches!(account.place, Place::Remote { .. }))
         {
             private::sweep();
+        }
+        // On a new Mac nobody else makes the folder of the app, where the first account goes. When it
+        // cannot be made, whoever writes there says so.
+        if let Some(folder) = options.accounts.as_deref().and_then(Path::parent) {
+            let _ = DirBuilder::new().recursive(true).mode(0o700).create(folder);
         }
         let numbers: Vec<_> = settings.iter().map(|one| one.number.clone()).collect();
         let drafts = Arc::new(Drafts::open(options.drafts.clone(), &numbers));

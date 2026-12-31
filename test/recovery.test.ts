@@ -456,6 +456,7 @@ test('the QRs that end one after the other bring new ones without a longer wait'
     f.runtime.start();
     for (let times = 1; times <= 4; times++) {
       f.emit('connection.update', { qr: 'FICTIONAL_QR' });
+      assert.equal(f.runtime.snapshot().recovery.attempt, 0);
       f.drop(408);
       const { recovery } = f.runtime.snapshot();
       assert.equal(recovery.state, 'waiting-retry');
