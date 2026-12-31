@@ -277,9 +277,6 @@ impl<M: Machine> Swap<'_, M> {
 /// Once the accounts are on again: removes the older version, or what a change that failed left.
 /// It waits for the copy of the app that made the change to end, so it needs a thread of its own.
 pub fn settle(shelf: &Shelf, version: &str, machine: &impl Machine) {
-    if shelf.kept().is_none() {
-        return;
-    }
     let Ok(Some(_lock)) = shelf.lock(Patience::default().other) else {
         return;
     };

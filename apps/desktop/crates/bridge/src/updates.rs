@@ -77,10 +77,6 @@ impl Source {
         }
     }
 
-    pub fn is_secure(&self) -> bool {
-        self.secure
-    }
-
     /// What everyone gets: the release that GitHub calls the latest.
     pub fn for_everyone(&self) -> String {
         format!("{}/latest/download/{MANIFEST}", self.releases)

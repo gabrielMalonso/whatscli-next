@@ -496,6 +496,7 @@ impl Bridge {
             newsroom.remove(held.account.number());
         }
         if let (Some(power), Some(directory)) = (&self.power, held.account.directory()) {
+            power.resumed(directory);
             power.off(directory).await;
         }
     }

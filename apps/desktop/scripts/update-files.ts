@@ -11,8 +11,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const packed = 'WhatsNext.app.tar.gz';
-export const signed = `${packed}.sig`;
-export const manifest = 'latest.json';
+const signed = `${packed}.sig`;
+const manifest = 'latest.json';
 
 const textOf = (base64: string): string[] =>
   Buffer.from(base64, 'base64').toString('utf8').split('\n');

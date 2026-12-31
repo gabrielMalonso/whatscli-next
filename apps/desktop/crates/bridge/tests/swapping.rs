@@ -299,8 +299,10 @@ async fn without_a_version_that_waits_nothing_is_done() {
     }
     world.mac.steps();
     assert_eq!(world.open().await, Opening::GoesOn(None));
-    settle(&world.mac.shelf, "0.1.0", &world.mac);
     assert_eq!(world.mac.steps(), [""; 0]);
+    // What waited can be let go while the accounts come back: the older app still goes.
+    settle(&world.mac.shelf, "0.1.0", &world.mac);
+    assert_eq!(world.mac.steps(), ["clean"]);
     assert_eq!(world.stops(), 0);
 }
 

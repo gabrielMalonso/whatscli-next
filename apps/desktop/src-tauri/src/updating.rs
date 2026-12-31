@@ -270,6 +270,9 @@ fn wants_tests(app: &AppHandle) -> bool {
 
 async fn look(app: &AppHandle) -> Found {
     let updates = app.state::<Updates>();
+    if !updates.is_on() {
+        return Found::Nothing;
+    }
     let found = updates.look(app, wants_tests(app)).await;
     say(app);
     found
@@ -345,9 +348,7 @@ pub fn change_channel(app: AppHandle) {
         let updates = app.state::<Updates>();
         updates.let_go();
         say(&app);
-        if updates.is_on() {
-            look(&app).await;
-        }
+        look(&app).await;
     });
 }
 

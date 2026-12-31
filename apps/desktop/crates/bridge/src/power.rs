@@ -267,6 +267,10 @@ impl Power {
     /// Turns one of those on again. One that took too long to stop can still be on its way out.
     pub async fn resume(self: &Arc<Self>, directory: &Path) {
         for _ in 0..RESUMES {
+            // The person can turn the account off meanwhile.
+            if !self.paused().iter().any(|one| one == directory) {
+                return;
+            }
             if self.on(directory).await != Err(Trouble::Failed) {
                 break;
             }
