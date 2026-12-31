@@ -51,11 +51,45 @@ function cut({ spans, words }: Letters, range: Range): string {
 }
 
 /**
- * The words of the pages are selected as those of any text, until `signal`. Each piece has a place
- * of its own, and WebKit, with the pointer between two, would take the selection to the end of the
- * page. So while the mouse is down what fills the page is right after the last piece that was
- * selected, as in the viewer of PDF.js.
+ * Puts what fills a page beside the piece nearest to the pointer, in the order of the words. Without
+ * it, WebKit would take a selection to the end of the page wherever there are no words.
  */
+function land(event: PointerEvent): void {
+  const { target, offsetX: x, offsetY: y } = event;
+  const letters = lettered.get((target as Element).parentElement!);
+  if (!letters || target !== letters.ground) return;
+  let nearest: HTMLElement | null = null;
+  let isBefore = false;
+  let least = Infinity;
+  for (const span of letters.spans) {
+    if (!span.isConnected) continue;
+    // In points of the paper, whatever the size of the page and however it is turned.
+    const { offsetLeft: left, offsetTop: top, offsetHeight: height } = span;
+    const wide = Number(span.style.getPropertyValue('--scale-x') || 1);
+    const right = left + span.offsetWidth * wide;
+    const across = Math.max(left - x, 0, x - right);
+    const down = Math.max(top - y, 0, y - top - height);
+    // The line counts first, and then the place in it.
+    const far = across + 20 * down;
+    if (far >= least) continue;
+    least = far;
+    nearest = span;
+    isBefore = y < top || (y <= top + height && x < left);
+  }
+  if (!nearest) return;
+  if (isBefore) nearest.before(letters.ground);
+  else nearest.after(letters.ground);
+  if (!(event.buttons & 1)) return;
+  const [node, offset] = [nearest.firstChild!, isBefore ? 0 : Infinity];
+  // WebKit looked at what is there before this moved, and says nothing of it until the next event.
+  setTimeout(() => {
+    const selection = document.getSelection()!;
+    if (node.isConnected && lettersOf(selection.anchorNode))
+      selection.extend(node, Math.min(offset, node.textContent!.length));
+  });
+}
+
+/** The words of the pages are selected as those of any text, and copied, until `signal`. */
 export function hearSelection(
   area: HTMLElement,
   book: Book,
@@ -73,46 +107,8 @@ export function hearSelection(
   },
   signal: AbortSignal,
 ): void {
-  let isDown = false;
-  const onDown = (event: PointerEvent) => {
-    if (event.button !== 0 || !area.contains(event.target as Node)) return;
-    isDown = true;
-    area.toggleAttribute('data-selecting', true);
-  };
-  const onUp = () => {
-    if (!isDown) return;
-    isDown = false;
-    area.toggleAttribute('data-selecting', false);
-    for (const { element, ground } of lettered.values()) element.append(ground);
-  };
-  document.addEventListener('pointerdown', onDown, { signal });
-  document.addEventListener('pointerup', onUp, { signal });
-  window.addEventListener('blur', onUp, { signal });
-
-  const follow = ({
-    anchorNode,
-    anchorOffset,
-    focusNode,
-    focusOffset,
-  }: Selection) => {
-    const letters = lettersOf(focusNode);
-    const span = focusNode?.parentElement;
-    if (
-      !letters ||
-      !span ||
-      !anchorNode ||
-      span.parentElement !== letters.element
-    )
-      return;
-    const order = anchorNode.compareDocumentPosition(focusNode);
-    const isBack =
-      order === 0
-        ? focusOffset < anchorOffset
-        : (order & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
-    // At the start of a piece, it is the one before that is selected.
-    if (isBack || focusOffset === 0) span.before(letters.ground);
-    else span.after(letters.ground);
-  };
+  // Also before the button goes down, so that it goes down in the right place.
+  area.addEventListener('pointermove', land, { signal });
   document.addEventListener(
     'selectionchange',
     () => {
@@ -122,7 +118,6 @@ export function hearSelection(
         (node) => lettersOf(node)?.page ?? [],
       );
       onEnds(pages);
-      if (isDown && now) follow(now.selection);
     },
     { signal },
   );

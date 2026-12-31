@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Book, Lettering } from './book.ts';
 import type { Size } from './layout.ts';
 import type { Hit } from './search.ts';
@@ -54,13 +54,9 @@ export function Words({
   const [lettering, setLettering] = useState<Lettering | null>(null);
   useEffect(() => {
     let here = true;
-    let end = () => {};
     const letter = async () => {
       const made = await book.letter(page);
-      if (!here) return;
-      place.current!.replaceChildren(made.element);
-      end = letSelect(page, made);
-      setLettering(made);
+      if (here) setLettering(made);
     };
     const timer = setTimeout(
       // Then it only cannot be selected: what is drawn says when a part of it is missing.
@@ -70,9 +66,14 @@ export function Words({
     return () => {
       here = false;
       clearTimeout(timer);
-      end();
     };
   }, [book, page]);
+  // With the size that it is drawn in, and not before.
+  useLayoutEffect(() => {
+    if (!lettering) return;
+    place.current!.replaceChildren(lettering.element);
+    return letSelect(page, lettering);
+  }, [lettering, page]);
   useEffect(() => {
     if (!lettering) return;
     const marked = hits.flatMap((hit) => {

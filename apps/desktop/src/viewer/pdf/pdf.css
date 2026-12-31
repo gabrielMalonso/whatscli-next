@@ -91,23 +91,21 @@
     background: color-mix(in srgb, var(--read) 35%, transparent);
   }
 
+  /* Below the words, over all of the page: see selection.ts. */
   > .ground {
     position: absolute;
-    inset: 100% 0 0;
+    inset: 0;
+    cursor: default;
+    user-select: text;
   }
 }
 
-.conversation .viewer [data-selecting] .ground {
-  inset: 0;
-  user-select: text;
-}
-
 ::highlight(pdf-found) {
-  background-color: color-mix(in srgb, var(--choice-yellow) 45%, transparent);
+  background-color: color-mix(in srgb, var(--choice-yellow) 40%, transparent);
 }
 
 ::highlight(pdf-current) {
-  background-color: color-mix(in srgb, var(--choice-orange) 70%, transparent);
+  background-color: color-mix(in srgb, var(--choice-orange) 55%, transparent);
 }
 
 /* The paper is white in both themes, as PDF.js draws it. */
@@ -183,6 +181,7 @@
 
   /* Words are behind it, so nothing of them shows through; and white paper, which it stands out of. */
   > * {
+    grid-area: auto;
     margin: 0;
     outline: var(--separator) solid var(--line);
     background: var(--surface);
