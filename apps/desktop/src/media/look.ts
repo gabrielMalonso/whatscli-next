@@ -69,10 +69,21 @@ export const isPicture = (media: MediaInfo): boolean =>
   (/^image\/(jpeg|png|webp|gif)\b/i.test(media.mimetype ?? '') ||
     /\.(jpe?g|png|webp|gif)\s*$/i.test(media.fileName ?? ''));
 
-/** What opens over the app as a photo or a video, also a photo that was sent as a document. */
+/** The same for a video. Whether this system can play it, only its player knows. */
+export const isFilm = (media: MediaInfo): boolean =>
+  !isPdf(media) &&
+  (/^video\/(mp4|webm)\b/i.test(media.mimetype ?? '') ||
+    /\.(mp4|webm)\s*$/i.test(media.fileName ?? ''));
+
+/** What opens over the app as a photo or a video, also one that was sent as a document. */
 export function sightOf(message: Message): 'photo' | 'video' | null {
   const shows = inPlace(message);
-  if (shows === 'document') return isPicture(message.media!) ? 'photo' : null;
+  if (shows === 'document')
+    return isPicture(message.media!)
+      ? 'photo'
+      : isFilm(message.media!)
+        ? 'video'
+        : null;
   return shows === 'photo' || shows === 'video' ? shows : null;
 }
 

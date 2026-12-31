@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { CSSProperties, RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { whenLabel } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { PeopleContext, Text } from '../conversation/Text.tsx';
@@ -16,9 +17,10 @@ import { SaveFile } from '../media/Document.tsx';
 import { useImage } from '../media/image.tsx';
 import { fileNameOf, inPlace, sightOf } from '../media/look.ts';
 import { Thumbnail, useScene } from '../media/scene.tsx';
-import { Video } from '../media/Video.tsx';
 import { enlarge } from './enlarge.ts';
 import type { Zoom } from './enlarge.ts';
+import { Film } from './Film.tsx';
+import type { Reel } from './Film.tsx';
 import { Frame } from './Frame.tsx';
 import { Others } from './Others.tsx';
 
@@ -52,8 +54,13 @@ export function Viewer({
 }) {
   const { messages, go, apart } = useScene();
   const [key, setKey] = useState(first);
-  /** The click that opened it starts a video, and only that one. */
   const [moved, setMoved] = useState<'older' | 'newer' | null>(null);
+  /** A click on a video starts it, here or where it was opened from. The arrows do not. */
+  const [clicked, setClicked] = useState(true);
+  const [playing, setPlaying] = useState(false);
+  const reelRef = useRef<Reel>(null);
+  /** Whether Tab went to what has the keyboard. WebKit says so of a clicked button too, once a key is pressed. */
+  const tabbedRef = useRef(false);
   const zoomRef = useRef<Zoom>(null);
   const percentRef = useRef<HTMLButtonElement>(null);
   // Newest first, so the one before is further on.
@@ -61,24 +68,47 @@ export function Viewer({
   const at = sights.findIndex((message) => message.key === key);
   const message = sights[at];
   const isVideo = message && sightOf(message) === 'video';
-  const goTo = (index: number) => {
+  const goTo = (index: number, click = false) => {
     const next = sights[index];
     if (!message || !next || index === at) return;
     setKey(next.key);
     setMoved(index > at ? 'older' : 'newer');
+    setClicked(click);
+    setPlaying(false);
+  };
+  const pick = (index: number) => {
+    if (index === at) reelRef.current?.play();
+    // Now, so that a video has its player while the click lasts.
+    else flushSync(() => goTo(index, true));
   };
   const turn = useEffectEvent((by: number) => goTo(at + by));
   // On the window: a click on a photo or a button can take the focus out of the dialog.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      // They are of its controls there.
-      if (event.target instanceof HTMLVideoElement) return;
+      if (event.key === 'Tab') tabbedRef.current = true;
       if (event.key === 'ArrowLeft') turn(1);
       else if (event.key === 'ArrowRight') turn(-1);
     };
+    const onPointerDown = () => (tabbedRef.current = false);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
   }, []);
+  // After `Frame`, which gives the keyboard to its X: there the space bar would close a video.
+  useEffect(() => {
+    if (isVideo && document.activeElement?.matches('body, .viewer .shuts'))
+      document
+        .querySelector<HTMLElement>('.viewer figure')
+        ?.focus({ preventScroll: true });
+  }, [key, isVideo]);
+  const caption = message?.text && (
+    <figcaption>
+      <Text text={message.text} mentions={message.mentions} />
+    </figcaption>
+  );
   return (
     <Frame
       name={isVideo ? 'Vídeo' : 'Foto'}
@@ -98,7 +128,7 @@ export function Viewer({
       }
       save={message && <SaveFile message={message} />}
       small={{ key, inPanel: apart }}
-      rests={message !== undefined}
+      rests={message !== undefined && (!isVideo || playing)}
       {...(message && { onGo: () => go(message.id!) })}
       onClose={onClose}
     >
@@ -109,22 +139,22 @@ export function Viewer({
         disabled={!message || at === sights.length - 1}
         onClick={() => goTo(at + 1)}
       />
-      {message ? (
+      {message && isVideo ? (
+        <Film
+          key={key}
+          message={message}
+          start={clicked}
+          moved={moved}
+          playing={playing}
+          onPlaying={setPlaying}
+          reelRef={reelRef}
+          tabbedRef={tabbedRef}
+          caption={caption}
+        />
+      ) : message ? (
         <figure key={key} data-moved={moved}>
-          {isVideo ? (
-            <Video message={message} start={!moved} />
-          ) : (
-            <Large
-              message={message}
-              zoomRef={zoomRef}
-              percentRef={percentRef}
-            />
-          )}
-          {message.text && (
-            <figcaption>
-              <Text text={message.text} mentions={message.mentions} />
-            </figcaption>
-          )}
+          <Large message={message} zoomRef={zoomRef} percentRef={percentRef} />
+          {caption}
         </figure>
       ) : (
         <p className="trouble">Não está mais na conversa.</p>
@@ -161,7 +191,7 @@ export function Viewer({
         </div>
       )}
       {message && sights.length > 1 && (
-        <Others sights={sights} at={at} onPick={goTo} />
+        <Others sights={sights} at={at} onPick={pick} />
       )}
     </Frame>
   );

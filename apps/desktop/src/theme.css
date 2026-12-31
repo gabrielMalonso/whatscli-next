@@ -381,6 +381,7 @@
   --audio-least: 188px;
   --paper-width: 40px;
   --progress-width: 220px;
+  --seek-width: 330px;
   --dialog-height: 640px;
   /* A window that asks something. */
   --asking-width: 380px;

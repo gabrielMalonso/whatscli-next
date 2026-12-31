@@ -46,6 +46,8 @@ export function Frame({
 }) {
   const close = useRef<HTMLButtonElement>(null);
   const first = useRef(small);
+  /** Whether the press was on something. Let go beside it, as the line of a video, it closes nothing. */
+  const pressed = useRef(false);
   useEffect(() => {
     // Not on what leaves for the conversation, which comes first.
     close.current!.focus();
@@ -70,8 +72,11 @@ export function Frame({
         (dialog as HTMLDialogElement).close();
       }}
       onClose={onClose}
+      onPointerDown={({ target }) => {
+        pressed.current = (target as Element).closest(taken) !== null;
+      }}
       onClick={(event) => {
-        if ((event.target as Element).closest(taken)) return;
+        if (pressed.current || (event.target as Element).closest(taken)) return;
         leave(event.currentTarget);
         closeOver(event);
       }}
@@ -100,6 +105,7 @@ export function Frame({
             ref={close}
             name="Fechar"
             icon="close"
+            className="shuts only-icon"
             onClick={(event) => {
               leave(event.currentTarget.closest('dialog')!);
               closeOver(event);
