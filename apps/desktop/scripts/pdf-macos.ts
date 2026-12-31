@@ -1,7 +1,7 @@
 /**
  * Checks on macOS that a PDF opens: `pnpm build`, and then
  *
- *   node scripts/pdf-macos.ts
+ *   pnpm pdf:macos
  *
  * There is no WebDriver for the app there. So a web view that no window shows has the pages of an
  * invented PDF, made from the same source as those of the app, with the worker of `dist` and under

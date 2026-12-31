@@ -510,6 +510,16 @@ scenario(
     await page.see('11 de 11', viewer);
     await page.see('259 de 300', viewer);
 
+    // The only one is the next one too, for who scrolled away from it.
+    await page.press('Control', 'f');
+    await page.type('pagina 137');
+    await page.see('137 de 300', viewer);
+    await page.press('PageDown');
+    await page.press('PageDown');
+    await page.see('138 de 300', viewer);
+    await page.press('Enter');
+    await page.see('137 de 300', viewer);
+
     // All of those of a page are marked, and one of them more.
     await page.press('Control', 'f');
     await page.type('inventadas');

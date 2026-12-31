@@ -10,6 +10,8 @@ export type SearchView = {
   hits: readonly Hit[];
   /** The one that the person is at. */
   current: Hit | null;
+  /** How many times the person went on: a single one is the next one too, and can be far away. */
+  steps: number;
   /** None of its pages has words, as when all of them were scanned. */
   isBlank: boolean;
   /** There are more than are kept. */
@@ -21,6 +23,7 @@ const nothing: SearchView = {
   state: 'idle',
   hits: [],
   current: null,
+  steps: 0,
   isBlank: false,
   isCut: false,
 };
@@ -123,10 +126,10 @@ export class Search {
 
   /** To the next one, or the one before, around the ends. */
   go(by: 1 | -1): void {
-    const { hits, current } = this.view;
+    const { hits, current, steps } = this.view;
     if (!current) return;
     const at = hits.indexOf(current) + by;
-    this.show({ current: hits.at(at % hits.length)! });
+    this.show({ current: hits.at(at % hits.length)!, steps: steps + 1 });
   }
 
   stop(): void {

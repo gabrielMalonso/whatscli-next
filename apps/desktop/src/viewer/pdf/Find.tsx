@@ -10,10 +10,9 @@ const longest = 200;
 
 function saying({ state, hits, current, isCut }: SearchView): string {
   if (state === 'idle') return '';
-  if (!hits.length)
-    return state === 'reading' ? 'Buscando…' : 'Nada encontrado';
+  if (!current) return state === 'reading' ? 'Buscando…' : 'Nada encontrado';
   const count = hits.length.toLocaleString('pt-BR');
-  const at = current ? hits.indexOf(current) + 1 : 0;
+  const at = hits.indexOf(current) + 1;
   // It can still find more.
   const more = state === 'reading' ? '…' : isCut ? '+' : '';
   return `${at.toLocaleString('pt-BR')} de ${count}${more}`;

@@ -288,7 +288,7 @@ function Reader({
     if (layout) settle(layout);
   }, [layout]);
 
-  const { current: hit } = found;
+  const { current: hit, steps } = found;
   const placeOf = useEffectEvent((hit: Hit) =>
     book.placeOf(hit.page, hit.from, turns),
   );
@@ -299,7 +299,7 @@ function Reader({
         (place) => show(hit, place),
         () => {},
       );
-  }, [hit]);
+  }, [hit, steps]);
   useEffect(() => () => search.stop(), [search]);
 
   const openFind = useEffectEvent(find);

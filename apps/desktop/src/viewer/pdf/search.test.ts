@@ -89,6 +89,11 @@ test('a hit before the place where it began counts too', async () => {
   await come();
   await over;
   assert.deepEqual(seen(), { state: 'done', pages: [0], at: 0 });
+  // The person can have scrolled away from the only one.
+  const { steps } = search.snapshot();
+  search.go(1);
+  assert.notEqual(search.snapshot().steps, steps);
+  assert.equal(seen().at, 0);
 });
 
 test('a document without words is told from one without hits, and a bad page stops nothing', async () => {
