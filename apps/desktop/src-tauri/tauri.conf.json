@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "whatscli-desktop",
+  "productName": "WhatsNext",
   "identifier": "com.gabrielmalonso.whatscli-desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
