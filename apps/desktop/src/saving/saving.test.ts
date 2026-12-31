@@ -262,7 +262,7 @@ test('what failed says why in one line, and keeps what was written', async () =>
   };
   for (const [error, problem] of [
     [{ code: 'PRECONDITION_FAILED' }, 'Sem conexão com o WhatsApp.'],
-    [{ code: 'INVALID_ARGUMENT' }, 'Atualize o runtime desta conta.'],
+    [{ code: 'INVALID_ARGUMENT' }, 'Esta conta precisa ser atualizada.'],
     [
       { code: 'contacts-not-read', message: 'x' },
       'Não deu para ler os contatos do WhatsApp.',
@@ -527,7 +527,7 @@ test('nobody is saved without a confirmed number, and what was written stays', a
     ],
     [
       Object.assign(new Error(), { code: 'INVALID_ARGUMENT' }),
-      'Atualize o runtime desta conta.',
+      'Esta conta precisa ser atualizada.',
     ],
   ];
   for (const [resolved, problem] of cases) {

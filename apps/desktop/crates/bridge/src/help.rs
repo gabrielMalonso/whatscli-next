@@ -85,7 +85,7 @@ pub fn runtime(
     match (fault, host) {
         (Fault::NotRunning | Fault::Closed, Some(host)) => Help {
             reason: format!(
-                "O SSH funcionou, mas nenhum runtime respondeu em {host}. Daqui não dá para saber se a conta não existe lá ou se o runtime está parado. Este comando mostra: se a pasta não existir, falta criar a conta pelo CLI; se existir, falta iniciar o runtime. Se ele já estiver rodando, o SSH de lá pode não permitir encaminhar sockets."
+                "O SSH funcionou, mas a conta não respondeu em {host}. Daqui não dá para saber se ela não existe lá ou se está desligada. Este comando mostra: se a pasta não existir, falta criar a conta pelo CLI; se existir, falta ligar a conta. Se ela já estiver ligada, o SSH de lá pode não permitir encaminhar sockets."
             ),
             // The path was checked: it has nothing that ends these quotes.
             command: Some(format!("ssh {host} \"ls '{directory}'\"")),
@@ -111,12 +111,9 @@ pub fn runtime(
         (Fault::Outdated, None) if is_own => {
             own("A conta está ligada com uma versão antiga.", Next::Restart)
         }
-        (Fault::NotPaired, _) => cli(
-            "O runtime está rodando, mas nenhum número foi pareado nele.",
-            "pair qr",
-        ),
+        (Fault::NotPaired, _) => cli("A conta está ligada, mas sem número.", "pair qr"),
         (Fault::Outdated, _) => cli(
-            "O runtime é antigo demais para este aplicativo. Pare o runtime, atualize o whatscli-next como na documentação dele e inicie de novo.",
+            "A conta está ligada com uma versão antiga demais para este aplicativo. Desligue a conta, atualize o whatscli-next como na documentação dele e ligue de novo.",
             "stop",
         ),
         (fault, _) => Help {

@@ -70,7 +70,7 @@ function endOf(answer: unknown): End {
   if (refusal)
     return {
       state: 'no',
-      why: explain(refusal, 'o runtime recusou o pedido.'),
+      why: explain(refusal, 'a conta recusou o pedido.'),
     };
   return record?.attempt === 'sdk-returned' ||
     record?.acceptance === 'server-ack'
@@ -236,7 +236,7 @@ export class Forwarding {
     } catch (error) {
       const refusal = refusalOf(error);
       return refusal
-        ? { state: 'no', why: explain(refusal, 'o runtime recusou o pedido.') }
+        ? { state: 'no', why: explain(refusal, 'a conta recusou o pedido.') }
         : { state: 'unknown' };
     }
   }

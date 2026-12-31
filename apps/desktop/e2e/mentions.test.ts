@@ -169,13 +169,15 @@ scenario(
     // A runtime from before mentions: nothing leaves, and nothing is lost.
     await account.order('older');
     await page.press('Enter');
-    await page.see('atualize o runtime desta conta para enviar esta menção.');
+    await page.see(
+      'esta conta precisa ser atualizada para enviar esta menção.',
+    );
     await holds(page, '@Baronesa Abacate vem?');
     assert.deepEqual(await marked(page), ['@Baronesa Abacate']);
     // Without a connection it waits, and leaves whole.
     await account.order('normal');
     await account.order('offline');
-    await page.see('O runtime está sem conexão com o WhatsApp.');
+    await page.see('Esta conta está sem conexão com o WhatsApp.');
     await page.press('Enter');
     await seesLast(page, 'vem?');
     await account.order('online');
@@ -215,7 +217,7 @@ scenario(
     await mention('@bar');
     await page.type('vem?');
     await account.order('offline');
-    await page.see('O runtime está sem conexão com o WhatsApp.');
+    await page.see('Esta conta está sem conexão com o WhatsApp.');
     await page.press('Enter');
     await seesLast(page, 'vem?');
     await mention('E @verm');

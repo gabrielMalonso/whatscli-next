@@ -350,17 +350,17 @@ async fn tells_a_runtime_without_a_number_and_one_too_old() {
         "accountJid": "12025550100@s.whatsapp.net", "hasLinkedCredentials": false,
     });
     let cases = [
-        (code_pending, json!([]), "pareado", "pair qr"),
+        (code_pending, json!([]), "sem número", "pair qr"),
         (
             json!({ "accountJid": null }),
             json!([]),
-            "pareado",
+            "sem número",
             "pair qr",
         ),
         (
             json!({ "accountJid": "12025550100@s.whatsapp.net" }),
             old_row,
-            "antigo",
+            "versão antiga",
             "stop",
         ),
     ];

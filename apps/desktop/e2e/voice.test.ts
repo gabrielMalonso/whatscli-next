@@ -485,7 +485,7 @@ scenario(
     await reaches(page, 1);
     await page.click('button', 'Enviar');
     await page.see(
-      'Não enviada: atualize o runtime desta conta para enviar mensagens de voz.',
+      'Não enviada: esta conta precisa ser atualizada para enviar mensagens de voz.',
     );
     assert.equal(account.actions.length, 1);
     // It is nowhere else: another chat, and closing the app, say that it is here.

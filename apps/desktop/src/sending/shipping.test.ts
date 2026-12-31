@@ -475,7 +475,7 @@ test('a word that comes after the answer changes nothing', async () => {
 
 for (const [text, reason] of [
   ['Oi', /não pode ser citada\. “Tentar/],
-  [null, /o runtime desta conta é antigo/],
+  [null, /esta conta está com uma versão antiga/],
 ] as const)
   test(`a refused quote ${text ? 'with' : 'without'} text is left out of the next try`, async () => {
     const { shipping, asked } = start();
@@ -568,13 +568,13 @@ test('a voice message goes as one, answers, and waits for a click when an older 
   assert.equal(asked[0]!.blob, voice.blob);
   asked[0]!.fail({
     code: 'SEND_VOICE_OUTDATED',
-    message: 'Atualize o runtime desta conta para enviar mensagens de voz.',
+    message: 'Esta conta precisa ser atualizada para enviar mensagens de voz.',
     sent: 'no',
   });
   await settled();
   assert.equal(
     shipping.find(key)!.refusal,
-    'atualize o runtime desta conta para enviar mensagens de voz.',
+    'esta conta precisa ser atualizada para enviar mensagens de voz.',
   );
   assert.equal(asked.length, 1);
   shipping.retry(shipping.outbox()[0]!.key);
@@ -671,7 +671,7 @@ test('a sticker without an answer is never sent again, and a refused one only on
   await settled();
   assert.equal(
     shipping.find(second)!.refusal,
-    'atualize o runtime desta conta para enviar figurinhas.',
+    'esta conta precisa ser atualizada para enviar figurinhas.',
   );
   shipping.retry(second);
   await settled();

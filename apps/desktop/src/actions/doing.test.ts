@@ -87,7 +87,7 @@ test('what was refused and what nobody knows are told apart, and never repeated'
       { sent: 'no', code: 'PRECONDITION_FAILED', reason: 'cross-domain-route' },
       /^Não deu para reagir: a conversa mudou de endereço/,
     ],
-    [{ sent: 'no', code: 'NOVO' }, /^Não deu para reagir: o runtime recusou/],
+    [{ sent: 'no', code: 'NOVO' }, /^Não deu para reagir: a conta recusou/],
     [{ sent: 'unknown', code: 'NOT_RUNNING' }, /^Sem confirmação/],
     [new Error('ipc'), /^Sem confirmação/],
   ] as const) {
@@ -243,7 +243,7 @@ test('messages are deleted one at a time, each asked once, and marked until the 
   const unknown = doing.delete(some.slice(0, 1), 'me', true, again);
   answers.at(-1)!.fail({ sent: 'no', code: 'INVALID_ARGUMENT' });
   await unknown;
-  assert.match(problemsOf(doing)[0]!, /atualize o runtime/);
+  assert.match(problemsOf(doing)[0]!, /esta conta precisa ser atualizada/);
   dismiss(doing);
 
   // For the account alone it is the account's own devices that answer.
@@ -360,7 +360,7 @@ test('an edit is asked once, and what did not go is kept for the same text', asy
   await old;
   // The one before may still have gone.
   assert.deepEqual(draft(), ['Olá', true]);
-  assert.match(problemsOf(doing)[0]!, /atualize o runtime/);
+  assert.match(problemsOf(doing)[0]!, /esta conta precisa ser atualizada/);
   dismiss(doing);
 
   const good = edit('Olá');
@@ -470,7 +470,10 @@ test('messages are starred one at a time, and only what the server has counts', 
   const old = doing.star(some.slice(0, 1), false, true, again);
   answers[3]!.fail({ sent: 'no', code: 'INVALID_ARGUMENT' });
   await old;
-  assert.match(problemsOf(doing)[0]!, /desfavoritar: atualize o runtime/);
+  assert.match(
+    problemsOf(doing)[0]!,
+    /desfavoritar: esta conta precisa ser atualizada/,
+  );
   // Without its author by LID, the runtime would refuse it.
   const byNumber = message({ jid: group, participant: pn });
   assert.equal(starrable(byNumber, { ...chat, jids: [group] }), null);

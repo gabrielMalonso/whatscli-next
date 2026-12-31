@@ -111,6 +111,8 @@ export class Stars {
 
   private explain(error: unknown): string {
     this.outdated = record(error)?.code === 'INVALID_ARGUMENT';
-    return this.outdated ? 'Atualize o runtime desta conta.' : reasonOf(error);
+    return this.outdated
+      ? 'Esta conta precisa ser atualizada.'
+      : reasonOf(error);
   }
 }

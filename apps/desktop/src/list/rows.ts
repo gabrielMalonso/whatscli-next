@@ -86,7 +86,7 @@ const strings = (value: unknown): string[] =>
   list(value).filter((item) => typeof item === 'string');
 
 /** The runtime's answer is not a page: another version, or something else. */
-export const strange = 'O runtime respondeu algo que o aplicativo não entende.';
+export const strange = 'A conta respondeu algo que o aplicativo não entende.';
 
 /** What the bridge or the runtime said, and not an error of this page. */
 export function reasonOf(error: unknown): string {

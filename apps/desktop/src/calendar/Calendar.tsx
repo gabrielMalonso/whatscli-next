@@ -47,7 +47,7 @@ async function read(history: History, month: string): Promise<Month> {
     return {
       problem:
         record(error)?.code === 'unknown-time-zone'
-          ? 'O runtime desta conta não conhece o fuso deste computador.'
+          ? 'Esta conta não conhece o fuso deste computador.'
           : 'Não deu para ler os dias desta conversa.',
     };
   }

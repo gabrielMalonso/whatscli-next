@@ -20,7 +20,7 @@ export const keepShelf = (name: ShelfName): void => {
 const troubleOf = (error: unknown): Trouble =>
   record(error)?.code === 'INVALID_ARGUMENT'
     ? {
-        trouble: 'Atualize o runtime desta conta para usar figurinhas',
+        trouble: 'Esta conta precisa ser atualizada para usar figurinhas',
         again: false,
       }
     : { trouble: 'Não deu para ler as figurinhas', again: true };

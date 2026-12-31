@@ -323,31 +323,35 @@ impl Fault {
             Self::NotAllowed => "O aplicativo não pode fazer este pedido.",
             Self::UnknownAccount => "Esta conta não está no arquivo de contas.",
             Self::NotConnected => "Esta conta não está conectada.",
-            Self::NotRunning => "Nenhum runtime está rodando nesta conta.",
-            Self::Closed => "O runtime não respondeu. Veja se ele está rodando nesta conta.",
-            Self::Timeout => "O runtime demorou demais para responder.",
+            Self::NotRunning => "A conta está desligada.",
+            Self::Closed => "A conta não respondeu. Veja se ela está ligada.",
+            Self::Timeout => "A conta demorou demais para responder.",
             Self::Unusable => {
                 "O socket da conta não pôde ser usado. Ele e a pasta dele devem ser seus e privados."
             }
             Self::Protocol => {
-                "O runtime respondeu algo que o aplicativo não entende. Pode ser outra versão do CLI, mas daqui não dá para saber."
+                "A conta respondeu algo que o aplicativo não entende. Pode ser outra versão do CLI, mas daqui não dá para saber."
             }
-            Self::Restarted => "O runtime reiniciou. Confirmando a conta de novo.",
-            Self::WrongAccount => "O número conectado neste runtime não é o esperado.",
-            Self::NotPaired => "Nenhum número foi pareado neste runtime.",
-            Self::Outdated => "O runtime é antigo demais para este aplicativo.",
-            Self::MediaOutdated => "Atualize o runtime desta conta para ver aqui.",
-            Self::MediaBusy => "O runtime está baixando outros arquivos.",
+            Self::Restarted => "A conta reiniciou. Confirmando o número de novo.",
+            Self::WrongAccount => "O número conectado nesta conta não é o esperado.",
+            Self::NotPaired => "Esta conta está sem número.",
+            Self::Outdated => {
+                "A conta está ligada com uma versão antiga demais para este aplicativo."
+            }
+            Self::MediaOutdated => "Para ver aqui, esta conta precisa ser atualizada.",
+            Self::MediaBusy => "A conta está baixando outros arquivos.",
             Self::MediaExpired => "Não está mais no servidor.",
             Self::MediaGone => "Não está mais disponível.",
             Self::MediaLate => "O celular não respondeu a tempo. O arquivo ainda pode chegar.",
             Self::MediaType => "Este formato não abre aqui.",
             Self::ViewOnce => "Abra no celular para ver.",
-            Self::SendOutdated => "Atualize o runtime desta conta para enviar arquivos.",
-            Self::VoiceOutdated => "Atualize o runtime desta conta para enviar mensagens de voz.",
-            Self::ForwardOutdated => "Atualize o runtime desta conta para encaminhar.",
-            Self::StickersOutdated => "Atualize o runtime desta conta para enviar figurinhas.",
-            Self::MentionsOutdated => "Atualize o runtime desta conta para enviar esta menção.",
+            Self::SendOutdated => "Esta conta precisa ser atualizada para enviar arquivos.",
+            Self::VoiceOutdated => {
+                "Esta conta precisa ser atualizada para enviar mensagens de voz."
+            }
+            Self::ForwardOutdated => "Esta conta precisa ser atualizada para encaminhar.",
+            Self::StickersOutdated => "Esta conta precisa ser atualizada para enviar figurinhas.",
+            Self::MentionsOutdated => "Esta conta precisa ser atualizada para enviar esta menção.",
             Self::SendSize => "O arquivo está vazio ou passa de 64 MB.",
             Self::SendType => "O arquivo não é do tipo que parece. Envie como documento.",
             Self::NotUploaded => "O arquivo não subiu para o WhatsApp.",
@@ -364,9 +368,7 @@ impl Fault {
             Self::HomeTooLong => "O caminho da sua pasta pessoal é longo demais.",
             Self::NotAPhone => "Use o número com o código do país.",
             Self::NoCode => "O WhatsApp não deu um código para esse número.",
-            Self::TooManyWaits | Self::Refused(_) | Self::Because(_) => {
-                "O runtime recusou o pedido."
-            }
+            Self::TooManyWaits | Self::Refused(_) | Self::Because(_) => "A conta recusou o pedido.",
         }
     }
 }

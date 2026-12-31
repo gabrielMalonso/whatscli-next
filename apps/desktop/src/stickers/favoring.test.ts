@@ -81,7 +81,10 @@ test('a refusal, or no proof, takes the heart back, says so and asks nothing aga
     [{ fails: refused('sticker-not-kept') }, /^Não deu para adicionar .*guard/],
     [{ fails: refused('connection-not-open') }, /sem conexão/],
     [{ fails: refused('recipient-not-allowed') }, /só mexe em uma/],
-    [{ fails: refused(null, 'INVALID_ARGUMENT') }, /atualize o runtime/],
+    [
+      { fails: refused(null, 'INVALID_ARGUMENT') },
+      /esta conta precisa ser atualizada/,
+    ],
     [{ fails: { code: 'TIMEOUT', sent: 'unknown' } }, /^Sem confirmação/],
     [
       { gives: { appStateResponse: { status: 'response-received' } } },

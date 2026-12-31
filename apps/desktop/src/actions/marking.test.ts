@@ -706,7 +706,10 @@ test('a fourth pin is told apart, and an older runtime is named', async () => {
   world.state.fails = { sent: 'no', code: 'INVALID_ARGUMENT' };
   world.marking.pin(rowOf(world.main, 0), true, true);
   await settle();
-  assert.match(problemsOf(world.doing)[0]!, /atualize o runtime/);
+  assert.match(
+    problemsOf(world.doing)[0]!,
+    /esta conta precisa ser atualizada/,
+  );
 });
 
 test('without the newest incoming message there is no mark, and one without any says so', async () => {
