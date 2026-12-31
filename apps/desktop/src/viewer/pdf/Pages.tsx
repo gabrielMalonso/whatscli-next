@@ -6,17 +6,24 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
+import { mac } from '../../conversation/typing.ts';
 import { IconButton } from '../../list/IconButton.tsx';
 import { goesWhole, useScene } from '../../media/scene.tsx';
 import { hearZoom } from '../enlarge.ts';
 import { hearScroll } from '../keys.ts';
 import { Book } from './book.ts';
 import type { Trouble } from './book.ts';
+import { Find } from './Find.tsx';
 import { Layout, scaleOf } from './layout.ts';
-import type { Fit, Room, Size } from './layout.ts';
+import type { Fit, Place, Room, Size } from './layout.ts';
 import { Leaves } from './Leaves.tsx';
+import { Search } from './search.ts';
+import type { Hit } from './search.ts';
+import { hearSelection, isSelecting } from './selection.ts';
 import { Sheet } from './Sheet.tsx';
+import { Words } from './Words.tsx';
 import './pdf.css';
 
 /** How many pages say their size at a time. */
@@ -98,12 +105,20 @@ function Reader({
 }) {
   const { takeOut } = useScene();
   const areaRef = useRef<HTMLDivElement>(null);
+  const footRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [room, setRoom] = useState<(Room & { top: number }) | null>(null);
   const [fit, setFit] = useState<Fit>('start');
   const [turns, setTurns] = useState(0);
   const [aside, setAside] = useState(false);
   /** The first and the last page near the screen, and the one being read. */
   const [near, setNear] = useState('0 0 0');
+  /** The pages where what is selected begins and ends. */
+  const [ends, setEnds] = useState('');
+  const [finds, setFinds] = useState(false);
+  const [uncopied, setUncopied] = useState(false);
+  const [search] = useState(() => new Search(book.count, book.wordsOf));
+  const found = useSyncExternalStore(search.subscribe, search.snapshot);
   const sizes = useMemo(
     () =>
       turns % 2
@@ -197,6 +212,43 @@ function Reader({
     if (layout) moveTo(atRef.current.left, layout.boxOf(page).top);
     look();
   };
+  /** Brings a hit to where it can be read, when it is not. */
+  const show = useEffectEvent((hit: Hit, place: Place) => {
+    const area = areaRef.current;
+    if (!area || !layout || !room || search.snapshot().current !== hit) return;
+    const { x, y } = layout.pointOf(place);
+    const { left, top } = atRef.current;
+    const { clientHeight: view } = area;
+    const far = room.gap * 2;
+    const down = y + room.top - top;
+    const across = x - left;
+    const isLow = down > view - footRef.current!.offsetHeight - far;
+    moveTo(
+      across < far || across > room.width - far ? x - room.width / 2 : left,
+      down < far || isLow ? y + room.top - view * 0.4 : top,
+    );
+    look();
+  });
+  const write = (typed: string) => {
+    const { current: at } = search.snapshot();
+    // On from the one on screen, or from what is being read.
+    const start =
+      at && at.page >= first && at.page <= last
+        ? at
+        : { page: current, from: 0 };
+    void search.write(typed, start);
+  };
+  const find = () => {
+    setFinds(true);
+    // It is there already, and this writes another one.
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  };
+  const endFind = () => {
+    setFinds(false);
+    write('');
+    areaRef.current!.focus({ preventScroll: true });
+  };
   /** The other of the two sizes that fit. */
   const next =
     room && Math.abs(scale - scaleOf('width', sizes, room)) < 0.001
@@ -238,6 +290,24 @@ function Reader({
     if (layout) settle(layout);
   }, [layout]);
 
+  const { current: hit, steps } = found;
+  const placeOf = useEffectEvent((hit: Hit) =>
+    book.placeOf(hit.page, hit.from, turns),
+  );
+  useEffect(() => {
+    // The page can be a bad one, and then it stays where it is.
+    if (hit)
+      placeOf(hit).then(
+        (place) => show(hit, place),
+        () => {},
+      );
+  }, [hit, steps]);
+  useEffect(() => () => search.stop(), [search]);
+
+  const openFind = useEffectEvent(find);
+  const closeFind = useEffectEvent(endFind);
+  const isFinding = useEffectEvent(() => finds);
+  const read = useEffectEvent(() => current);
   const zoom = useEffectEvent(zoomBy);
   const zoomAt = useEffectEvent(zoomTo);
   const moved = useEffectEvent(onScroll);
@@ -256,18 +326,61 @@ function Reader({
       },
       signal,
     );
+    const onEnds = (pages: readonly number[]) => {
+      setEnds(pages.join(' '));
+      setUncopied(false);
+    };
+    const onUncopied = () => setUncopied(true);
+    hearSelection(
+      area,
+      book,
+      { onEnds, onLost: onUncopied, current: () => read() },
+      signal,
+    );
+    const onKeyDown = (event: KeyboardEvent) => {
+      const { key, ctrlKey, metaKey, altKey, shiftKey, target } = event;
+      // Where there are other files beside this one, these go to them.
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        if (target === inputRef.current || isSelecting())
+          event.stopImmediatePropagation();
+        return;
+      }
+      if (key.toLowerCase() !== 'f' || altKey || shiftKey) return;
+      if (ctrlKey === mac || metaKey !== mac) return;
+      event.preventDefault();
+      openFind();
+    };
+    window.addEventListener('keydown', onKeyDown, { signal, capture: true });
+    // Esc. Before the viewer itself, which closes.
+    const onCancel = (event: Event) => {
+      if (!isFinding()) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeFind();
+    };
+    const early = { signal, capture: true };
+    area.closest('dialog')!.addEventListener('cancel', onCancel, early);
     // The event of the scroll comes later, and another size meanwhile would go back.
     hearScroll(area, signal, () => moved());
     // Not from what the person went to meanwhile.
     if (document.activeElement?.matches('body, .viewer .shuts'))
       area.focus({ preventScroll: true });
     return () => listening.abort();
-  }, []);
+  }, [book]);
 
   /** After a click, the keys are of the pages again. Who came by the keyboard stays. */
   const giveBack = ({ detail }: { detail: number }) => {
     if (detail) areaRef.current!.focus({ preventScroll: true });
   };
+  /** Those near the screen, and the ends of what is selected, which would be lost with them. */
+  const drawn = Array.from(
+    { length: last - first + 1 },
+    (_, index) => first + index,
+  );
+  const shown = [
+    ...new Set([...drawn, ...ends.split(' ').filter(Boolean).map(Number)]),
+  ];
+  shown.sort((one, other) => one - other);
   return (
     <>
       {aside && (
@@ -289,9 +402,11 @@ function Reader({
         onScroll={onScroll}
       >
         {layout && (
-          <div style={{ width: layout.width, height: layout.height }}>
-            {Array.from({ length: last - first + 1 }, (_, index) => {
-              const page = first + index;
+          <div
+            data-finds={finds}
+            style={{ width: layout.width, height: layout.height }}
+          >
+            {shown.map((page) => {
               const { left, top, width, height } = layout.boxOf(page);
               return (
                 <div
@@ -300,12 +415,22 @@ function Reader({
                   aria-label={`Página ${page + 1}`}
                   style={{ left, top }}
                 >
-                  <Sheet
+                  {page >= first && page <= last && (
+                    <Sheet
+                      book={book}
+                      page={page}
+                      turns={turns}
+                      size={{ width, height }}
+                      onLost={onLost}
+                    />
+                  )}
+                  <Words
                     book={book}
                     page={page}
                     turns={turns}
                     size={{ width, height }}
-                    onLost={onLost}
+                    hits={found.hits.filter((hit) => hit.page === page)}
+                    current={found.current}
                   />
                 </div>
               );
@@ -313,12 +438,25 @@ function Reader({
           </div>
         )}
       </div>
-      <div className="pages-foot">
+      <div ref={footRef} className="pages-foot">
         {lost && (
           <span className="trouble" role="status">
             Parte deste PDF não aparece aqui.{' '}
             {takeOut ? goesWhole : 'Baixe para ver tudo.'}
           </span>
+        )}
+        {uncopied && (
+          <span className="trouble" role="status">
+            Não deu para copiar. Selecione menos páginas.
+          </span>
+        )}
+        {finds && (
+          <Find
+            view={found}
+            input={inputRef}
+            onWrite={write}
+            onGo={(by) => search.go(by)}
+          />
         )}
         <div
           className="bar"
@@ -360,6 +498,17 @@ function Reader({
             name="Girar"
             icon="rotate"
             onClick={() => setTurns((turns + 1) % 4)}
+          />
+          <IconButton
+            name="Buscar no documento"
+            icon="search"
+            aria-pressed={finds}
+            onClick={(event) => {
+              // Or the keyboard goes back to the pages.
+              event.stopPropagation();
+              if (finds) endFind();
+              else find();
+            }}
           />
         </div>
       </div>

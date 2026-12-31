@@ -158,6 +158,11 @@ jobs:
         if: runner.os == 'macOS'
         run: node scripts/emoji-macos.ts
 
+      # Linux does it in the end-to-end tests, too.
+      - name: Check that a PDF opens, and that its words are read
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: pnpm pdf:macos
+
       - name: Build the fictional server
         if: runner.os == 'Linux' && matrix.part != 'bundle' && (matrix.part != 'checks' || (github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'))
         run: cargo build --locked -p fictional-server

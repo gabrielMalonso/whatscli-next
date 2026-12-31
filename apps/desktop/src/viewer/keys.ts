@@ -12,6 +12,8 @@ export function hearScroll(
     if (!(target instanceof Element)) return;
     if (target !== document.body && !area.closest('dialog')!.contains(target))
       return;
+    // In a box of one line the others are of what is written.
+    if (target.matches('input') && !/^(Page|Arrow)(Up|Down)$/.test(key)) return;
     // To the sides the area goes by itself, once it has the keyboard.
     if (key === 'ArrowLeft' || key === 'ArrowRight')
       return area.focus({ preventScroll: true });
