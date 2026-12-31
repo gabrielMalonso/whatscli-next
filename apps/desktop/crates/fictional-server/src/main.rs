@@ -95,8 +95,11 @@ async fn main() -> Result<(), Failure> {
     println!("person does), !unpin Name,");
     println!("!says 125 Text (that number, 1202555 and it, writes in the Clube do Bal\u{e3}o), or");
     println!("!says lid9 Text (someone whose number nobody knows),");
+    println!("!years Name 50000 (that many messages of the two years before, in that chat),");
     println!("!face 0 to 3 (another picture of the account), !face (none),");
-    println!("!older (quotes only what has text, knows neither --has nor the texts of chats, and");
+    println!(
+        "!older (quotes only what has text, knows neither --has, dates nor the texts of chats, and"
+    );
     println!("refuses to archive or read a chat with a message without content),");
     println!("!agents 60 (that many visits of agents, back from now), !idle (they never came),");
     println!(
@@ -174,6 +177,10 @@ fn obey(world: &mut World, order: &str) -> bool {
         "says" => {
             let (who, text) = rest.split_once(' ').unwrap_or((rest, "Oi"));
             return world.write_in_group(who, text);
+        }
+        "years" => {
+            let (name, count) = rest.rsplit_once(' ').unwrap_or((rest, "50000"));
+            return world.grow_old(name, count.parse().unwrap_or(50_000));
         }
         "face" => return world.set_face(rest),
         "agents" => world.employ(rest.parse().unwrap_or(60)),

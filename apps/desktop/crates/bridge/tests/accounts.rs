@@ -389,3 +389,42 @@ async fn tells_a_runtime_without_a_number_and_one_too_old() {
         assert_eq!(app.chats(ONE).await, Err("NOT_CONNECTED"));
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_is_read_by_day_and_an_unknown_time_zone_is_told_from_an_older_runtime() {
+    let root = Directory::new();
+    let [world, _] = World::pair();
+    let directory = root.account(&world.number);
+    let accounts = vec![local(&world.number, &directory)];
+    let listener = fictional_server::listen(&directory.join("control.sock")).unwrap();
+    let world = Arc::new(Mutex::new(world));
+    tokio::spawn(fictional_server::serve(listener, world.clone()));
+    let mut app = App::start(accounts, options());
+    app.until_all_connected().await;
+    let jid = world.lock().unwrap().receive(Some("Olá"));
+    let days = |zone: &str| json!({ "command": "message-days", "jid": jid, "month": "2026-12", "timeZone": zone });
+    let since = app
+        .call(
+            ONE,
+            json!({
+                "command": "messages-since", "jid": jid, "since": "1970-01-01T00:00:00.000Z",
+                "timeZone": "UTC", "limit": 1, "include": ["media-preview"],
+            }),
+        )
+        .await
+        .unwrap();
+    let next = since["next"].as_str().unwrap();
+    let after =
+        json!({ "command": "messages", "jid": jid, "limit": 1, "offset": 0, "afterId": next });
+    let after = app.call(ONE, after).await.unwrap();
+    assert_ne!(after["messages"][0]["id"], since["messages"][0]["id"]);
+    assert!(app.call(ONE, days("UTC")).await.unwrap()["days"].is_array());
+    let unknown = app.call(ONE, days("Lua/Tranquilidade")).await;
+    assert_eq!(unknown, Err("unknown-time-zone"));
+    world
+        .lock()
+        .unwrap()
+        .set_mood(fictional_server::Mood::Older);
+    let older = app.call(ONE, days("UTC")).await;
+    assert_eq!(older, Err("INVALID_ARGUMENT"));
+}

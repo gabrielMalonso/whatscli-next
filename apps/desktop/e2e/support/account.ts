@@ -15,6 +15,8 @@ const reads: ReadonlySet<string> = new Set([
   'contact',
   'group',
   'messages',
+  'messages-since',
+  'message-days',
   'events',
   'search',
   'pinned-messages',

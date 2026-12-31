@@ -3,6 +3,7 @@
 
 mod agents;
 mod contacts;
+mod dated;
 mod forwarding;
 mod listing;
 mod media;
@@ -817,6 +818,16 @@ impl World {
                 let named = chat(text("jid"));
                 joined = named.and_then(|chat| self.joined(chat, text("jid")));
                 self.messages(&request, named)
+            }
+            "messages-since" | "message-days" if self.mood != Mood::Older => {
+                match self.dated(&request, chat(text("jid"))) {
+                    Some(answer) => answer,
+                    None => {
+                        let mut answer = refuse("INVALID_ARGUMENT", "Unknown time zone");
+                        answer["details"] = json!({ "reason": "unknown-time-zone" });
+                        return answer;
+                    }
+                }
             }
             "pinned-messages" => self.pinned_messages(text("jid")),
             "profile-pictures" if self.mood != Mood::Older => self.pictures(&request["jids"]),

@@ -124,9 +124,11 @@ export function useSeen({
         !document.querySelector('dialog[open]') &&
         inSight(),
       has: (id) => {
-        const { loaded, messages } = history.snapshot();
+        const { loaded, hasNewer, messages } = history.snapshot();
         return (
           loaded &&
+          // Before all that is new, the person sees none of it.
+          !hasNewer &&
           (id === null || messages.some((message) => message.id === id))
         );
       },

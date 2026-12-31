@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as fc from 'fast-check';
 import type { Call } from '../bridge.ts';
+import { goSince } from '../calendar/past.ts';
 import { History } from './history.ts';
 import { People } from './people.ts';
+import { answerFrom } from './runtime.fixture.ts';
 
 /**
- * Random orders of messages arriving, older history appearing, scrolling back, seeking,
- * closing and slow or failed reads. The seed is fixed, so a run repeats; a failure prints the
+ * Random orders of messages arriving, going away, older history appearing, scrolling back, seeking,
+ * going to a day and back to the present, closing and slow or failed reads. The seed is fixed, so a run repeats; a failure prints the
  * shortest sequence that breaks a rule. Try others with
  *
  *   SEQUENCE_SEED=7 SEQUENCE_RUNS=5000 node --test src/conversation/history.sequences.test.ts
@@ -41,6 +43,22 @@ const step = fc.oneof(
     weight: 2,
     arbitrary: fc.record({ do: fc.constant('touch' as const), at: fc.nat() }),
   },
+  // The person cleared some: no other change of the runtime takes rows out.
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      do: fc.constant('remove' as const),
+      at: fc.nat(),
+      count: fc.constantFrom(1, 3, 120),
+    }),
+  },
+  // From the calendar, to any second.
+  {
+    weight: 3,
+    arbitrary: fc.record({ do: fc.constant('day' as const), at: fc.nat() }),
+  },
+  { weight: 3, arbitrary: fc.record({ do: fc.constant('newer' as const) }) },
+  { weight: 1, arbitrary: fc.record({ do: fc.constant('present' as const) }) },
   { weight: 4, arbitrary: fc.record({ do: fc.constant('change' as const) }) },
   { weight: 5, arbitrary: fc.record({ do: fc.constant('older' as const) }) },
   {
@@ -69,6 +87,10 @@ const turn = async () => {
   for (let count = 0; count < 20; count++) await Promise.resolve();
 };
 
+const base = 1_700_000_000;
+/** So many messages have the same second. */
+const together = 3;
+
 async function play(steps: readonly Step[], start: number) {
   let [newest, oldest] = [0, 0];
   const row = (index: number) => ({
@@ -76,7 +98,7 @@ async function play(steps: readonly Step[], start: number) {
     id: `m${index}`,
     fromMe: false,
     participant: null,
-    timestamp: 1_700_000_000 + index,
+    timestamp: base + Math.floor(index / together),
     contentType: 'conversation',
     text: 'primeira versão',
   });
@@ -92,9 +114,10 @@ async function play(steps: readonly Step[], start: number) {
   const call: Call = (_account, command) => {
     if (command.command === 'chat')
       return Promise.resolve({ jid, name: null, archived: null });
-    if (command.command !== 'messages') return Promise.resolve([]);
+    if (command.command !== 'messages' && command.command !== 'messages-since')
+      return Promise.resolve([]);
     // The answer is what the runtime had when it was asked.
-    const page = rows.slice(command.offset, command.offset + command.limit);
+    const page = answerFrom(rows, command);
     return new Promise((reply, fail) =>
       owed.push({
         reply: () => reply(page),
@@ -112,13 +135,20 @@ async function play(steps: readonly Step[], start: number) {
   const quiet = () => answer(Infinity);
 
   const check = () => {
-    const { messages } = history.snapshot();
+    const { messages, recent, hasNewer } = history.snapshot();
     const place = new Map(rows.map(({ id }, index) => [id, index]));
-    const order = messages.map(({ id }) => place.get(id!)!);
-    // No message twice, none out of order, and none missing between two on screen.
-    for (const [index, at] of order.entries())
-      if (index)
-        assert.equal(at, order[index - 1]! + 1, 'a gap or a repetition');
+    // No message twice, none out of order, and none missing between two on screen. One that went
+    // away can still be there until it is read again.
+    for (const list of [messages, recent]) {
+      assert.equal(new Set(list.map(({ key }) => key)).size, list.length);
+      const order = list
+        .map(({ id }) => place.get(id!))
+        .filter((at) => at !== undefined);
+      for (const [index, at] of order.entries())
+        if (index)
+          assert.equal(at, order[index - 1]! + 1, 'a gap or a repetition');
+    }
+    if (!hasNewer) assert.deepEqual(messages, recent);
   };
 
   void history.refresh();
@@ -134,8 +164,16 @@ async function play(steps: readonly Step[], start: number) {
       if (rows[at]) rows = rows.with(at, { ...rows[at], text: 'mudou' });
     } else if (action.do === 'change') {
       if (isOpen) void history.refresh();
-    } else if (action.do === 'older') history.older();
-    else if (action.do === 'seek') {
+    } else if (action.do === 'remove') {
+      const at = action.at % Math.max(1, rows.length);
+      rows = rows.toSpliced(at, action.count);
+    } else if (action.do === 'older') history.ask('hasOlder');
+    else if (action.do === 'newer') history.ask('hasNewer');
+    else if (action.do === 'present') history.present();
+    else if (action.do === 'day') {
+      const second = rows[action.at % Math.max(1, rows.length)]?.timestamp;
+      if (second) goSince(history, second);
+    } else if (action.do === 'seek') {
       const sought = rows[action.at % Math.max(1, rows.length)]?.id;
       if (sought) history.seek(sought, ++turns);
     } else if (action.do === 'scroll') {
@@ -162,28 +200,37 @@ async function play(steps: readonly Step[], start: number) {
   void history.refresh();
   await quiet();
   check();
+  history.present();
   let view = history.snapshot();
   assert.equal(view.problem, null);
   assert.equal(view.reading, null);
   assert.equal(view.messages[0]?.id, rows[0]?.id, 'it shows the newest');
   const shown = history.place?.key;
-  for (const [index, message] of view.messages.entries())
+  // One that went away far from there can still be known.
+  const listed = () => {
+    const left = new Set<unknown>(rows.map(({ id }) => id));
+    return history.snapshot().messages.filter(({ id }) => left.has(id));
+  };
+  for (const [index, message] of listed().entries())
     if (index < pageSize || message.key === shown)
       assert.equal(message.text, rows[index]!.text, 'an old version');
 
   // Going back always gets further, until there is nothing before, also when what arrived
   // and was not read yet moves everything by almost a page.
   if (view.hasOlder) arrive(95);
+  let startsOver = 0;
   while (view.hasOlder) {
     const before = view.messages.length;
-    history.older();
+    history.ask('hasOlder');
     await quiet();
     check();
     view = history.snapshot();
-    assert.ok(view.messages.length > before || !view.hasOlder, 'stuck');
+    // Without anything left of what it knew, it starts over, once.
+    const startedOver = view.messages.length <= before && view.hasOlder;
+    if (startedOver) assert.equal(startsOver++, 0, 'stuck');
   }
   // What the person looks at is read again with the newest ones.
-  const last = view.messages.at(-1);
+  const last = listed().at(-1);
   if (last) {
     history.keep({
       key: last.key,
@@ -196,9 +243,8 @@ async function play(steps: readonly Step[], start: number) {
   }
   void history.refresh();
   await quiet();
-  view = history.snapshot();
-  assert.equal(view.messages.at(-1)?.text, rows.at(-1)?.text);
-  assert.equal(view.messages.length, rows.length, 'it says there is no more');
+  assert.equal(listed().at(-1)?.text, rows.at(-1)?.text);
+  assert.equal(listed().length, rows.length, 'it says there is no more');
   check();
 
   if (rows.length) {

@@ -44,9 +44,29 @@ export type Target = {
   readonly key: string;
   /** The chat was already open, so the messages glide a little on the way to it. */
   readonly glides: boolean;
+  /** How the row of a day comes to its place, and lights. Without it, the row does, in the middle. */
+  readonly land?: (row: Element, area: HTMLElement, onTop: HTMLElement) => void;
 };
-/** A message on the way to be a target. */
-type Sought = { id: string; pages: number; glides: boolean };
+/**
+ * A step on the way to a target, null when there is none. Undefined is that another step comes, after
+ * what changed meanwhile was read, or that this one no longer matters.
+ */
+type Way = () => Promise<Target | null | undefined>;
+type Messages = readonly Message[];
+/** As the view says whether there are more there. */
+export type Side = 'hasOlder' | 'hasNewer';
+/** Messages that do not reach the newest ones: `Past`, in the file of the calendar. */
+export type Far = {
+  readonly list: Messages;
+  readonly hasOlder: boolean;
+  more(side: Side): Promise<void>;
+  reread(keys: Iterable<string | undefined>): Promise<void>;
+  favored(change: (messages: Messages) => Messages): void;
+  /** Asks for what is around a message in place of a page, which counts from the newest. */
+  around(message: Message): Call;
+  /** The newest ones changed: they can reach them now. */
+  join(): void;
+};
 /** Where the person is reading: the rows in the document, and one of them on screen. */
 export type Place = Window & {
   key: string;
@@ -58,6 +78,12 @@ export type Place = Window & {
 export type HistoryView = {
   /** Newest first, as the runtime gives them. */
   messages: readonly Message[];
+  /** The newest ones. The same, unless the person went to a day before all of them. */
+  recent: readonly Message[];
+  /** Those between `messages` and `recent` were not read. */
+  hasNewer: boolean;
+  /** Whether the runtime can tell the days and go to one. */
+  dated: boolean;
   /** The pinned ones, also newest first. Not all need to be among `messages`. */
   pinned: readonly Message[];
   /** Null until read; also when the runtime knows no such chat. */
@@ -65,7 +91,7 @@ export type HistoryView = {
   /** Whether the newest messages were read at least once. */
   loaded: boolean;
   hasOlder: boolean;
-  reading: 'older' | 'message' | null;
+  reading: Side | 'message' | null;
   /** The message to show and highlight: another object each time it is chosen. */
   target: Target | null;
   notice: string | null;
@@ -80,6 +106,9 @@ export type HistoryView = {
 export class History extends Listeners {
   private view: HistoryView = {
     messages: [],
+    recent: [],
+    hasNewer: false,
+    dated: false,
     pinned: [],
     chat: null,
     loaded: false,
@@ -89,7 +118,7 @@ export class History extends Listeners {
     notice: null,
     problem: null,
   };
-  private readonly call: Call;
+  readonly call: Call;
   private readonly people: People;
   readonly account: string;
   /** The chat asked for. The runtime answers the same under either identifier. */
@@ -102,10 +131,14 @@ export class History extends Listeners {
   private working = false;
   private task = Promise.resolve();
   private stale = false;
-  private wantsOlder = false;
+  /** From the newest one on, without a gap. On screen, while there is no `past`. */
+  list: Messages = [];
+  /** Whether the runtime has others before `list`. */
+  hasOlder = false;
+  past: Far | null = null;
   /** Messages that something was done to, to be read again. */
   private readonly changed = new Set<string>();
-  private sought: Sought | null = null;
+  private sought: Way | null = null;
   /** The last choice in the list that `seek` answered. */
   private turn: number | null = null;
   /** Kept while the chat is not on screen; null at the end. */
@@ -158,21 +191,38 @@ export class History extends Listeners {
   };
 
   /** WhatsApp has this now, also for the messages that are not read again. */
-  readonly favored = (sha256: string, favorite: boolean): void =>
-    this.show({
-      messages: this.view.messages.map((message) => {
+  readonly favored = (sha256: string, favorite: boolean): void => {
+    const change = (messages: Messages) =>
+      messages.map((message) => {
         const { media } = message;
         return media?.sticker?.sha256 === sha256
           ? { ...message, media: { ...media, sticker: { sha256, favorite } } }
           : message;
-      }),
-    });
+      });
+    this.list = change(this.list);
+    this.past?.favored(change);
+    this.put();
+  };
 
-  readonly older = (): void => {
-    const { hasOlder, problem, reading } = this.view;
-    if (!hasOlder || problem || reading) return;
-    this.wantsOlder = true;
+  readonly ask = (side: Side): void => {
+    const { view } = this;
+    if (!view[side] || view.problem || view.reading) return;
+    this.show({ reading: side });
     void this.work();
+  };
+
+  /** Goes that way instead of any other. Returns whether it is still wanted. */
+  take(way: Way): () => boolean {
+    this.sought = way;
+    this.show({ target: null, notice: null, problem: null });
+    void this.work();
+    return () => this.sought === way;
+  }
+
+  /** Goes back to the newest messages, which were kept up to date, and gives up any other way. */
+  readonly present = (): void => {
+    this.past = this.sought = null;
+    this.put({ reading: null });
   };
 
   /** Goes to the message chosen in the list, once for each `turn`. */
@@ -190,13 +240,40 @@ export class History extends Listeners {
     if (id === null) this.show({ notice: gone });
     else if (jid !== null && !this.covers(this.account, jid))
       this.show({ notice: elsewhere });
-    else this.go(id);
+    else this.start(id, true, true);
   };
 
-  private start(id: string, glides: boolean): void {
-    this.sought = { id, pages: 0, glides };
-    this.show({ target: null, notice: null });
-    void this.work();
+  /** A quoted message is before what is on screen. Any other is looked for from the newest on. */
+  private start(id: string, glides: boolean, quoted = false): void {
+    let pages = 0;
+    this.take(async () => {
+      const { past } = this;
+      const isIt = (message: Message) => message.id === id;
+      const far = past?.list.find(isIt);
+      const found = far ?? this.list.find(isIt);
+      const from = quoted && past ? past : this;
+      let notice = gone;
+      if (found) {
+        const kind = kindOf(found);
+        if (kind !== 'hidden' && kind !== 'system') {
+          if (!far) this.past = null;
+          return { key: found.key, glides };
+        }
+        if (!found.deletion || kind !== 'hidden')
+          notice = 'A mensagem não pode ser mostrada aqui. Veja no celular.';
+      } else if (from.hasOlder) {
+        if (pages++ < pageLimit) {
+          this.show({ reading: 'message' });
+          await from.more('hasOlder');
+          this.put();
+          return undefined;
+        }
+        notice =
+          'A mensagem é antiga demais para ser alcançada aqui. Veja no celular.';
+      }
+      this.show({ notice });
+      return null;
+    });
   }
 
   /** The highlight ended, or the person closed the notice. */
@@ -207,13 +284,25 @@ export class History extends Listeners {
     this.place = place;
   };
 
-  private show(change: Partial<HistoryView>): void {
+  show(change: Partial<HistoryView>): void {
     const changed = Object.entries(change).some(
       ([name, value]) => this.view[name as keyof HistoryView] !== value,
     );
     if (!changed) return;
     this.view = { ...this.view, ...change };
     this.tell();
+  }
+
+  private put(change?: Partial<HistoryView>): void {
+    const { past } = this;
+    const { list, hasOlder } = past ?? this;
+    this.show({
+      messages: list,
+      recent: this.list,
+      hasOlder,
+      hasNewer: !!past,
+      ...change,
+    });
   }
 
   /** One at a time: what is asked for meanwhile, the one that runs does too. */
@@ -241,16 +330,20 @@ export class History extends Listeners {
           this.show({ loaded: true, problem: null });
         } else if (!this.view.loaded) break;
         else if (this.sought) {
-          await this.approach(this.sought);
-        } else if (this.wantsOlder) {
-          this.wantsOlder = false;
-          this.show({ reading: 'older' });
-          await this.readOlder();
-          this.show({ reading: null });
-        } else break;
+          const { sought } = this;
+          const target = await sought();
+          if (target !== undefined && this.sought === sought) {
+            this.sought = null;
+            this.put({ target, reading: null });
+          }
+        } else {
+          const { reading } = this.view;
+          if (!reading || reading === 'message') break;
+          await (this.past ?? this).more(reading);
+          this.put({ reading: null });
+        }
       }
     } catch (error) {
-      this.wantsOlder = false;
       this.show({ reading: null, problem: reasonOf(error) });
     } finally {
       this.working = false;
@@ -265,11 +358,12 @@ export class History extends Listeners {
   }
 
   private async readNewest(changed: readonly string[]): Promise<void> {
-    const known = this.view.messages;
-    const [first, chat, pins] = await Promise.all([
+    const known = this.list;
+    const [first, chat, pins, dated] = await Promise.all([
       this.page(0),
       this.chat(this.jid),
       this.readPins(),
+      this.view.dated || this.canDate(),
     ]);
     let page: readonly Message[] = first;
     let full = page.length >= pageSize;
@@ -297,6 +391,10 @@ export class History extends Listeners {
       const around = await this.page(index - pageSize / 2);
       messages = place(messages, around) ?? messages;
     }
+    this.list = messages;
+    // Even when the oldest was known: a history sync can add others before it.
+    this.hasOlder = full;
+    await this.past?.reread([this.place?.key, ...changed]);
     // Before what is on screen, where something can be done to it.
     if (chat)
       this.people.reach(
@@ -304,11 +402,9 @@ export class History extends Listeners {
         await throughOf(this.chat, this.jid, chat),
       );
     this.pins = pins;
-    this.show({
-      messages,
+    this.put({
+      dated,
       pinned: this.pinnedNow(),
-      // Even when the oldest was known: a history sync can add others before it.
-      hasOlder: full,
       chat: chat && {
         name: string(chat.name),
         archived: chat.archived === true,
@@ -316,6 +412,19 @@ export class History extends Listeners {
         joined: joinedOf(chat),
       },
     });
+  }
+
+  /** Whether the runtime knows the days. One from before them refuses to say. */
+  private canDate(): Promise<boolean> {
+    return this.call(this.account, {
+      command: 'message-days',
+      jid: this.jid,
+      month: '1970-01',
+      timeZone: 'UTC',
+    }).then(
+      () => true,
+      () => false,
+    );
   }
 
   private readonly chat = async (jid: string): Promise<Fields | null> =>
@@ -360,53 +469,31 @@ export class History extends Listeners {
     );
   }
 
-  private async readOlder(): Promise<void> {
-    const known = this.view.messages;
+  /** One page before `list`, or what it takes to get one. Nothing comes after it. */
+  async more(_side: Side): Promise<void> {
+    const known = this.list;
     const end = known.at(-1)?.key;
     let offset = Math.max(0, known.length - overlap);
     // Only known messages come back when many arrived meanwhile: go further.
     for (let count = 0; count < pageLimit; count++) {
       const page = await this.page(offset);
-      const messages = place(this.view.messages, page);
+      const messages = place(this.list, page);
       if (!messages) {
         // The runtime no longer has what is on screen: start over.
-        this.show({ messages: [], hasOlder: false });
+        this.list = [];
+        this.hasOlder = false;
+        this.put();
         this.stale = true;
         return;
       }
       const more = page.length >= pageSize;
-      this.show({ messages, hasOlder: more });
+      this.list = messages;
+      this.hasOlder = more;
+      this.past?.join();
+      this.put();
       if (!more || messages.at(-1)?.key !== end) return;
       offset += pageSize - overlap;
     }
-  }
-
-  private async approach(sought: Sought): Promise<void> {
-    const found = this.view.messages.find(({ id }) => id === sought.id);
-    const finish = (change: Partial<HistoryView>) => {
-      this.sought = null;
-      this.show({ reading: null, ...change });
-    };
-    if (found) {
-      const kind = kindOf(found);
-      if (found.deletion && kind === 'hidden') return finish({ notice: gone });
-      return finish(
-        kind === 'hidden' || kind === 'system'
-          ? {
-              notice: 'A mensagem não pode ser mostrada aqui. Veja no celular.',
-            }
-          : { target: { key: found.key, glides: sought.glides } },
-      );
-    }
-    if (!this.view.hasOlder) return finish({ notice: gone });
-    if (sought.pages >= pageLimit)
-      return finish({
-        notice:
-          'A mensagem é antiga demais para ser alcançada aqui. Veja no celular.',
-      });
-    this.show({ reading: 'message' });
-    sought.pages++;
-    await this.readOlder();
   }
 }
 

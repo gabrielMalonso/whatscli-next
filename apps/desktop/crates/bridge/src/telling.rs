@@ -45,6 +45,7 @@ pub async fn messages(account: &Account, jid: &str) -> Result<Vec<Message>, Faul
         include: Vec::new(),
         has: None,
         before_id: None,
+        after_id: None,
     };
     Ok(read_one(account, command).await?.unwrap_or_default())
 }
