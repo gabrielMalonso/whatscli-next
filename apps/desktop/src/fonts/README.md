@@ -30,7 +30,7 @@ They are made from the folder `3D/png/128` of commit `3f09871afd5de7289104b2feb6
 python3 scripts/emoji-font.py FOLDER/3D/png/128
 ```
 
-For a newer Unicode: make them again, publish `emoji.ttf` with its license in a new release that is not the latest one, and change its address and SHA-256 in `scripts/emoji-font.ts`. Never change the file of a release: older commits need it.
+For a newer Unicode: make them again, publish `emoji.ttf` with its license in a new release that is a pre-release, so that it never takes the place of [the app](../../docs/releasing.md#what-the-updates-will-need) as the latest one, and change its address and SHA-256 in `scripts/emoji-font.ts`. Never change the file of a release: older commits need it.
 
 Why they are so:
 
