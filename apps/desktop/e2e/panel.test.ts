@@ -521,10 +521,13 @@ scenario(
     await until('the video to play', () => plays(false));
     await page.type(' ');
     await until('the video to stop', () => plays(true));
-    // Its own controls have the arrows, also when Tab went to them.
+    // Its line has the arrows, also when Tab went to it.
+    await page.press('Tab');
     await page.press('Tab');
     await page.press('ArrowRight');
-    await page.drawn();
+    await until('the video 5 seconds further', () =>
+      page.run(() => document.querySelector('video')!.currentTime > 5),
+    );
     assert.ok(await plays(true));
     await page.press('Escape');
     await page.gone('dialog', 'Vídeo');

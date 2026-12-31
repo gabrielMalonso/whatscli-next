@@ -100,6 +100,7 @@ export function Frame({
             ref={close}
             name="Fechar"
             icon="close"
+            className="shuts only-icon"
             onClick={(event) => {
               leave(event.currentTarget.closest('dialog')!);
               closeOver(event);

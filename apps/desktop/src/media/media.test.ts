@@ -16,11 +16,13 @@ import {
   duration,
   fileNameOf,
   inPlace,
+  isFilm,
   isPdf,
   isPicture,
   levelsOf,
   paperOf,
   ratioOf,
+  sightOf,
   voiceAfter,
 } from './look.ts';
 import { Heard } from './heard.ts';
@@ -545,6 +547,16 @@ test('what the sender declared is only a hint', () => {
   // No web view of the app draws these, or they are something else.
   for (const fileName of ['foto.heic', 'desenho.svg', 'foto.jpg.exe'])
     assert.equal(isPicture(file({ fileName })), false);
+  assert.equal(isFilm(file({ fileName: 'PASSEIO.MP4' })), true);
+  assert.equal(isFilm(file({ mimetype: 'video/webm; codecs=vp8' })), true);
+  for (const fileName of ['passeio.mov', 'passeio.mp4.exe', 'passeio.pdf'])
+    assert.equal(isFilm(file({ fileName })), false);
+  const sent = (media: object) =>
+    sightOf(message('x', { contentType: 'documentMessage', media }));
+  assert.equal(sent({ mimetype: 'video/mp4' }), 'video');
+  assert.equal(sent({ mimetype: 'image/png' }), 'photo');
+  assert.equal(sent({ mimetype: 'text/csv' }), null);
+  assert.equal(sent({ mimetype: 'video/mp4', viewOnce: true }), null);
   assert.equal(ratioOf({ width: 900, height: 1200 }), 0.75);
   assert.equal(ratioOf({ width: 1, height: 9000 }), 0.5);
   assert.equal(ratioOf({ width: null, height: 100 }), 1);

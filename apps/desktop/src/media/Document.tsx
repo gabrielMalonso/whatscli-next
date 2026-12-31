@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import type { Message } from '../conversation/message.ts';
 import { Card, End } from './Card.tsx';
 import type { Press } from './Card.tsx';
 import { canRetry } from './files.ts';
-import { fileNameOf, inPlace, isPdf, isPicture } from './look.ts';
+import { fileNameOf, inPlace, isPdf, sightOf } from './look.ts';
 import { downloads, saves } from './downloading.ts';
 import { useScene } from './scene.tsx';
 
@@ -74,7 +75,7 @@ export function SaveFile({ message }: { message: Message }) {
   );
 }
 
-/** What it is. A click opens a PDF or a photo and downloads the rest: nothing comes before it. */
+/** What it is. A click opens a PDF, a photo or a video and downloads the rest: nothing comes before it. */
 export function Document({
   message,
   about,
@@ -86,14 +87,15 @@ export function Document({
   const { open } = useScene();
   const { onClick, able } = useSave(message);
   const media = message.media!;
-  const opens = isPdf(media) || isPicture(media);
+  const opens = isPdf(media) || sightOf(message) !== null;
   return (
     <Card
       media={media}
       about={about}
       act={
         opens
-          ? { verb: 'Abrir', run: () => open(message) }
+          ? // Now, so that a video has its player while the click lasts.
+            { verb: 'Abrir', run: () => flushSync(() => open(message)) }
           : // The arrow does the same, so the keyboard stops only there.
             { verb: 'Baixar', run: onClick, again: true, disabled: !able }
       }

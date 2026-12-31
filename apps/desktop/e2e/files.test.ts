@@ -536,3 +536,101 @@ scenario(
     assert.equal(await downloads(page, sheet, account.commands), 0);
   },
 );
+
+scenario(
+  'an open video has controls of the app and the keys, also one sent as a document, and says when it does not play',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1200, 900);
+    const row = await goTo(page, chat, 'O passeio de balão, inteiro');
+    await page.click('button', /^Abrir Passeio de balão\.webm/, row);
+    const viewer = await page.find('dialog', 'Vídeo');
+    await page.see('Passeio de balão.webm', viewer);
+    const video = () =>
+      page.run(() => {
+        const video = document.querySelector<HTMLVideoElement>('.viewer video');
+        return (
+          video && {
+            time: video.currentTime,
+            paused: video.paused,
+            muted: video.muted,
+            controls: video.controls,
+          }
+        );
+      });
+    const plays = () =>
+      until('the video to play', async () => {
+        const now = await video();
+        return now !== null && !now.paused && now.time > 0.3;
+      });
+    const isSeen = () =>
+      page.run(
+        () => getComputedStyle(document.querySelector('.viewer .bar')!).opacity,
+      );
+    await plays();
+    assert.equal((await video())!.controls, false);
+
+    // What is around it goes only while it plays.
+    await page.point({ x: 600, y: 300 });
+    await until('the bar to go', async () => (await isSeen()) === '0');
+    await page.type(' ');
+    await until('the bar again', async () => (await isSeen()) === '1');
+    const { time, paused } = (await video())!;
+    assert.ok(paused);
+    // From the line, an arrow goes through the video. From anywhere else, to the one beside it.
+    const line = await page.find('slider', 'Posição no vídeo', viewer);
+    await page.run((line) => line.focus(), line);
+    await page.press('ArrowRight');
+    await until('5 seconds more', async () => {
+      return Math.abs((await video())!.time - time - 5) < 0.1;
+    });
+    await page.click('button', 'Tirar o som', viewer);
+    assert.equal((await video())!.muted, true);
+    // The mouse left the keyboard on that button, and the space bar is still of the video.
+    await page.type(' ');
+    await plays();
+    assert.equal((await video())!.muted, true);
+    await page.click('button', 'Ligar o som', viewer);
+
+    // Esc leaves the full screen first.
+    const isFull = () => page.run(() => document.fullscreenElement !== null);
+    await page.click('button', 'Tela cheia', viewer);
+    await until('the full screen', isFull);
+    await page.find('button', 'Sair da tela cheia');
+    // The arrows stay in the video there.
+    const before = (await video())!.time;
+    await page.press('ArrowLeft');
+    await until('5 seconds less', async () => {
+      return (await video())!.time < before - 2;
+    });
+    await page.press('Escape');
+    await until('the window again', async () => !(await isFull()));
+    await page.find('dialog', 'Vídeo');
+
+    // Of the others, the arrows start none, and a click starts one.
+    await page.click('button', 'Anterior', viewer);
+    await page.see('balao-murcho.mp4', viewer);
+    await page.find('button', 'Tocar o vídeo', viewer);
+    await page.press('ArrowRight');
+    await page.see('Passeio de balão.webm', viewer);
+    assert.equal(await video(), null);
+    await page.press('ArrowLeft');
+    await page.see('balao-murcho.mp4', viewer);
+    const others = await page.find('group', 'Fotos e vídeos', viewer);
+    await page.clickOn(
+      await page.run(
+        (others) => others.children[others.children.length - 2]!,
+        others,
+      ),
+    );
+    await page.see('Passeio de balão.webm', viewer);
+    await plays();
+
+    await page.click('button', 'Anterior', viewer);
+    await page.type(' ');
+    await page.see('O vídeo não abriu.', viewer);
+    await page.find('button', 'Baixar balao-murcho.mp4', viewer);
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
+  },
+);

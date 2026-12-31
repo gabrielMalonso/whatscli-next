@@ -191,11 +191,69 @@
     transition: border-radius var(--time-photo-back);
   }
 
-  figure .photo {
-    width: auto;
-    max-width: 100%;
+  /* What goes to the full screen: a video and its bar. */
+  .film {
+    display: contents;
+  }
+
+  .film > figure {
+    outline: none;
+  }
+
+  /* As large as there is room for, whatever its file is. */
+  .frame.video {
+    --wide: 100cqw;
+
+    display: grid;
+    place-items: center;
+
+    > * {
+      position: relative;
+    }
+
+    > .thumbnail {
+      position: absolute;
+    }
+  }
+
+  .frame video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
     height: 100%;
-    margin: 0;
+    object-fit: contain;
+    outline: none;
+  }
+
+  .film:fullscreen {
+    display: block;
+
+    > figure {
+      display: block;
+    }
+
+    figcaption {
+      display: none;
+    }
+
+    .frame {
+      width: 100%;
+      height: 100%;
+      border-radius: 0;
+      aspect-ratio: auto;
+      background: none;
+    }
+
+    > .bar {
+      position: absolute;
+      bottom: var(--space-large);
+      left: 50%;
+      transform: translateX(-50%);
+    }
+  }
+
+  &[data-rests] .film:fullscreen {
+    cursor: none;
   }
 
   figcaption {
@@ -226,10 +284,63 @@
     grid-row: 3;
     grid-column: 1 / -1;
     align-items: center;
+    max-width: 100%;
     margin-top: var(--space-large);
     padding: calc(var(--space) / 4) calc(var(--space) / 2);
     border-radius: var(--radius-medium);
     background: var(--over-photo);
+  }
+
+  .bar .turn .icon {
+    fill: currentcolor;
+  }
+
+  .bar .time {
+    min-width: 4ch;
+    font-size: var(--font-size-small);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  /* A line, full until the knob, whose middle stops half of it before each end. */
+  .bar .seek {
+    --knob-size: calc(var(--space) * 1.5);
+    --until: calc(
+      var(--knob-size) / 2 + var(--part, 0) * (100% - var(--knob-size))
+    );
+
+    flex: 0 1 auto;
+    width: var(--seek-width);
+    min-width: 0;
+    height: var(--chip);
+    margin: 0 var(--space);
+    border-radius: var(--radius-small);
+    background: linear-gradient(
+        to right,
+        var(--text) var(--until),
+        var(--selected) var(--until)
+      )
+      center / 100% calc(var(--space) / 2) no-repeat;
+    cursor: pointer;
+    appearance: none;
+  }
+
+  .bar .seek::-webkit-slider-thumb {
+    width: var(--knob-size);
+    height: var(--knob-size);
+    border-radius: var(--radius-mark);
+    background: var(--text);
+    appearance: none;
+  }
+
+  .bar .seek:disabled {
+    --until: 0;
+
+    cursor: default;
+
+    &::-webkit-slider-thumb {
+      visibility: hidden;
+    }
   }
 
   .bar .percent {
@@ -293,12 +404,13 @@
   }
 
   /* While the mouse rests, only what is under it stays around the photo: see rest.ts. */
-  > :is(header, .before, .after, .bar, .others),
+  > :is(header, .before, .after, .others),
+  .bar,
   figcaption {
     transition: opacity var(--time-photo-back);
   }
 
-  &[data-rests] > :is(header, .before, .after, .bar, .others):not(:hover) {
+  &[data-rests] :is(header, .before, .after, .bar, .others):not(:hover) {
     opacity: 0;
   }
 
