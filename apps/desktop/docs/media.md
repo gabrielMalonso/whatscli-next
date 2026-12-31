@@ -69,7 +69,7 @@ The app draws it, with [PDF.js](https://mozilla.github.io/pdf.js/) and as the sa
 - **What cannot be drawn is said**: "Parte deste PDF não aparece aqui." It shows when PDF.js leaves out an image, the words of a font or the rest of a page, which it only writes to the console (`worker.ts`), so that nobody takes a page with nothing for a page that has nothing.
 - **Nothing in it is a link or a form to fill in**, and its words can not yet be selected or searched. What was filled in is drawn.
 
-Only what is near is drawn: the pages within half a screen, and the small ones within half of their column. A page that leaves gives its canvas back at once, one that only passes is not drawn, and what is being drawn for a size or a place that changed stops. A canvas has at most 16.8 million pixels (64 MB), also with a large zoom on a sharp screen: beyond that the page is a little softer. An image of more than 268 million pixels is left out, and said to be. Closing the PDF ends its worker, and so all that it had.
+Only what is near is drawn: the pages within half a screen, and the small ones within half of their column. A page that leaves gives its canvas back at once, one that only passes is not drawn, and what is being drawn for a size or a place that changed stops. A canvas has at most 16.8 million pixels (64 MB), also with a large zoom on a sharp screen: beyond that the page is a little softer. An image of more than 268 million pixels is left out, and said to be. Closing the PDF takes its fonts out of the page and ends its worker, and so all that it had. A worker that is too busy to answer is ended after two seconds, and the fonts then stay in memory until the app ends.
 
 ### What a PDF can do
 
