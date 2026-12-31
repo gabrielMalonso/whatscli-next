@@ -25,6 +25,8 @@ import type {
   StickerRequest,
   StickersRequest,
 } from './media-request.js';
+import { datedCommand, messageIncludes } from './message-days.js';
+import type { DatedCommand, MessageInclude } from './message-days.js';
 import { mentioning } from './mentions.js';
 import type { Mentioned } from './mentions.js';
 import { pairingCommand } from './pairing-request.js';
@@ -35,6 +37,7 @@ import {
   eventsWait,
   exactMessage,
   integer,
+  list,
   messageSelector,
   queuedAnswer,
   unavailableAllowed,
@@ -84,8 +87,6 @@ export function hasOf(value: unknown): MessageHas {
   return has;
 }
 
-/** Opt-in enrichment of messages rows, for a client that draws them. */
-const messageIncludes = ['media-preview', 'receipt-people'] as const;
 /** Profile pictures in one request: more than a screen of a list shows. */
 const MAX_PICTURES = 50;
 /** Parsing leaves it only in a command that waits, so no list of them is needed. */
@@ -120,14 +121,15 @@ export type Command =
       jid: string;
       limit: number;
       offset: number;
-      /** Present: messages after that ID (null: from the oldest), oldest first. */
+      /** Present: messages after that ID or `next` (null: from the oldest), oldest first. */
       afterId?: string | null;
       /** Messages before that ID, or before the `next` of a page, newest first. */
       beforeId?: string;
       /** Only the messages that have it, newest first. */
       has?: MessageHas;
-      include?: (typeof messageIncludes)[number][];
+      include?: MessageInclude[];
     }
+  | DatedCommand
   | { command: 'incoming'; jid: string; afterId: string | null; limit: number }
   | {
       command: 'search';
@@ -327,25 +329,6 @@ function reactionChoice(value: Record<string, unknown>): ReactionChoice {
   return { emoji };
 }
 
-/** A nonempty list of distinct known values, in canonical order. */
-function list<T extends string>(
-  value: unknown,
-  name: string,
-  allowed: readonly T[],
-): T[] {
-  if (
-    !Array.isArray(value) ||
-    value.length === 0 ||
-    !value.every((item) => allowed.includes(item as T)) ||
-    new Set(value).size !== value.length
-  )
-    throw new CommandError(
-      'INVALID_ARGUMENT',
-      `${name} must be a nonempty list of distinct values: ${allowed.join(', ')}`,
-    );
-  return allowed.filter((item) => value.includes(item));
-}
-
 /** Lookup text for contacts: trimmed, at least two characters. */
 function contactQuery(value: unknown): string {
   const query = string(value, 'query').trim();
@@ -460,6 +443,9 @@ export function parseCommand(value: Record<string, unknown>): Command {
           : { include: list(value.include, 'include', messageIncludes) }),
       };
     }
+    case 'messages-since':
+    case 'message-days':
+      return datedCommand(value);
     case 'search':
       return {
         command: value.command,

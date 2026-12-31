@@ -42,3 +42,17 @@ export const namedByLidSql = (
 export const pnDeletedSql = (pn: string, lid: string): string =>
   `COALESCE((SELECT CAST(json AS INTEGER)>=${newestSql(pn)} FROM values_store
     WHERE category='chat-deleted-through' AND id=${lid}),0)`;
+
+/** A place in the order of `messages()`: between two rows, or before every row of a second. */
+export type Place = { timestamp: number; position: number };
+
+/** What `next` and `before` give, to go on from there. No message ID begins with `@`. */
+export const placeText = ({ timestamp, position }: Place): string =>
+  `@${timestamp}.${position}`;
+
+export function placeIn(text: string): Place | undefined {
+  const place = /^@(\d{1,16})\.(\d{1,16})$/.exec(text);
+  return place
+    ? { timestamp: Number(place[1]), position: Number(place[2]) }
+    : undefined;
+}
