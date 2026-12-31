@@ -12,6 +12,7 @@ import {
 } from '../media/scene.tsx';
 import { decode, mostBytes } from './decode.ts';
 import { Frame } from './Frame.tsx';
+import { hearScroll } from './keys.ts';
 import { tableOf } from './table.ts';
 import './plain.css';
 
@@ -60,15 +61,13 @@ export function Plain({
       here = false;
     };
   }, [blob, isTable]);
-  // The keys that scroll are of what has the keyboard, which can be a button around it.
   useEffect(() => {
+    if (!sheet.current) return;
     if (document.activeElement?.matches('body, .viewer .shuts'))
-      sheet.current?.focus();
-    const onKeyDown = ({ key }: KeyboardEvent) => {
-      if (/^(Arrow|Page|Home$|End$)/.test(key)) sheet.current?.focus();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+      sheet.current.focus();
+    const listening = new AbortController();
+    hearScroll(sheet.current, listening.signal);
+    return () => listening.abort();
   }, [read]);
   const refused =
     file?.state === 'failed' && file.code === 'MEDIA_TYPE'

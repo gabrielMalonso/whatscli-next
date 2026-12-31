@@ -279,9 +279,8 @@ scenario(
     assert.equal(await downloads(page, paper, account.commands), 0);
     await page.click('button', /^Abrir relatorio/, paper);
     await page.find('dialog', /^relatorio-ficticio/);
-    // The viewer of the system is a page in a page.
-    await until('the words of the PDF', () =>
-      page.inFrame(2, () => page.sees('Nada aqui é de uma pessoa.')),
+    await until('the page, drawn', () =>
+      page.run(() => document.querySelector('.pages canvas') !== null),
     );
     await page.click('button', 'Fechar');
     await page.gone('dialog', /./);

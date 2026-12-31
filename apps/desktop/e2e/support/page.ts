@@ -51,6 +51,7 @@ const keys = {
   ArrowUp: '\uE013',
   ArrowRight: '\uE014',
   PageUp: '\uE00E',
+  PageDown: '\uE00F',
   Home: '\uE011',
   End: '\uE010',
   Delete: '\uE017',
@@ -379,18 +380,6 @@ export class Page {
       text,
       inside ?? null,
     );
-  }
-
-  /** Asks something inside the first frame of the first frame, as deep as `depth` says. */
-  async inFrame<T>(depth: number, ask: () => Promise<T>): Promise<T> {
-    const go = (id: number | null) =>
-      request('POST', `${this.url}/frame`, { id });
-    try {
-      for (let level = 0; level < depth; level++) await go(0);
-      return await ask();
-    } finally {
-      await go(null);
-    }
   }
 
   /** Presses the keys together, and lets them go. */
