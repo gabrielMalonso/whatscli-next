@@ -239,8 +239,12 @@ scenario(
     });
     await page.clickAt(x, y);
     await isSelected(false);
-
     await page.press('ArrowRight');
+    await page.find('dialog', 'lista.csv');
+    await page.press('ArrowLeft');
+    await page.find('dialog', 'mapa.pdf');
+
+    await page.click('button', 'Próxima');
     viewer = await page.find('dialog', 'lista.csv');
     await page.see('caixas', viewer);
     // Enter is of the button that was clicked, and sends nothing.
