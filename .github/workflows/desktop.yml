@@ -28,7 +28,7 @@ env:
 
 jobs:
   linux:
-    name: Desktop app on Linux
+    name: ${{ matrix.does }}
     if: ${{ inputs.called || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -39,7 +39,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [checks, bundle, 1, 2, 3, 4, 5, 6, 7, 8]
+        include:
+          - { part: checks, does: Code and unit tests }
+          - { part: bundle, does: With its runtime inside }
+          - { part: 1, does: 'End-to-end, part 1 of 8' }
+          - { part: 2, does: 'End-to-end, part 2 of 8' }
+          - { part: 3, does: 'End-to-end, part 3 of 8' }
+          - { part: 4, does: 'End-to-end, part 4 of 8' }
+          - { part: 5, does: 'End-to-end, part 5 of 8' }
+          - { part: 6, does: 'End-to-end, part 6 of 8' }
+          - { part: 7, does: 'End-to-end, part 7 of 8' }
+          - { part: 8, does: 'End-to-end, part 8 of 8' }
     # Linking the whole app as one takes a minute here, each time. The macOS job does it.
     env:
       CARGO_PROFILE_RELEASE_LTO: 'off'
@@ -196,7 +206,7 @@ jobs:
           retention-days: 7
 
   macos:
-    name: Desktop app on macOS
+    name: App on macOS
     if: ${{ !inputs.called }}
     runs-on: macos-15
     timeout-minutes: 30
