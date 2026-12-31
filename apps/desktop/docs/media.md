@@ -53,7 +53,7 @@ Its look is that of the sample that the owner approved on 2026-12-30; the owner 
 - **The arrows** go to the other photos and videos. When the line or the video has the keyboard, which a click gives them, they go 5 seconds back and forward.
 - **The full screen** has the video and the bar, which goes with the pointer while the mouse rests. There the video has the keyboard. Esc leaves it, and the next Esc closes the video.
 - **A GIF** has no bar: it is silent, repeats, and a click or the space bar pauses it.
-- **A video that was sent as a document**, an MP4 or a WebM, opens there too, among the others and with its name. Its first bytes decide, not its name: one that only says that it is a video does not open, and says so. A MOV only downloads.
+- **A video that was sent as a document**, an MP4, a WebM or a MOV, opens there too, among the others and with its name. Its first bytes decide, not its name: one that only says that it is a video does not open, and says so.
 - **What the system cannot play** says "O vídeo não abriu.", with "Tentar de novo" and "Baixar".
 
 ## An open text
@@ -116,7 +116,7 @@ Only that click asks the phone, which can take up to a minute. When the runtime 
 
 The runtime streams the file, the bridge holds it until its last line says that it is whole, and the page keeps it as a `blob:` address, but for a text, which has none. It is never written to disk by the app, on either machine, unless the person asks for it: with "Baixar", or with Apple's own button for a PDF ([below](#a-pdf)).
 
-The type comes from the file's own first bytes, in `crates/bridge/src/media.rs`: JPEG, PNG, WebP and GIF as images; Ogg, MP4, MP3 and AAC as audio; MP4 and WebM as video; PDF. What the sender said about the type is not used, so nothing else, such as SVG or HTML, reaches the page as something it could draw or run.
+The type comes from the file's own first bytes, in `crates/bridge/src/media.rs`: JPEG, PNG, WebP and GIF as images; Ogg, MP4, MP3 and AAC as audio; MP4, WebM and MOV as video; PDF. What the sender said about the type is not used, so nothing else, such as SVG or HTML, reaches the page as something it could draw or run.
 
 A text has no first bytes of its own, so for one the bridge looks at all of it: it is refused with a NUL or another control character that no text has, the ones that browsers also take for a binary file, or as a UTF-16 that is not whole. It is always called `text/plain`, whatever it holds, and the page only ever writes it as letters. HTML named `.txt` shows its source.
 

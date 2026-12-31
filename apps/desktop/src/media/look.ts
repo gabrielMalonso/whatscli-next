@@ -72,8 +72,8 @@ export const isPicture = (media: MediaInfo): boolean =>
 /** The same for a video. Whether this system can play it, only its player knows. */
 export const isFilm = (media: MediaInfo): boolean =>
   !isPdf(media) &&
-  (/^video\/(mp4|webm)\b/i.test(media.mimetype ?? '') ||
-    /\.(mp4|webm)\s*$/i.test(media.fileName ?? ''));
+  (/^video\/(mp4|webm|quicktime)\b/i.test(media.mimetype ?? '') ||
+    /\.(mp4|webm|mov)\s*$/i.test(media.fileName ?? ''));
 
 /** What opens over the app as a photo or a video, also one that was sent as a document. */
 export function sightOf(message: Message): 'photo' | 'video' | null {

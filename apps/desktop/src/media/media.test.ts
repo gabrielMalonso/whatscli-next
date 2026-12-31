@@ -550,7 +550,9 @@ test('what the sender declared is only a hint', () => {
     assert.equal(isPicture(file({ fileName })), false);
   assert.equal(isFilm(file({ fileName: 'PASSEIO.MP4' })), true);
   assert.equal(isFilm(file({ mimetype: 'video/webm; codecs=vp8' })), true);
-  for (const fileName of ['passeio.mov', 'passeio.mp4.exe', 'passeio.pdf'])
+  assert.equal(isFilm(file({ fileName: 'IMG_0042.MOV' })), true);
+  assert.equal(isFilm(file({ mimetype: 'video/quicktime' })), true);
+  for (const fileName of ['passeio.avi', 'passeio.mov.exe', 'passeio.pdf'])
     assert.equal(isFilm(file({ fileName })), false);
   const plain = (media: object) => plainOf(file(media));
   assert.equal(plain({ fileName: 'NOTA.TXT' }), 'text');
