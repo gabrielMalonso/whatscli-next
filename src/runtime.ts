@@ -47,7 +47,9 @@ import { CommandError, errorResponse } from './errors.js';
 import { createBackup } from './backup.js';
 import type { KeeperIO } from './media-keeper.js';
 import { MediaService } from './media-service.js';
-import { showPairingQr, unlinkDevice } from './pairing.js';
+import { pairing, refuseReconnect } from './pairing-commands.js';
+import { pairingSocket, Relink, watchLoggedOut } from './relink.js';
+import { noteRelinked } from './relinked-history.js';
 import { decodeAuth, encode, Store } from './store.js';
 import { FOLLOWS_PLAYS } from './voice-plays.js';
 import { formatVersion, sameVersion } from './wa-version.js';
@@ -287,6 +289,8 @@ export function createRuntime(
     offlineSyncStalled = false;
   }
   let qr: string | undefined;
+  /** WhatsApp itself said, to the current socket, that this device is out of the account. */
+  let saidOut = false;
   let waVersion: VersionResolution | undefined;
   let versionLookup: Promise<void> | undefined;
   /** One version retry per recovery sequence; reset when a connection opens or on manual reconnect. */
@@ -586,8 +590,34 @@ export function createRuntime(
     media,
     savedContacts,
   });
+  const relink = new Relink({
+    clock,
+    isOut: () =>
+      saidOut &&
+      !stopped &&
+      connection === 'close' &&
+      recovery.reason === 'logged-out',
+    number: () => accountUser(auth.state.creds.me?.id),
+    connect: (creds) => {
+      void refreshVersion();
+      return pairingSocket(socketFactory, creds, waVersion?.version, logger);
+    },
+    adopt: (creds) => {
+      try {
+        auth.replace(creds, () => {
+          changes.giveUp('account-relinked');
+          noteRelinked(store);
+        });
+      } catch {
+        fatal();
+      }
+    },
+    reopen: () => reconnect(),
+    changed: (view) => note('relink', view ?? {}),
+  });
   function open(): void {
     if (stopped || socket) return;
+    saidOut = false;
     connection = 'connecting';
     const token = {};
     owner = token;
@@ -697,6 +727,7 @@ export function createRuntime(
         armOfflineWatch();
       });
       readReceipts.follow(current, () => owner === token);
+      watchLoggedOut(current.ws, () => (saidOut ||= owner === token));
       watchSilence(current, clock, () => owner === token);
       current.ws.on('CB:stream:error', (node: BinaryNode) => {
         if (owner !== token) return;
@@ -852,7 +883,8 @@ export function createRuntime(
           readReceipts: readReceipts.value,
           media: media.summary(),
           networkEnabled: options.connect,
-          qrAvailable: qr !== undefined,
+          qrAvailable: (qr ?? relink.qr) !== undefined,
+          relink: relink.view(),
           protocol: {
             unhandledStanzas: Object.fromEntries(unhandledStanzas),
             demandedAcks: Object.fromEntries(demandedAcks),
@@ -972,30 +1004,20 @@ export function createRuntime(
       case 'request':
         return store.request(command.key) ?? null;
       case 'pair-qr':
-        return showPairingQr(
-          () =>
-            socket && !hasLinkedCredentials(auth.state.creds) ? qr : undefined,
-          store.directory,
-          command.inline === true,
-        );
       case 'pair-code':
-        if (!socket || !qr || hasLinkedCredentials(auth.state.creds))
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            'Wait for qrAvailable on an unpaired connection',
-          );
-        return {
-          code: await socket.requestPairingCode(command.phone),
-          sensitive: true,
-        };
-      case 'unlink': {
-        checkAccount(command.phone);
-        const isOut = () => recovery.reason === 'logged-out';
-        if (isOut()) return { unlinked: true, alreadyUnlinked: true };
-        const jid = auth.state.creds.me!.id;
-        await unlinkDevice(connected(), jid, socketClosed!, isOut);
-        return { unlinked: true };
-      }
+      case 'unlink':
+      case 'relink':
+        return pairing(command, {
+          directory: store.directory,
+          creds: () => auth.state.creds,
+          checkAccount,
+          waiting: () => ({ socket, qr }),
+          relink,
+          isOut: () => recovery.reason === 'logged-out',
+          connected,
+          closed: () => socketClosed!,
+          heardOut: () => (saidOut = true),
+        });
       case 'resync':
         await connected().resyncAppState([...ALL_WA_PATCH_NAMES], false);
         store.event('resync-call-returned', { verification: 'unknown' });
@@ -1005,25 +1027,7 @@ export function createRuntime(
         await connected().ws.close();
         return { socketClosed: true, recovery: 'automatic-close-handler' };
       case 'reconnect':
-        if (!options.connect)
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            'Network access is disabled; restart without --offline (probe: use --connect)',
-          );
-        if (stopped)
-          throw new CommandError('PRECONDITION_FAILED', 'Runtime is stopping', {
-            details: { reason: 'runtime-stopping' },
-          });
-        if (
-          recovery.state === 'intervention-required' &&
-          (recovery.reason === 'socket-creation-failed' ||
-            recovery.reason === 'socket-end-failed')
-        ) {
-          throw new CommandError(
-            'PRECONDITION_FAILED',
-            'Socket creation/cleanup failed; investigate and restart the runtime',
-          );
-        }
+        refuseReconnect(options.connect, stopped, recovery, relink.active);
         await reconnect();
         return { reconnecting: true };
       case 'download':
@@ -1141,6 +1145,7 @@ export function createRuntime(
         sdkEnd,
         currentClosed,
         current && transportClosed(current.ws),
+        relink.stop(),
       ]);
       await replacing;
     })();

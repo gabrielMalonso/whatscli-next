@@ -18,6 +18,10 @@ pub enum Next {
     TurnOn,
     /// The person says in which folder whatscli-next is.
     ChooseCli,
+    /// The runtime is the app's own, and older than the one that it has now.
+    Restart,
+    /// The phone took this computer out, and can link it again.
+    Relink,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,13 +40,25 @@ pub fn ssh(host: &str, reason: String) -> Help {
     }
 }
 
-/// `directory` is the account's own, on its machine.
+/// WhatsApp said that this computer is out of the account, whose chats stay here.
+pub fn out() -> Help {
+    Help {
+        reason: "O celular desligou este computador.".to_owned(),
+        command: None,
+        next: Some(Next::Relink),
+    }
+}
+
+/// `directory` is the account's own, on its machine. `is_own`: the app turned its runtime on.
 pub fn runtime(
     settings: &AccountSettings,
     directory: &str,
     fault: &Fault,
     trouble: Option<Trouble>,
+    is_own: bool,
 ) -> Help {
+    // Whoever has it only in the app knows no command.
+    let is_of_app = is_own || settings.added_here;
     let host = match &settings.place {
         Place::Local(_) => None,
         Place::Remote { host, .. } => Some(host.as_str()),
@@ -61,6 +77,11 @@ pub fn runtime(
         command: None,
         next: Some(next),
     };
+    let again = |reason: &str| Help {
+        reason: format!("{reason} Remova a conta e adicione de novo."),
+        command: None,
+        next: None,
+    };
     match (fault, host) {
         (Fault::NotRunning | Fault::Closed, Some(host)) => Help {
             reason: format!(
@@ -74,12 +95,22 @@ pub fn runtime(
             Some(Trouble::NoCli) => own("Falta o whatscli-next neste computador.", Next::ChooseCli),
             Some(Trouble::NoNode) => own("Falta o Node.js 24 neste computador.", Next::TurnOn),
             Some(Trouble::Failed) => own("Não foi possível ligar a conta.", Next::TurnOn),
-            _ if is_missing(Path::new(directory)) || trouble == Some(Trouble::NoAccount) => cli(
-                "Não há conta do CLI nesse caminho. Confira o arquivo de contas ou, se a conta ainda não existe, inicie e pareie pelo CLI.",
-                "start",
-            ),
+            _ if is_missing(Path::new(directory)) || trouble == Some(Trouble::NoAccount) => {
+                if is_of_app {
+                    again("As conversas desta conta não estão mais neste computador.")
+                } else {
+                    cli(
+                        "Não há conta do CLI nesse caminho. Confira o arquivo de contas ou, se a conta ainda não existe, inicie e pareie pelo CLI.",
+                        "start",
+                    )
+                }
+            }
             _ => own("A conta está desligada.", Next::TurnOn),
         },
+        (Fault::NotPaired, None) if is_of_app => again("Esta conta está sem número."),
+        (Fault::Outdated, None) if is_own => {
+            own("A conta está ligada com uma versão antiga.", Next::Restart)
+        }
         (Fault::NotPaired, _) => cli(
             "O runtime está rodando, mas nenhum número foi pareado nele.",
             "pair qr",

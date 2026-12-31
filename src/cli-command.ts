@@ -112,6 +112,14 @@ export function commandOf(
           'Use pair qr or pair code --phone INTERNATIONAL_DIGITS',
         );
       break;
+    case 'relink':
+      only('phone', 'cancel');
+      command = {
+        command: action,
+        phone: required(values.phone, 'phone'),
+        ...(values.cancel ? { cancel: true } : {}),
+      };
+      break;
     case 'media': {
       const wanted = positionals[1];
       if (wanted === 'delete-all') {

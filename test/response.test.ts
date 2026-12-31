@@ -552,9 +552,11 @@ test('compact status summarizes observability and omits the timed issue history'
       captureCompleteness: 'unknown',
     });
     assert.equal('issueHistory' in compact, false);
+    assert.equal('relink' in compact, false);
     const {
       observability: _observability,
       issueHistory: _issueHistory,
+      relink: _relink,
       ...rest
     } = object(response.data);
     for (const [field, value] of Object.entries(rest))

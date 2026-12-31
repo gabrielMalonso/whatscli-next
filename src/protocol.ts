@@ -542,6 +542,7 @@ export function parseCommand(value: Record<string, unknown>): Command {
     case 'pair-qr':
     case 'pair-code':
     case 'unlink':
+    case 'relink':
       return pairingCommand(value.command, value);
     case 'send': {
       const jid = recipientJid(string(value.jid, 'jid'));

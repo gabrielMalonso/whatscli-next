@@ -44,6 +44,12 @@ pub(crate) enum PowerCommand<'a> {
     PairCode {
         phone: &'a str,
     },
+    /// Links again the account with this number, which the phone took this computer out of.
+    Relink {
+        phone: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cancel: Option<bool>,
+    },
 }
 
 /// A runtime that the app turned on.
@@ -102,6 +108,11 @@ impl Told {
             recovery.attempt > 1
                 && recovery.reason.as_deref() == Some("connection-lost-or-timed-out")
         })
+    }
+
+    /// A command that it does not know, from before it existed.
+    pub fn is_unknown(&self) -> bool {
+        self.code.as_deref() == Some("INVALID_ARGUMENT")
     }
 
     pub fn is_out(&self) -> bool {

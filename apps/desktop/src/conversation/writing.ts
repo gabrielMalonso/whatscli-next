@@ -715,6 +715,8 @@ export class Writing extends Listeners {
 export class Writings {
   private readonly accounts = new Map<string, Writing>();
   private readonly online = new Map<string, boolean>();
+  /** The accounts that the phone took this computer out of. */
+  private readonly out = new Set<string>();
   private readonly act: Act;
   private readonly call: Call;
   private readonly options: Omit<Options, 'online'>;
@@ -754,10 +756,15 @@ export class Writings {
 
   readonly receive = (event: BridgeEvent): void => {
     if (event.type !== 'changed')
-      for (const { account, status, online } of event.type === 'state'
+      for (const { account, status, online, next } of event.type === 'state'
         ? [event]
-        : event.accounts)
+        : event.accounts) {
+        // Linked again, the account sends nothing of before by itself.
+        if (this.out.delete(account) || next === 'relink')
+          this.accounts.get(account)?.giveUp();
+        if (next === 'relink') this.out.add(account);
         this.reach(account, status === 'connected' && !!online);
+      }
     if (isChange(event)) void this.accounts.get(event.account)?.check();
   };
 }

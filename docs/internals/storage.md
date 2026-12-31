@@ -24,7 +24,7 @@ SQLite belongs exclusively to the single runtime. Responsibilities are split acr
 - `store-types.ts`: shared public/internal projection types.
 - `store-classify.ts`: pure message/incoming/person-message classification helpers.
 - `store-codec.ts`: pinned Baileys protobuf JSON serialization and enum recovery. `decode` gives what the SDK's reviver gives for any JSON text, but calls it only for texts that may have bytes; if a new SDK accepts another form of bytes, `MAY_HAVE_BYTES` changes with it. Login credentials and Signal keys do not take that path: `decodeAuth` gives the reviver to `JSON.parse`, in `Store.getMany`, in `Store.get` for the category `auth`, and in the copies the runtime makes for the SDK.
-- `auth.ts`: Signal/auth key persistence (batched `getMany` reads and transactional `set` writes).
+- `auth.ts`: Signal/auth key persistence (batched `getMany` reads and transactional `set` writes). `replace` changes the credentials of an account that is [linked again](overview.md#linking-the-same-account-again), in one transaction.
 
 The classes in these files receive only the functions they need, never the `Store` itself.
 

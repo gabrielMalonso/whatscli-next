@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Act, ActionCommand, Call } from '../bridge.ts';
+import { accountState } from '../account.fixture.ts';
 import { readMessages } from './message.ts';
 import type { Message } from './message.ts';
 import { withOutgoing } from './outgoing.ts';
@@ -460,6 +461,36 @@ test('a text refused after the two addresses separated is checked like any other
     writing.notice(pn)!,
     /se separaram. A resposta foi cancelada.*Não enviada: o número/,
   );
+});
+
+test('what waited goes back to the box when the phone took the computer out', async () => {
+  const asked: string[] = [];
+  const act: Act = async (_, { key }) => {
+    asked.push(key);
+    return returned();
+  };
+  const writings = new Writings(act, async () => null);
+  const state = (online: boolean, next: 'relink' | null) =>
+    writings.receive({ type: 'state', ...accountState('1', { online, next }) });
+  const writing = writings.of('1');
+  const send = (text: string) => {
+    writing.write(pn, text);
+    writing.send(pn, () => null);
+  };
+  state(false, null);
+  send('antes');
+  state(false, 'relink');
+  assert.equal(writing.draft(pn)!.text, 'antes');
+  // Written while it was out, from the list of all accounts.
+  send('durante');
+  state(false, null);
+  state(true, null);
+  await new Promise((done) => setTimeout(done));
+  assert.deepEqual(asked, []);
+  assert.equal(writing.draft(pn)!.text, 'durante');
+  send('depois');
+  await new Promise((done) => setTimeout(done));
+  assert.equal(asked.length, 1);
 });
 
 test('two accounts with the same contact share nothing', async () => {

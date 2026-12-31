@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import type { Server } from 'node:net';
 import { join } from 'node:path';
@@ -7,8 +7,13 @@ import type { Account, Command } from './account.ts';
 import { until } from './until.ts';
 
 /** It says "conta inventada, de um teste", and links nothing. */
-const png =
-  'iVBORw0KGgoAAAANSUhEUgAAAJQAAACUCAYAAAB1PADUAAAAAklEQVR4AewaftIAAATjSURBVO3BQW4cSRAEwfDC/P/LvjzmqYBGJylRG2b4JVVLTqoWnVQtOqladFK16KRq0UnVopOqRSdVi06qFp1ULTqpWnRSteikatFJ1aKTqkWfvATkJ6mZgNyoeQLIE2pugNyouQHyk9S8cVK16KRq0UnVok+WqdkEZBOQJ9TcALlRs0nNJiCbTqoWnVQtOqla9Mk3A/KEmifUTEBu1ExAJjVvqLkBcqPmCSBPqPlOJ1WLTqoWnVQt+uSXA3IDZFLzBJAbNROQSc2Nmn/JSdWik6pFJ1WLPvnl1NwAmYBMap5QMwG5AfJ/clK16KRq0UnVok++mZqfBOQNIJOaCciNmgnIDZBJzRNq/iYnVYtOqhadVC36ZBmQnwRkUjMBmdRMQCY1E5BJzQTkCTUTkCeA/M1OqhadVC06qVqEX/KLAXlCzRtAnlDzf3JSteikatFJ1aJPXgIyqZmA3KiZgDyhZgIyqXkCyKTmRs0EZALyhJoJyKTmBsikZgJyo+aNk6pFJ1WLTqoWfbIMyKRmAvKEmhsgk5oJyI2aGyBPqJmAPAHkBsgbaiYgm06qFp1ULTqpWvTJMjUTkBsgk5oJyKRmUjMBmdS8oeYGyBNqJiCTmhsgk5obIDdqNp1ULTqpWnRSteiTH6ZmAnKj5gbIpOYGyI2aN9RMQCYgk5oJyCY1P+mkatFJ1aKTqkWfLAMyqZmAPAHkRs0EZFJzo+YGyI2aCcik5gk1N0CeADKpmYBMat44qVp0UrXopGrRJy+p2QRkUvMGkEnNBGRSc6NmAnID5Ak1E5BJzd/spGrRSdWik6pF+CWLgExqngByo+YJIDdqJiCTmgnIE2omIG+omYBMam6A3Kh546Rq0UnVopOqRfglPwjIE2omIDdqngAyqZmATGomIJOaJ4DcqJmATGreADKpeeOkatFJ1aKTqkWf/OWATGomIBOQJ9Q8AeQJIJOaTUAmNTdAvtNJ1aKTqkUnVYs++cPUTEAmNROQSc0E5EbNBGRSc6NmArJJzRNqJiCTmknNdzqpWnRSteikahF+yQtAJjUTkEnNBGRSMwGZ1ExAbtQ8AeQNNW8AmdRMQG7U/EknVYtOqhadVC3CL/lBQCY1E5BJzXcC8oSaGyCTmieATGqeAPKGmjdOqhadVC06qVr0yTIgk5on1ExAJjU3QH4SkBsgbwDZpGYCsumkatFJ1aKTqkX4Jb8YkE1qboDcqJmATGomIJOaJ4BMaiYgT6h546Rq0UnVopOqRZ+8BOQnqXlCzRtAbtRMQG6APAFkUnMD5Ak1m06qFp1ULTqpWvTJMjWbgDyhZgIyqbkB8oaaCcikZgJyo+YJNU8AmdS8cVK16KRq0UnVok++GZAn1DyhZgIyqZmA3Kh5Asik5g0gm4BMar7TSdWik6pFJ1WLPvnlgExqJiA3at5Qc6PmCTU3QG6ATGomIJOaTSdVi06qFp1ULfrkH6dmAjIBmdS8AeQJNW+omYBMQCY1E5BJzRsnVYtOqhadVC365Jup+U5qboBMam6APKHmCTUTkEnNBGRS84SaCcikZtNJ1aKTqkUnVYs+WQbkJwF5Asik5kbNn6TmNzmpWnRSteikahF+SdWSk6pFJ1WLTqoWnVQtOqladFK16KRq0UnVopOqRSdVi06qFp1ULTqpWnRSteikatF/+TpDQTUk2nsAAAAASUVORK5CYII=';
+const png = readFileSync(
+  join(
+    import.meta.dirname,
+    '../../crates/fictional-server/src/relinking.png.txt',
+  ),
+  'utf8',
+).trim();
 
 /** What the phone did with the QR, or with the code. */
 /** `unreached`: WhatsApp cannot be reached, and nothing is linked. */

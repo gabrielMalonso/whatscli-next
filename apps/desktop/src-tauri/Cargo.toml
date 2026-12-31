@@ -16,11 +16,12 @@ tauri = { version = "=2.13.1", default-features = false, features = ["wry", "x11
 rfd = { version = "=0.18.0", default-features = false, features = ["gtk3"] }
 whatscli-bridge = { path = "../crates/bridge" }
 
-# Notifications, and Cmd+Q. Tauri already brings all but the last.
+# Notifications, Cmd+Q, and where the app runs from. Tauri already brings all but the second.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "=0.6.2"
+libc.workspace = true
 objc2 = "=0.6.5"
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSEvent"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSAlert", "NSApplication", "NSEvent", "NSResponder"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSBundle", "NSError", "NSNotification", "NSOperation", "NSSet", "NSString", "NSUserDefaults"] }
 objc2-user-notifications = { version = "=0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 

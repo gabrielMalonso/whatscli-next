@@ -11,6 +11,8 @@ mod full_screen;
 mod look;
 #[cfg(target_os = "macos")]
 mod notify;
+#[cfg(target_os = "macos")]
+mod place;
 mod spelling;
 
 use std::path::PathBuf;
@@ -667,6 +669,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    if place::must_move() {
+        return;
+    }
     tauri::Builder::default()
         .setup(setup)
         .on_window_event(|window, event| {
@@ -727,6 +733,9 @@ fn main() {
             accounts::pairing_code,
             accounts::stop_pairing,
             accounts::finish_pairing,
+            accounts::relink,
+            accounts::relinking_code,
+            accounts::stop_relinking,
             send_media,
             media,
             cancel_media,

@@ -35,13 +35,40 @@ node dist/src/cli.js resync
 
 ## Automatic retries vs intervention
 
-- **Auto-retry codes**: `408` (timeout or connection lost, including a server `<stream:error>` without a code), `428` (closed), `503` (unavailable), `515` (restart required, min 1s delay). Backoff: `1, 2, 4, 8, 16, 30s` (capped at `30s`, unlimited attempts). It begins again after `open`, and after a pairing QR, so the QRs that follow the last one of a connection come after 1 second. Never resets credentials or requests new pairing.
+- **Auto-retry codes**: `408` (timeout or connection lost, including a server `<stream:error>` without a code), `428` (closed), `503` (unavailable), `515` (restart required, min 1s delay). Backoff: `1, 2, 4, 8, 16, 30s` (capped at `30s`, unlimited attempts). It begins again after `open`, and after a pairing QR, so the QRs that follow the last one of a connection come after 1 second. Never resets credentials or requests new pairing: only [`relink`](#linking-the-account-again), asked by a person, does.
 - **What waits for a connection**: changes of archive, read and pin that WhatsApp did not confirm are [tried again](../user/chat-state.md#changes-that-wait-for-whatsapp) on the next one, and after a restart. No send is.
 - **Silence**: an open connection that brings nothing for 15 seconds is asked for a sign of life, and one that then brings nothing for 15 more is ended with `408` and retried with normal backoff. So a connection that died without a word is noticed in 15 to 30 seconds. The SDK can then take up to 30 seconds more to close it, and until then `status` still says `open`.
 - **Handshake timeout**: sockets that do not report `open`, `close`, or a pairing QR within **4 minutes** are ended with `reason: "handshake-timeout"` and retried with normal backoff.
 - **Intervention-required codes** (stop auto-retry): `401` (`logged-out`), `403` (`forbidden`), `405` (`client-version-rejected`), `411` (`multidevice-mismatch`), `440` (`session-replaced`), `500` (`bad-session`), or any unknown/missing code (`unknown-disconnect`).
 - **WhatsApp Web version (`405`)**: before connecting and during retry backoff, the daemon fetches the live version from `https://web.whatsapp.com/sw.js` (10s timeout), falling back to the last live or bundled version (`status.data.waVersion`). On `405`, it re-fetches and schedules one retry only if WhatsApp advertises a newer version.
 - **Manual `reconnect`**: cancels pending retries, waits for full transport cleanup, and shares one replacement across concurrent calls. Refused in `offline`/`stopping` mode or after `socket-creation-failed`/`socket-end-failed` (restart required).
+
+## Linking the account again
+
+When the phone takes this computer out (**Linked devices → Log out**, or 14 days without the phone), `recovery.reason` is `logged-out` and `status.data.relink` is `{"state": "available", "ended": null}`. The history, the kept media and the settings stay. With the person at the phone:
+
+```sh
+node dist/src/cli.js relink --phone 12025550100     # the number of this account
+node dist/src/cli.js pair qr                        # once status has qrAvailable: true
+node dist/src/cli.js relink --phone 12025550100 --cancel
+```
+
+`pair code --phone 12025550100` works in place of `pair qr`. An agent runs `relink` only when a person asks for it.
+
+| `data.relink`                 | Meaning                                                                                                                     |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| absent or `null`              | WhatsApp did not say that the account is out. `relink` is refused with `not-logged-out`; an older runtime has no such field |
+| `{state: "available", ended}` | It can be asked for. `ended` says why the last try of this run came to nothing                                              |
+| `{state: "waiting"}`          | The QR is there, or comes. The next one takes the place of one that ended                                                   |
+| `{state: "offline"}`          | WhatsApp was not reached twice in a row. It goes on trying                                                                  |
+| `{state: "linking"}`          | The phone confirmed the same number. The account connects next, and `relink` is `null`                                      |
+
+- **Only the same number.** Another one is refused before it is linked: `ended` is `other-number`, and nothing changed. A person who changed the number of their account needs another data directory.
+- **Until the phone confirms, nothing changes.** After `--cancel`, a stop or a crash the account is as it was, and `relink` can be asked for again, once the runtime connected and WhatsApp said it again. Too late, `--cancel` answers `cancelled: false`.
+- **Other values of `ended`**: `unattended` (nobody asked for the QR for 5 minutes), `socket-creation-failed`, `socket-end-failed` (stop and start the runtime), or a [code that stops the retries](#automatic-retries-vs-intervention).
+- **Changes that waited are not sent.** An archive, read or pin of before ends as `stopped`, with `account-relinked`.
+
+[How it works](../internals/overview.md#linking-the-same-account-again).
 
 ## Receive continuity and protocol signals
 
