@@ -240,6 +240,8 @@ pub enum Fault {
     CliOutdated,
     /// The runtime of the new account did not turn on.
     NotStarted,
+    /// No place in the home directory leaves room for the path of a socket.
+    HomeTooLong,
     NotAPhone,
     /// WhatsApp gave no code for that number.
     NoCode,
@@ -289,6 +291,7 @@ impl Fault {
             Self::NoNode => "NO_NODE",
             Self::CliOutdated => "CLI_OUTDATED",
             Self::NotStarted => "NOT_STARTED",
+            Self::HomeTooLong => "HOME_TOO_LONG",
             Self::NotAPhone => "NOT_A_PHONE",
             Self::NoCode => "NO_CODE",
             Self::Refused(code) | Self::Contact(code) => code,
@@ -338,6 +341,7 @@ impl Fault {
             Self::NoNode => "Falta o Node.js 24 neste computador.",
             Self::CliOutdated => "Atualize o whatscli-next deste computador.",
             Self::NotStarted => "Não foi possível ligar a conta nova.",
+            Self::HomeTooLong => "O caminho da sua pasta pessoal é longo demais.",
             Self::NotAPhone => "Use o número com o código do país.",
             Self::NoCode => "O WhatsApp não deu um código para esse número.",
             Self::TooManyWaits | Self::Refused(_) | Self::Contact(_) => {
