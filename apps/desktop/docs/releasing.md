@@ -2,7 +2,7 @@
 
 One command makes a version of the app, tests it and publishes it on GitHub. It runs on the owner's Mac, and not in GitHub Actions (owner, 2026-12-31): the keys of Apple stay on that Mac, GitHub keeps no secret, and nobody waits for a macOS machine there.
 
-Nothing is out yet, and no page links to a download: the first version waits until the app knows how to update itself, and for the word of the owner.
+Nothing is out yet, and no page links to a download: the first version waits for [the key of the updates](#the-key-of-the-updates) and for the word of the owner.
 
 ## A version
 
@@ -11,7 +11,9 @@ Nothing is out yet, and no page links to a download: the first version waits unt
 3. **On the Mac**, on the commit of `main` that goes out, with what the [disk image](disk-image.md#making-it) asks for and `gh` signed in:
 
    ```sh
-   NOTARY_KEY=/path/of/the/key.p8 NOTARY_KEY_ID=… NOTARY_ISSUER=… pnpm app:release --notes notes.md
+   export NOTARY_KEY=/path/of/the/key.p8 NOTARY_KEY_ID=… NOTARY_ISSUER=…
+   export UPDATE_KEY=~/.whatsnext/updates.key   # and UPDATE_KEY_PASSWORD, if it has one
+   pnpm app:release --notes notes.md
    ```
 
    It is now out for who tests, as a pre-release.
@@ -34,18 +36,19 @@ The tag is `app-v0.2.0`: the CLI, in the same repository, has a version of its o
 
 The first problem stops it.
 
-1. **The start.** No file outside the commit, a commit of `main` whose "All checks" passed, a number larger than any that was used, `gh` with permission to publish, no draft left behind, and no other release that GitHub could call the latest.
+1. **The start.** No file outside the commit, a commit of `main` whose "All checks" passed, a number larger than any that was used, `gh` with permission to publish, no draft left behind, no other release that GitHub could call the latest, and both halves of [the key of the updates](#the-key-of-the-updates), which must go together.
 2. **The image**, from [`pnpm app:dmg`](disk-image.md), with the dependencies of the lock files. Then what a Mac asks of a download: the notarization of the image and of the app copied out of it, its signature, and its number.
 3. **The signed app, with the database of an older version.** It opens with an invented account and must read its chats, bring the database to this version and end in order ([the test](../e2e/README.md#the-app-with-its-runtime-inside)). It uses a home of its own and no network, and macOS keeps it out of the real accounts. A window opens for some seconds.
-4. **The draft.** The files go to a draft, which nobody else sees, come back, and must be the same, by their SHA-256, and pass step 2 again. Only then the draft becomes a pre-release.
+4. **[What the updates need](#what-the-updates-need).** The signature must be of the key inside the app, `latest.json` must say what the files are, and the app that comes out of the package passes the last part of step 2.
+5. **The draft.** The files go to a draft, which nobody else sees, come back, and must be the same, by their SHA-256, and pass steps 2 and 4 again. Only then the draft becomes a pre-release.
 
-`--promote` brings the files down again, compares them with the `SHA256SUMS` that went with them, repeats step 2, and changes only the mark on the release.
+`--promote` brings the files down again, compares them with the `SHA256SUMS` that went with them, repeats steps 2 and 4, and changes only the mark on the release.
 
 When something fails, there is at most a draft. The command says so, and how to remove it: it never removes one by itself. A version that is out is never changed: publish the next one.
 
 ## Over SSH
 
-There the keychain is locked, so `codesign` and `gh` fail. Do not unlock it. Give the command to the session with a screen, where it is open: the owner must be signed in on the Mac. From `apps/desktop`, in a shell that finds `node`, `pnpm`, `cargo` and `gh`, with the three variables exported and the whole path of the notes in `notes`:
+There the keychain is locked, so `codesign` and `gh` fail. Do not unlock it. Give the command to the session with a screen, where it is open: the owner must be signed in on the Mac. From `apps/desktop`, in a shell that finds `node`, `pnpm`, `cargo` and `gh`, with the variables exported and the whole path of the notes in `notes`:
 
 ```sh
 umask 077
@@ -64,6 +67,7 @@ cat > "$job/job.plist" <<END
 <key>NOTARY_KEY</key><string>$NOTARY_KEY</string>
 <key>NOTARY_KEY_ID</key><string>$NOTARY_KEY_ID</string>
 <key>NOTARY_ISSUER</key><string>$NOTARY_ISSUER</string>
+<key>UPDATE_KEY</key><string>$UPDATE_KEY</string>
 </dict>
 <key>StandardOutPath</key><string>$job/log</string>
 <key>StandardErrorPath</key><string>$job/log</string>
@@ -80,19 +84,33 @@ This is a rehearsal. To publish, take `--rehearse` out; `--promote` goes the sam
 
 Not with `launchctl submit`: that one runs a command again each time it ends.
 
-## What the updates will need
+## The key of the updates
 
-The app does not update itself yet. When it does, three more files go in the folder `upload` of `publish`, in `scripts/app-release.ts`, before `SHA256SUMS` is written. The draft, its check and `--promote` then take them as they are.
+The app takes a version only with a signature of this key. It is of Tauri, not of Apple, and only the owner has it. **Whoever installed the app gets no other version if it is lost, and there is no way to give the app another key but a new disk image by hand.**
 
-| File                       | What it is                                                                                                                                                                               |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `WhatsNext.app.tar.gz`     | The app that `pnpm app:dmg` leaves in `target/app-dmg/content`, after Apple's answer is in it                                                                                            |
-| `WhatsNext.app.tar.gz.sig` | Its signature by the key of the updates, which is of Tauri and not of Apple (`tauri signer`). That key also stays on the Mac. Without it, no installed app takes another version         |
-| `latest.json`              | The number, the notes, the date, and for `darwin-aarch64` the text of the signature and the address of the first file, which has the tag in it and so is known before the release is out |
+Make it once, on the Mac that publishes, from `apps/desktop`:
 
-Where the app looks:
+```sh
+mkdir -m 700 -p ~/.whatsnext
+pnpm tauri signer generate -w ~/.whatsnext/updates.key    # asks for a password: Enter twice for none
+chmod 600 ~/.whatsnext/updates.key
+```
 
-- **Everyone:** `latest.json` of the release that GitHub calls the latest one (`releases/latest/download/latest.json`). `--promote` is what changes it.
-- **Who tests:** GitHub never calls a pre-release the latest one, so this needs another address. The simplest is to ask the API for the list of releases and take the `latest.json` of the largest `app-v…`, pre-release or not: there is no second file to keep up to date.
+- **The private half**, `~/.whatsnext/updates.key`, stays on that Mac, outside of any repository, and a copy of what is in it goes to the app Senhas, with its password if it has one. No agent and no command prints it.
+- **The public half**, `~/.whatsnext/updates.key.pub`, is one line. It goes in `apps/desktop/src-tauri/updates.pub`, in a pull request. While that file is empty the app updates nothing, and nothing can be published.
+
+Never make it again. The keys of tests are others, and are thrown away.
+
+## What the updates need
+
+Three files go out with the image. The command makes them from the app that came out of it, already with Apple's answer, and they pass through the same draft, sums and checks.
+
+| File                       | What it is                                                                                                                                |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `WhatsNext.app.tar.gz`     | The app                                                                                                                                   |
+| `WhatsNext.app.tar.gz.sig` | Its signature by the key of the updates, with the number of the version in it                                                             |
+| `latest.json`              | The number, the notes, the date, and for `darwin-aarch64` the text of the signature and the address of the first file, with the tag in it |
+
+[The app looks](updating.md#what-leaves-this-computer) at `releases/latest/download/latest.json`, which `--promote` changes, or, for who tests, at the list of the releases.
 
 **A release of anything else is always a pre-release**, as [the font with the emoji](../src/fonts/README.md#the-emoji) is. As the latest one, it would hide the app from everyone. The command refuses to go on while there is one.

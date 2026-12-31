@@ -52,6 +52,7 @@ import { glances } from './peeking/all.ts';
 import { drawScrollbars } from './scrollbar.ts';
 import { PreferencesContext } from './settings/context.ts';
 import { dress, Preferences } from './settings/preferences.ts';
+import { update } from './updating/told.ts';
 import { followZoom } from './zoom.ts';
 import './theme.css';
 import './app.css';
@@ -201,6 +202,7 @@ subscribe(
     markings.forget(account);
     glances.forget(account);
   },
+  update.receive,
 )
   // Without them the app opens all the same.
   .then(() => readDrafts().then(writings.restore, () => {}))

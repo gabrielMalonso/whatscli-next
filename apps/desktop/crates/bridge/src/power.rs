@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use tokio::task::JoinSet;
 use tokio::time::sleep;
 
 use crate::cli::{Cli, Trouble, script_in, usual_places};
@@ -22,6 +23,9 @@ const ANSWER: Duration = Duration::from_secs(3);
 /// For one that is stopping to be gone, and then another can start.
 const STOPPING: Duration = Duration::from_secs(20);
 const AGAIN: Duration = Duration::from_millis(200);
+/// For one that stopped so that the app could change its version: some minutes in all.
+const RESUMES: u32 = 30;
+const RESUME_AGAIN: Duration = Duration::from_secs(5);
 /// For the runtime to reach WhatsApp before the account is unlinked.
 const ONLINE: Duration = Duration::from_secs(40);
 /// The runtime itself gives WhatsApp 20 s, and the connection 3 s to end.
@@ -70,6 +74,9 @@ struct Known {
     /// The name, for the CLI, of an account that was not added to its end, or the path of its
     /// directory. The next one to be added takes it.
     pairing: Option<String>,
+    /// The directories whose runtimes stopped only for the app to change its version. The app that
+    /// opens next turns them on again, whichever version it is.
+    paused: Vec<PathBuf>,
 }
 
 /// How a runtime says it is.
@@ -229,6 +236,52 @@ impl Power {
         let known = self.known();
         let mut started = known.started.iter();
         started.any(|one| one.directory == directory && Some(one.pid) == pid)
+    }
+
+    /// The runtimes that the app turned on, as it knows them: the directory and the process.
+    pub fn started(&self) -> Vec<(PathBuf, u64)> {
+        let known = self.known();
+        let started = known.started.iter();
+        started
+            .map(|one| (one.directory.clone(), one.pid))
+            .collect()
+    }
+
+    /// Asks these to stop, to turn them on again once the app has changed its version. That they
+    /// are to come back is on the disk before the first one hears of it: without that, none does.
+    pub async fn pause(self: &Arc<Self>, directories: Vec<PathBuf>) -> Result<(), Fault> {
+        self.change(|known| known.paused.clone_from(&directories))?;
+        let mut asked = JoinSet::new();
+        for directory in directories {
+            let power = self.clone();
+            asked.spawn(async move { power.off(&directory).await });
+        }
+        asked.join_all().await;
+        Ok(())
+    }
+
+    pub fn paused(&self) -> Vec<PathBuf> {
+        self.known().paused.clone()
+    }
+
+    /// Turns one of those on again. One that took too long to stop can still be on its way out.
+    pub async fn resume(self: &Arc<Self>, directory: &Path) {
+        for _ in 0..RESUMES {
+            // The person can turn the account off meanwhile.
+            if !self.paused().iter().any(|one| one == directory) {
+                return;
+            }
+            if self.on(directory).await != Err(Trouble::Failed) {
+                break;
+            }
+            sleep(RESUME_AGAIN).await;
+        }
+        self.resumed(directory);
+    }
+
+    pub fn resumed(&self, directory: &Path) {
+        // Not written, it is only turned on once more.
+        let _ = self.change(|known| known.paused.retain(|one| one != directory));
     }
 
     fn turn(&self, directory: &Path) -> Arc<tokio::sync::Mutex<()>> {

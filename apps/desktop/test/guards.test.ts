@@ -104,6 +104,9 @@ test('the interface has only the permissions listed here', () => {
         'allow-set-visible',
         'allow-set-waiting',
         'allow-set-open-chat',
+        'allow-about-app',
+        'allow-look-for-update',
+        'allow-restart-to-update',
         // The page is where the title bar of macOS was, so it says where the window is dragged and
         // where two clicks zoom it.
         'core:window:allow-start-dragging',
@@ -190,7 +193,7 @@ test('every window over the app is made of the same one', () => {
   );
 });
 
-test('the Rust side knows one address outside the runtimes, and one file talks to it', () => {
+test('the Rust side knows the addresses of Groq and of the versions of the app, and no other', () => {
   const sources = globSync('{crates/bridge,src-tauri}/src/**/*.rs')
     .sort()
     .map((path) => ({
@@ -207,16 +210,55 @@ test('the Rust side knows one address outside the runtimes, and one file talks t
         'crates/bridge/src/transcription.rs',
         'https://api.groq.com/openai/v1/audio/transcriptions',
       ],
+      [
+        'crates/bridge/src/updates.rs',
+        'https://github.com/gabrielMalonso/whatscli-next/releases',
+      ],
+      [
+        'crates/bridge/src/updates.rs',
+        'https://api.github.com/repos/gabrielMalonso/whatscli-next/releases',
+      ],
       // The development server, only in a development build.
       ['src-tauri/src/main.rs', 'http://localhost:1420/'],
     ],
   );
   assert.deepEqual(
     sources
-      .filter(({ code }) => /\bureq::|\bTcpStream\b/.test(code))
+      .filter(({ code }) =>
+        /\bureq::|\bTcpStream\b|\bagent\(|_updater::/.test(code),
+      )
       .map(({ path }) => path),
-    ['crates/bridge/src/transcription.rs'],
+    [
+      'crates/bridge/src/transcription.rs',
+      'crates/bridge/src/updates.rs',
+      'src-tauri/src/main.rs',
+      'src-tauri/src/updating.rs',
+    ],
   );
+});
+
+test('the app takes versions only from GitHub and by its own key, whatever is said as it runs', () => {
+  const [before, tests] = readFileSync(
+    'src-tauri/src/updating.rs',
+    'utf8',
+  ).split('#[cfg(test)]\nmod tests');
+  // As it is built, and `pnpm app:release` refuses both.
+  assert.deepEqual(
+    [...before!.matchAll(/env!\("(\w+)"\)/g)].map(([, name]) => name),
+    ['WHATSCLI_UPDATE_TEST_KEY', 'WHATSCLI_UPDATE_TEST_SERVER'],
+  );
+  assert.doesNotMatch(before!, /env::var/);
+  assert.equal(json('src-tauri/tauri.conf.json').plugins, undefined);
+  const key = readFileSync('src-tauri/updates.pub', 'utf8').trim();
+  const [, test] = /TEST_KEY: &str =\s*"([^"]+)"/.exec(tests!) ?? [];
+  assert.ok(test);
+  assert.notEqual(key, test);
+  // Empty until the owner makes it: then the app updates nothing.
+  if (key)
+    assert.match(
+      Buffer.from(key, 'base64').toString(),
+      /^untrusted comment: [^\n]*\n[\w+/]{56}\n?$/,
+    );
 });
 
 test('style sheets take letters and corners from the theme', () => {

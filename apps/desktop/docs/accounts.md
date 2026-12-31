@@ -51,6 +51,7 @@ Someone chose "Sair" for this computer on the phone, or the phone was not used f
 - **Nothing starts with the computer.** WhatsApp takes out a linked device after [30 days without use](https://faq.whatsapp.com/378279804439436/), and all of them when the phone itself is not used for more than 14 days.
 - **It runs `start` of the CLI, without other options.** An account that needs `--allow-jid` or `--offline` must be turned on outside, before the app opens, or be off in the app.
 - **It never makes an account in a directory that has none**, such as a mistyped one, but in the one of an account that is being added.
+- **When the app [changes its version](updating.md#the-change)**, what it turned on from inside itself stops and comes back, also the accounts with "Continuar com o app fechado". Their directories are in `paused`, in the same file, until they are on again.
 - **A runtime that stops while the app is open stays off**, because someone can be upgrading it. "Ligar" turns it on.
 - **While something is being sent**, an account is neither turned off nor removed. When the app ends then, that runtime goes on to finish it, and stops the next time the app ends.
 - **Removing deletes no history.** The data directory of the account stays as it is, with its messages, media and old credentials.

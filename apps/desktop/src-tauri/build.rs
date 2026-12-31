@@ -36,6 +36,9 @@ fn main() {
         "set_visible",
         "set_waiting",
         "set_open_chat",
+        "about_app",
+        "look_for_update",
+        "restart_to_update",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("the app's configuration is valid");

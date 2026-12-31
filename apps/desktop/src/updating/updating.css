@@ -1,0 +1,48 @@
+.updating {
+  display: flex;
+  flex: 1;
+  gap: var(--space);
+  align-items: baseline;
+  justify-content: end;
+  min-width: 0;
+  color: var(--text-soft);
+  font-size: var(--font-size-small);
+
+  > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Also in `.tools`, whose buttons are icons. */
+  > button {
+    flex: none;
+    width: auto;
+    height: auto;
+    padding: calc(var(--space) / 2) 0;
+    border: 0;
+    background: none;
+    color: var(--main);
+    font-weight: var(--font-weight-strong);
+  }
+}
+
+.about {
+  .option > [role='status'] {
+    color: var(--text-soft);
+  }
+
+  .official {
+    padding: calc(var(--space) * 2) 0;
+    color: var(--text-soft);
+
+    > button {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      text-decoration: underline;
+    }
+  }
+}
