@@ -2,7 +2,7 @@
 
 One command makes a version of the app, tests it and publishes it on GitHub. It runs on the owner's Mac, and not in GitHub Actions (owner, 2026-12-31): the keys of Apple stay on that Mac, GitHub keeps no secret, and nobody waits for a macOS machine there.
 
-Nothing is out yet, and no page links to a download: the first version waits for the word of the owner.
+The first version, 0.1.0, is out for who tests since 2026-12-31. No page links to a download yet: that waits for the word of the owner.
 
 ## A version
 
