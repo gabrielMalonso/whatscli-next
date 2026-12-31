@@ -353,19 +353,22 @@ export function Failed({
     <>
       <h2>{title}</h2>
       <p role="alert">{problem ?? reason}</p>
-      <button
-        type="button"
-        className="go"
-        disabled={busy}
-        onClick={() => {
-          if (!missing) return onAgain();
-          void run(async () => {
-            if (await chooseCli()) onAgain();
-          });
-        }}
-      >
-        {missing ? 'Escolher a pasta' : 'Tentar de novo'}
-      </button>
+      {/* Another try would end the same. */}
+      {code !== 'HOME_TOO_LONG' && (
+        <button
+          type="button"
+          className="go"
+          disabled={busy}
+          onClick={() => {
+            if (!missing) return onAgain();
+            void run(async () => {
+              if (await chooseCli()) onAgain();
+            });
+          }}
+        >
+          {missing ? 'Escolher a pasta' : 'Tentar de novo'}
+        </button>
+      )}
     </>
   );
 }
