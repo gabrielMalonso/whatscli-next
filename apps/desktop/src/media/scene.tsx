@@ -50,6 +50,8 @@ export type Scene = {
   chat: Chat | null;
   /** Whether this is a list apart from the conversation, which has photos and videos together. */
   apart: boolean;
+  /** Of files that still wait to be sent: takes one of them out. */
+  takeOut?: (message: Message) => void;
 };
 export const SceneContext = createContext<Scene | null>(null);
 export const useScene = (): Scene => useContext(SceneContext)!;
@@ -178,10 +180,13 @@ export function Failure({
   );
 }
 
-/** It came whole and of a known type, but this system could not draw or play it. */
+/** What is not seen here of a file that waits to be sent still leaves. */
+export const goesWhole = 'Ao enviar, vai o arquivo inteiro.';
+
+/** It is whole and of a known type, but this system could not draw or play it. */
 export const Unplayable = () => (
   <span className="trouble" role="status">
-    Não abriu aqui. Veja no celular.
+    Não abriu aqui. {useScene().takeOut ? goesWhole : 'Veja no celular.'}
   </span>
 );
 

@@ -8,25 +8,33 @@ import {
 } from 'react';
 import type { CSSProperties, RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { whenLabel } from '../conversation/message.ts';
+import { size, whenLabel } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { PeopleContext, Text } from '../conversation/Text.tsx';
 import { IconButton } from '../list/IconButton.tsx';
 import { ownJid } from '../list/pictures.ts';
 import { SaveFile } from '../media/Document.tsx';
 import { useImage } from '../media/image.tsx';
-import { fileNameOf, inPlace, sightOf } from '../media/look.ts';
-import { Thumbnail, useScene } from '../media/scene.tsx';
+import {
+  duration,
+  fileNameOf,
+  inPlace,
+  isPdf,
+  sightOf,
+} from '../media/look.ts';
+import { Thumbnail, closeOver, useScene } from '../media/scene.tsx';
 import { enlarge } from './enlarge.ts';
 import type { Zoom } from './enlarge.ts';
 import { Film } from './Film.tsx';
 import type { Reel } from './Film.tsx';
 import { Frame } from './Frame.tsx';
+import { goBack } from './grow.ts';
 import { Others } from './Others.tsx';
+import { Plain } from './Plain.tsx';
+import { Book } from './Reading.tsx';
 
-export { Frame } from './Frame.tsx';
-export { Plain } from './Plain.tsx';
 export { Reading } from './Reading.tsx';
+export { Waiting } from './Waiting.tsx';
 
 /** Who sent it. */
 function From({ message }: { message: Message }) {
@@ -45,7 +53,24 @@ function From({ message }: { message: Message }) {
 const When = ({ timestamp }: Message) =>
   timestamp && <time>{whenLabel(timestamp * 1000, new Date())}</time>;
 
-/** One photo or video over the app, and the others that are loaded in this chat, or in a list. */
+const Measures = ({ media }: Message) => (
+  <span className="size">
+    {[media!.seconds !== null && duration(media!.seconds), size(media!.bytes)]
+      .filter(Boolean)
+      .join(' · ')}
+  </span>
+);
+
+/** Whether an arrow is of what is read: to its sides, or to select. */
+const staysIn = ({ shiftKey }: KeyboardEvent): boolean => {
+  const sheet = document.querySelector('.viewer :is(.pages, .desk, .cells)');
+  return !!sheet && (shiftKey || sheet.scrollWidth > sheet.clientWidth);
+};
+
+/**
+ * One photo or video over the app, and the others that are loaded in this chat, or in a list. Or
+ * one of the files that wait to be sent, and then a PDF and a text are among them.
+ */
 export function Viewer({
   first,
   onClose,
@@ -53,7 +78,7 @@ export function Viewer({
   first: string;
   onClose: () => void;
 }) {
-  const { messages, go, apart } = useScene();
+  const { messages, go, apart, takeOut } = useScene();
   const [key, setKey] = useState(first);
   const [moved, setMoved] = useState<'older' | 'newer' | null>(null);
   /** A click on a video starts it, here or where it was opened from. The arrows do not. */
@@ -65,10 +90,13 @@ export function Viewer({
   const zoomRef = useRef<Zoom>(null);
   const percentRef = useRef<HTMLButtonElement>(null);
   // Newest first, so the one before is further on.
-  const sights = messages().filter(sightOf);
+  const sights = takeOut ? messages() : messages().filter(sightOf);
   const at = sights.findIndex((message) => message.key === key);
   const message = sights[at];
-  const isVideo = message && sightOf(message) === 'video';
+  const sight = message && sightOf(message);
+  const isVideo = sight === 'video';
+  const pdf = sight === null && isPdf(message!.media!);
+  const among = sights.length > 1;
   const goTo = (index: number, click = false) => {
     const next = sights[index];
     if (!message || !next || index === at) return;
@@ -87,6 +115,7 @@ export function Viewer({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Tab') tabbedRef.current = true;
+      if (event.key.startsWith('Arrow') && staysIn(event)) return;
       if (event.key === 'ArrowLeft') turn(1);
       else if (event.key === 'ArrowRight') turn(-1);
     };
@@ -105,6 +134,8 @@ export function Viewer({
         .querySelector<HTMLElement>('.viewer figure')
         ?.focus({ preventScroll: true });
   }, [key, isVideo]);
+  // A file alone takes all of the width.
+  const arrows = sight !== null || among;
   const caption = message?.text && (
     <figcaption>
       <Text text={message.text} mentions={message.mentions} />
@@ -112,34 +143,74 @@ export function Viewer({
   );
   return (
     <Frame
-      name={isVideo ? 'Vídeo' : 'Foto'}
+      name={
+        takeOut && message
+          ? fileNameOf(message.media!)
+          : isVideo
+            ? 'Vídeo'
+            : 'Foto'
+      }
+      className={[
+        sight === null && 'reading',
+        pdf && 'pdf',
+        takeOut && among && 'among',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       title={
         message && (
           <>
-            {inPlace(message) === 'document' ? (
+            {takeOut || inPlace(message) === 'document' ? (
               <span className="file" dir="auto">
                 {fileNameOf(message.media!)}
               </span>
             ) : (
               <From message={message} />
             )}
-            <When {...message} />
+            {takeOut ? <Measures {...message} /> : <When {...message} />}
           </>
         )
       }
-      save={message && <SaveFile message={message} />}
+      save={
+        message &&
+        (takeOut ? (
+          <IconButton
+            name={`Tirar ${fileNameOf(message.media!)}`}
+            title="Tirar"
+            icon="trash"
+            onClick={(event) => {
+              // The second click of two is not for the next one.
+              if (event.detail > 1) return;
+              if (among) goTo(at ? at - 1 : 1);
+              else {
+                goBack(
+                  event.currentTarget.closest('dialog')!,
+                  undefined,
+                  false,
+                );
+                closeOver(event);
+              }
+              takeOut(message);
+            }}
+          />
+        ) : (
+          <SaveFile message={message} />
+        ))
+      }
       small={{ key, inPanel: apart }}
-      rests={message !== undefined && (!isVideo || playing)}
-      {...(message && { onGo: () => go(message.id!) })}
+      rests={sight === 'photo' || (isVideo && playing)}
+      {...(message && !takeOut && { onGo: () => go(message.id!) })}
       onClose={onClose}
     >
-      <IconButton
-        name="Anterior"
-        icon="back"
-        className="before only-icon"
-        disabled={!message || at === sights.length - 1}
-        onClick={() => goTo(at + 1)}
-      />
+      {arrows && (
+        <IconButton
+          name="Anterior"
+          icon="back"
+          className="before only-icon"
+          disabled={!message || at === sights.length - 1}
+          onClick={() => goTo(at + 1)}
+        />
+      )}
       {message && isVideo ? (
         <Film
           key={key}
@@ -152,6 +223,10 @@ export function Viewer({
           tabbedRef={tabbedRef}
           caption={caption}
         />
+      ) : pdf ? (
+        <Book key={key} message={message!} />
+      ) : message && !sight ? (
+        <Plain key={key} message={message} />
       ) : message ? (
         <figure key={key} data-moved={moved}>
           <Large message={message} zoomRef={zoomRef} percentRef={percentRef} />
@@ -160,14 +235,16 @@ export function Viewer({
       ) : (
         <p className="trouble">Não está mais na conversa.</p>
       )}
-      <IconButton
-        name="Próxima"
-        icon="forward"
-        className="after only-icon"
-        disabled={at <= 0}
-        onClick={() => goTo(at - 1)}
-      />
-      {message && !isVideo && (
+      {arrows && (
+        <IconButton
+          name="Próxima"
+          icon="forward"
+          className="after only-icon"
+          disabled={at <= 0}
+          onClick={() => goTo(at - 1)}
+        />
+      )}
+      {sight === 'photo' && (
         <div className="bar" role="group" aria-label="Zoom">
           <IconButton
             name="Diminuir"
@@ -191,9 +268,7 @@ export function Viewer({
           />
         </div>
       )}
-      {message && sights.length > 1 && (
-        <Others sights={sights} at={at} onPick={pick} />
-      )}
+      {message && among && <Others sights={sights} at={at} onPick={pick} />}
     </Frame>
   );
 }

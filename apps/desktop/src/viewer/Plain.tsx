@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { size } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
-import { SaveFile } from '../media/Document.tsx';
-import { fileNameOf, plainOf } from '../media/look.ts';
+import { plainOf } from '../media/look.ts';
 import {
   Arriving,
   Failure,
@@ -11,8 +10,9 @@ import {
   useScene,
 } from '../media/scene.tsx';
 import { decode, mostBytes } from './decode.ts';
-import { Frame } from './Frame.tsx';
+import { hearScroll } from './keys.ts';
 import { tableOf } from './table.ts';
+import { Whole } from './Whole.tsx';
 import './plain.css';
 
 type Read = ReturnType<typeof decode> & {
@@ -37,20 +37,13 @@ const missing = ({ table, cut, bytes }: Read): string | null =>
       : null;
 
 /** A text or a CSV over the app, only to read. What is in it is drawn as letters, and nothing else. */
-export function Plain({
-  message,
-  onClose,
-}: {
-  message: Message;
-  onClose: () => void;
-}) {
-  const { files, go } = useScene();
+export function Plain({ message }: { message: Message }) {
+  const { files } = useScene();
   const file = useFile(message, 'text', true);
   const blob = file?.state === 'held' ? file.blob : null;
   const [read, setRead] = useState<Read | null>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const media = message.media!;
-  const name = fileNameOf(media);
   const isTable = plainOf(media) === 'table';
   useEffect(() => {
     if (!blob) return;
@@ -60,15 +53,13 @@ export function Plain({
       here = false;
     };
   }, [blob, isTable]);
-  // The keys that scroll are of what has the keyboard, which can be a button around it.
   useEffect(() => {
+    if (!sheet.current) return;
     if (document.activeElement?.matches('body, .viewer .shuts'))
-      sheet.current?.focus();
-    const onKeyDown = ({ key }: KeyboardEvent) => {
-      if (/^(Arrow|Page|Home$|End$)/.test(key)) sheet.current?.focus();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+      sheet.current.focus();
+    const listening = new AbortController();
+    hearScroll(sheet.current, listening.signal);
+    return () => listening.abort();
   }, [read]);
   const refused =
     file?.state === 'failed' && file.code === 'MEDIA_TYPE'
@@ -78,22 +69,11 @@ export function Plain({
         : null;
   const left = read && missing(read);
   return (
-    <Frame
-      name={name}
-      className="reading"
-      title={
-        <span className="file" dir="auto">
-          {name}
-        </span>
-      }
-      save={<SaveFile message={message} />}
-      onGo={() => go(message.id!)}
-      onClose={onClose}
-    >
+    <>
       {refused ? (
         <div className="trouble">
           <span role="status">{refused}</span>
-          <SaveFile message={message} />
+          <Whole message={message} />
         </div>
       ) : file?.state === 'failed' ? (
         <Failure
@@ -118,10 +98,10 @@ export function Plain({
       {left && (
         <div className="bar">
           <span role="status">{left}</span>
-          <SaveFile message={message} />
+          <Whole message={message} />
         </div>
       )}
-    </Frame>
+    </>
   );
 }
 

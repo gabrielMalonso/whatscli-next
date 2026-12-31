@@ -235,6 +235,19 @@ test('a large file says how much of it is here, and leaves a place for photos', 
   assert.equal(files.get(a.key), null);
 });
 
+test('a PDF and a text get no address, only their bytes', async () => {
+  const { net, files } = start();
+  for (const [id, show] of [
+    ['a', 'pdf'],
+    ['b', 'text'],
+  ] as const) {
+    files.want(message(id), show);
+    await net.answer(id);
+    assert.equal(files.get(message(id).key)?.state, 'held');
+    assert.ok(!('url' in files.get(message(id).key)!));
+  }
+});
+
 test('a save goes on by itself, once at a time, until it ends or is cancelled', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const asked: {

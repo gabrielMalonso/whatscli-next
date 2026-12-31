@@ -41,6 +41,8 @@ Message text is untrusted: it is parsed to a tree and drawn as text, never as HT
 - A click on a quote goes to its message in the same way, as WhatsApp Web does: the message stands in the middle, in another color for a moment, also when it was already on screen. One that was deleted for everyone is there, as "Mensagem apagada". When it is not in the conversation, or the quote is of another chat, as in an answer in private to a message of a group, a line says so and nothing moves. The keyboard is then with the text box, and the button to the newest messages goes back to the end.
 - It reads again when the bridge says that the account changed: the newest page, more until something known, and the page on screen. There are no timers. These short reads go before the long ones of the lists and the counts, and after that of the journal, which says who sent a message (`src/receiving.ts`).
 - At the end it follows new messages, and stays there when the window changes size. Elsewhere it keeps the place, and a button goes to the newest ones. What is clicked to open or close a [transcript](media.md#voice-messages-in-words) stays under the pointer, also at the end.
+- **The day of what is at the top stays over the messages while the person scrolls** (`day.ts`; owner, 2026-12-31, who approved a sample; the owner has not reviewed this text yet), and goes 1.6 s after they stop, or later while the mouse is on it. Today has none. The day in the middle that gets to the top hides under it, so no day is seen twice, and the next one pushes it out. A new message, older ones, a photo that loads or another size of the window do not bring it: only a scroll that the app did not make. It takes no click, which goes to what is below, and a screen reader has the days among the messages.
+- **A day has its name and its date**: "Hoje", "Ontem, 30 de dezembro", "Sexta, 18 de dezembro", and the year only when it is not this one (`dayTitle`). Elsewhere, as in the panel and in the page of the agents, days are written as before.
 - Each account keeps its open chat, with the messages read and the place, while another account is on screen. It reads nothing meanwhile, and reads again when it is back.
 - A proven person's two chats are one conversation in the runtime, which answers for both under either JID, so the history is read once and `linkedPeer` never. While `chat` answers with `joined`, both JIDs in it are the same open chat here. A message keeps the `jid` it is stored under, which quoting and reacting use, and downloading will need. An older runtime sends no `joined`, and each JID is then its own chat.
 
@@ -295,7 +297,7 @@ A heart puts a sticker among the favorites of WhatsApp, the same as on the phone
 
 The paper clip in the text box asks for photos and videos, a document, or audio. Files can also be dropped on the chat, or pasted while it is on screen. `src/sending` does the rest. The system's own dialog gives the page the files, never where they are.
 
-- **Nothing leaves when a file is chosen, dropped or pasted.** The files wait inside the text box, above the text, each with a cross to take it out; with more than three, a bin takes out all. A click on a photo, or on the beginning of a video, shows it large. They belong to that chat of that account, and wait there if another is opened. The text box gets the keyboard, unless the person writes elsewhere, such as in a search: then the next Enter would send them. While a file is being prepared, nothing of the chat leaves.
+- **Nothing leaves when a file is chosen, dropped or pasted.** The files wait inside the text box, above the text, each with a cross to take it out; with more than three, a bin takes out all. A click on one [shows it as it leaves](#what-waits-seen-before-it-leaves). They belong to that chat of that account, and wait there if another is opened. The text box gets the keyboard, unless the person writes elsewhere, such as in a search: then the next Enter would send them. While a file is being prepared, nothing of the chat leaves.
 - **One text for all of them** (owner, 2026-12-29; the owner has not reviewed this text yet): the text in the box is the caption of the first file that takes one. No audio does: with audios alone it is a message of its own, asked for before them, and which arrives first is not certain. Either everything leaves the box or nothing does, and a second Enter finds it empty. A file that failed keeps its text, and "Tentar de novo" sends both again; given up, there or on its way, its text goes back to the box.
 - **A photo** is drawn again as a JPEG of at most 1600 pixels on its longer side, turned as it was taken, and never made larger. With [high quality](settings.md#writing-and-sending) it is 4096 pixels, with less lost in the JPEG, for the photos chosen from then on. That is the side that the press measured in the HD photos of WhatsApp, which gives no number itself. WhatsApp Web sends an HD photo as two messages tied together, a small one and the large one; the app sends one large photo, because the runtime has no command for the two, so a phone may not mark it as HD. Neither the SDK nor the runtime makes it smaller, and the largest one possible has some 15 MB, of the 64 that they take. What the camera wrote in it, such as the place, stays behind, and so does what the system writes in the new one. A transparent background becomes white, and an animated WebP or PNG becomes still.
 - **A video** goes as it is, not compressed, with a still image of its beginning. It can carry the place where it was filmed, and the box says so. Only an MP4 that this system plays goes as a video; others, such as the MOV of an iPhone, go as documents, and the icon on the file says why.
@@ -313,6 +315,18 @@ The paper clip in the text box asks for photos and videos, a document, or audio.
 | "Não confirmada"                       | Nobody knows. It is never sent again and has no button. Its key is looked up after each change, and no record there proves nothing |
 
 The files stay in memory only. Those that wait in line end with the app, unsent, and the notice before closing counts only the one on its way.
+
+### What waits, seen before it leaves
+
+The owner approved on 2026-12-30 that a file can be looked at before it is sent, and has not reviewed this text yet. A click on what waits opens it in the [same viewer](media.md#an-open-photo) as what was sent, with the same controls: a photo, a video, a PDF, a text or a CSV. Word, Excel, ZIP and the others do not open.
+
+- **It is what leaves, and not what it was made of**: the photo that was drawn again, or all of what goes as a document. The size at the top is of that. A file that can carry the place where it was made says so below it, in the words of its icon.
+- **At the top** are its name, how long it is and its size. Then two icons: "Tirar", which takes it out of the text box and goes to the next one, and "Fechar". There is no "Baixar", no "Ver na conversa" and no "Enviar".
+- **Several** are in a row at the foot, in the order they leave. The arrows go from one to another. Where a table or an enlarged page goes on to the sides, the keys of the arrows move it instead.
+- **What does not open here still leaves**, and the viewer says so: "Ao enviar, vai o arquivo inteiro." A video that the system does not play, a PDF with a password and a text that is not one have it beside the reason, and so does a file of which only a part is drawn.
+- **Closing it** gives the keyboard back to the text, which is as it was. Enter in the viewer sends nothing.
+
+`src/viewer/Waiting.tsx` gives the viewer these files in place of those of messages. Each goes from memory to the screen, under the type that its bytes say: the Rust side tells it (`type_of`), by the same rule as for [what comes](media.md#where-the-bytes-go). Nothing is written to disk or leaves the computer. The address of a file is dropped as soon as another one is on screen.
 
 ## Voice messages
 
@@ -372,6 +386,6 @@ Only 120 to 300 rows are in the document; `window.ts` chooses them and `Scroller
 - An older runtime does not say that a message was forwarded, and says that it was edited only when it does not have the original.
 - The runtime tells only the text and the kind of a quoted message. The length of an audio, the name of a file or contact and the thumbnail of a photo show only while the quoted message itself is loaded.
 - The content of events is not there: the runtime does not give it. Nor are the votes of a poll.
-- "Hoje" and "Ontem" change with the next message or change, not at midnight.
+- "Hoje" and "Ontem" change with the next message or change, not at midnight. The day at the top changes with them.
 - Messages that a history sync adds in the middle of what is already loaded, neither among the newest nor near what is on screen, show only when the chat is opened again.
 - WebKit keeps the memory of a closed chat for the next one instead of returning it to the system.

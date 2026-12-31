@@ -22,7 +22,7 @@ Only Linux has a WebDriver for the app. It needs `WebKitWebDriver` (`webkit2gtk-
 
 ## The app with its runtime inside
 
-`app-bundle.ts` opens what `pnpm app:bundle` makes, with an empty `PATH` and an empty home, and there the real runtime turns on, answers and stops, over an invented account. On macOS it also opens the app from a disk image, where it must only say to move it. It is not one of `pnpm e2e`, because it needs the dependencies of the CLI and a Node.js of 55 MB. CI runs it on a machine of its own on Linux, and on macOS after a merge.
+`app-bundle.ts` opens what `pnpm app:bundle` makes, with an empty `PATH` and an empty home, and there the real runtime turns on, answers and stops, over an invented account. It also gives the app the database of a runtime of 2026-12-08, [`support/old-database.sql`](support/old-database.sql), the oldest one that can be opened: its chats must be there, and it must become one of this version. When a change to the schema needs more than a new table or index, add one of the version before it. On macOS it also opens the app from a disk image, where it must only say to move it. [`pnpm app:release`](../docs/releasing.md) runs it over the signed app. It is not one of `pnpm e2e`, because it needs the dependencies of the CLI and a Node.js of 55 MB. CI runs it on a machine of its own on Linux, and on macOS after a merge.
 
 The app starts that runtime as always, so it would reach for WhatsApp: run it without a network. On macOS the test does that by itself. On Linux it refuses to run with one:
 
@@ -67,6 +67,6 @@ scenario(
 - `holdAnswersTo('send')`: the app hears only when the test calls the function that this returns, or only the first bytes of a file until then;
 - `down()` and `up()`: the runtime goes away and comes back.
 
-`world.pressClose()` is the close button of the window. `world.saved` has what is in the folder of the downloads, which is of the test. `world.answerSave('Enter')` accepts the same folder in the system's save dialog, which opens only when the settings ask for the place. `page.inFrame(2, …)` looks inside the viewer of a PDF. `world.film(box, …)` looks at the pixels of a part of the window again and again, with the time of each look, for what only the screen knows, such as which frame of a sticker is drawn.
+`world.pressClose()` is the close button of the window. `world.saved` has what is in the folder of the downloads, which is of the test. `world.answerSave('Enter')` accepts the same folder in the system's save dialog, which opens only when the settings ask for the place. `account.fileIs(book(3))` gives every file that is brought the bytes of an invented PDF, from `support/pdf.ts`. `world.film(box, …)` looks at the pixels of a part of the window again and again, with the time of each look, for what only the screen knows, such as which frame of a sticker is drawn.
 
 `account.commands` has everything the app asked for, in order, such as the downloads of a photo. A `download` that asks the phone for the file counts as an action. A new command that only reads goes in the list of `support/account.ts`.

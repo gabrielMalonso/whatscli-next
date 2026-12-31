@@ -51,6 +51,7 @@ export class Account {
   /** Each open connection of the app, and what it asked for. */
   private readonly sockets = new Map<Socket, Command | null>();
   private cut: string | null = null;
+  private file: Buffer | null = null;
   private held: {
     which: (command: Command) => boolean;
     after: number;
@@ -153,6 +154,11 @@ export class Account {
     this.cut = command;
   }
 
+  /** Every file that is brought has these bytes from now on, whatever the message says of it. */
+  fileIs(bytes: Buffer): void {
+    this.file = bytes;
+  }
+
   /**
    * Answers to these commands wait for the function it returns, though the runtime did it. About
    * `after` bytes of each one come before.
@@ -191,6 +197,8 @@ export class Account {
       this.commands.push(command);
       if (this.visits.explain(this.number, command)) this.seen.push(command);
       this.sockets.set(client, command);
+      if (this.file && command.command === 'download')
+        return void this.give(command, this.file, client);
       const lost = this.cut === command.command;
       if (lost) this.cut = null;
       const answers = connect(this.target);
@@ -203,6 +211,22 @@ export class Account {
       else if (this.held?.which(command)) hold(answers, client, this.held);
       else answers.pipe(client);
     });
+  }
+
+  /** The lines of the runtime around the bytes of the test, which go in one block. */
+  private async give(
+    command: Command,
+    bytes: Buffer,
+    client: Socket,
+  ): Promise<void> {
+    const answer = await this.ask(command);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(bytes.length);
+    client.write(answer.slice(0, answer.indexOf('\n') + 1));
+    client.write(Buffer.concat([length, bytes, Buffer.alloc(4)]));
+    const { id } = command;
+    const data = { bytes: bytes.length, sha256: '0'.repeat(64) };
+    client.end(`${JSON.stringify({ id, ok: true, data })}\n`);
   }
 
   /**

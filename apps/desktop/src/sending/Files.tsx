@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import type { ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { size } from '../conversation/message.ts';
 import { IconButton } from '../list/IconButton.tsx';
 import { Icon } from '../list/icons.tsx';
 import { Paper } from '../media/Card.tsx';
 import { duration, paperOf } from '../media/look.ts';
 import { useViewer } from '../viewer/ready.ts';
-import { mediaOf } from './attached.ts';
+import { mediaOf, opens } from './attached.ts';
 import type { Attached } from './attached.ts';
 import type { Shipping, Tray } from './shipping.ts';
 import './sending.css';
@@ -32,31 +32,6 @@ const measures = ({ seconds, blob }: Attached): string =>
     .filter(Boolean)
     .join(' · ');
 
-/** A photo as it goes, or the beginning of a video, over the app. */
-function Large({ file, onClose }: { file: Attached; onClose: () => void }) {
-  const viewer = useViewer();
-  if (!viewer) return null;
-  return (
-    <viewer.Frame
-      name={file.name}
-      className="reading"
-      title={
-        <>
-          <span className="file" dir="auto">
-            {file.name}
-          </span>
-          <span className="size">{measures(file)}</span>
-        </>
-      }
-      onClose={onClose}
-    >
-      <figure>
-        <img draggable={false} src={file.picture!.url} alt={file.name} />
-      </figure>
-    </viewer.Frame>
-  );
-}
-
 /** One file, with what the person should know before sending it. */
 function One({
   file,
@@ -69,20 +44,15 @@ function One({
 }) {
   const { kind, name, picture, note, place, seconds } = file;
   const media = mediaOf(file);
-  const body: ReactNode = picture ? (
-    <button
-      type="button"
-      className="look"
-      aria-label={`Ver ${name}`}
-      onClick={onShow}
-    >
+  const body = picture ? (
+    <>
       <img draggable={false} src={picture.url} alt="" />
       {kind === 'video' && (
         <span className="length">
           <Icon name="play" /> {seconds !== null && duration(seconds)}
         </span>
       )}
-    </button>
+    </>
   ) : (
     <>
       {kind === 'audio' ? <Icon name="audio" /> : <Paper media={media} />}
@@ -96,7 +66,18 @@ function One({
   );
   return (
     <li className={picture ? 'one' : 'one sheet'} title={name}>
-      {body}
+      {opens(file) ? (
+        <button
+          type="button"
+          className="look"
+          aria-label={`Ver ${name}`}
+          onClick={onShow}
+        >
+          {body}
+        </button>
+      ) : (
+        body
+      )}
       {note && (
         <span className="risk" title={note}>
           <Icon name={place ? 'place' : 'info'} label={note} />
@@ -122,16 +103,21 @@ export function Files({
   tray,
   shipping,
   jid,
-  onRemoved,
+  onGone,
 }: {
   tray: Tray;
   shipping: Shipping;
   jid: string;
-  /** The button that had the keyboard is gone. */
-  onRemoved: () => void;
+  /** What had the keyboard is gone. */
+  onGone: () => void;
 }) {
-  const [large, setLarge] = useState<Attached | null>(null);
+  const [shown, show] = useState<string | null>(null);
+  const viewer = useViewer();
   const { items, preparing } = tray;
+  const remove = (id: string) => {
+    shipping.remove(jid, id);
+    onGone();
+  };
   const places = items.filter(({ place }) => place).length;
   return (
     <>
@@ -144,11 +130,9 @@ export function Files({
           <One
             key={file.id}
             file={file}
-            onShow={() => setLarge(file)}
-            onRemove={() => {
-              shipping.remove(jid, file.id);
-              onRemoved();
-            }}
+            // Now, so that a video has its player while the click lasts.
+            onShow={() => flushSync(() => show(file.id))}
+            onRemove={() => remove(file.id)}
           />
         ))}
         {preparing > 0 && (
@@ -165,7 +149,7 @@ export function Files({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 shipping.empty(jid);
-                onRemoved();
+                onGone();
               }}
             />
           </li>
@@ -180,7 +164,23 @@ export function Files({
             : `${places} vão inteiros: podem levar o lugar onde foram feitos.`}
         </p>
       )}
-      {large && <Large file={large} onClose={() => setLarge(null)} />}
+      {shown !== null && viewer && (
+        <viewer.Waiting
+          items={items}
+          blobOf={(id) =>
+            shipping.tray(jid)!.items.find((file) => file.id === id)!.blob
+          }
+          onTakeOut={remove}
+        >
+          <viewer.Viewer
+            first={shown}
+            onClose={() => {
+              show(null);
+              onGone();
+            }}
+          />
+        </viewer.Waiting>
+      )}
     </>
   );
 }

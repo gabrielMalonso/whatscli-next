@@ -1,6 +1,7 @@
 import type { FileRequest } from '../bridge.ts';
 import type { MediaInfo } from '../conversation/message.ts';
 import { oneLine } from '../list/text.ts';
+import { opensHere } from '../media/look.ts';
 import type { Voice } from '../recording/recordings.ts';
 import type { Film, Picture } from './picture.ts';
 
@@ -234,6 +235,11 @@ export const mediaOf = (file: Attached): MediaInfo => ({
   sticker: null,
   sound: file.kind === 'sticker' && file.sound === 'goes',
 });
+
+/** Whether it opens over the app before it leaves. */
+export const opens = (file: Attached): boolean =>
+  file.picture !== null ||
+  (file.kind === 'document' && opensHere(mediaOf(file)));
 
 /** WhatsApp shows no text with an audio. */
 export const takesText = ({ kind }: Attached): boolean => kind !== 'audio';

@@ -5,7 +5,6 @@ import { size } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { IconButton } from '../list/IconButton.tsx';
 import { Icon } from '../list/icons.tsx';
-import { SaveFile } from '../media/Document.tsx';
 import { duration } from '../media/look.ts';
 import type { Size } from '../media/look.ts';
 import {
@@ -16,6 +15,7 @@ import {
   useScene,
 } from '../media/scene.tsx';
 import { Playing, step, turn } from '../media/Video.tsx';
+import { Whole } from './Whole.tsx';
 
 /** What the person does with an open video from outside of it. */
 export type Reel = { play: () => void };
@@ -144,7 +144,7 @@ export function Film({
                 <button type="button" onClick={begin}>
                   Tentar de novo
                 </button>
-                <SaveFile message={message} />
+                <Whole message={message} />
               </div>
             ) : url ? null : !asked ? (
               <button

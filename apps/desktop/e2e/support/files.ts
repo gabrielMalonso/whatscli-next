@@ -55,3 +55,33 @@ export async function choose(
     width,
   );
 }
+
+/** The same, for documents with these bytes. */
+export async function chooseDocuments(
+  page: Page,
+  files: readonly { name: string; type?: string; bytes: Buffer | string }[],
+): Promise<void> {
+  await page.run(
+    (files) => {
+      const given = new DataTransfer();
+      for (const { name, type, bytes } of files)
+        given.items.add(
+          new File(
+            [Uint8Array.from(atob(bytes), (byte) => byte.charCodeAt(0))],
+            name,
+            { type },
+          ),
+        );
+      const box = document.querySelector<HTMLInputElement>(
+        'input[aria-label="Escolher: Documento"]',
+      )!;
+      box.files = given.files;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+    files.map(({ name, type = '', bytes }) => ({
+      name,
+      type,
+      bytes: Buffer.from(bytes).toString('base64'),
+    })),
+  );
+}

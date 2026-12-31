@@ -11,7 +11,7 @@ import { Document } from './Document.tsx';
 import { requestOf } from './files.ts';
 import { followIn } from './following.ts';
 import { useImage } from './image.tsx';
-import { inPlace, isPdf, ratioOf, sightOf } from './look.ts';
+import { inPlace, ratioOf, sightOf } from './look.ts';
 import {
   SceneContext,
   Thumbnail,
@@ -144,10 +144,8 @@ function Over({
   if (!opened || !viewer) return null;
   return sightOf(opened) ? (
     <viewer.Viewer first={opened.key} onClose={onClose} />
-  ) : isPdf(opened.media!) ? (
-    <viewer.Reading message={opened} onClose={onClose} />
   ) : (
-    <viewer.Plain message={opened} onClose={onClose} />
+    <viewer.Reading message={opened} onClose={onClose} />
   );
 }
 

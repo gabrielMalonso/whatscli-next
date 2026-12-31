@@ -391,6 +391,13 @@ export async function bringMedia(
   return new Blob([answer.subarray(0, end)], { type });
 }
 
+/** The type of a file of this computer, by the same rule: from its first bytes, or from all of a text. */
+export const typeOf = (
+  show: MediaRequest['show'],
+  bytes: ArrayBuffer,
+): Promise<string> =>
+  invoke('type_of', bytes, { headers: { show: JSON.stringify(show) } });
+
 /** Saves the file in the folder of the downloads, or where the person chooses. False when they chose no place. */
 export function saveMedia(
   account: string,
@@ -602,10 +609,6 @@ export const setSnoozed = (
   jids: readonly string[],
   until: Pick<Snooze, 'until' | 'incoming' | 'activity'> | null,
 ): Promise<Snooze[]> => invoke('set_snoozed', { account, jids, until });
-
-/** Must be done before a frame goes to that address, each time; and with null once it is closed. */
-export const openDocument = (url: string | null): Promise<void> =>
-  invoke('open_document', { url });
 
 /** Ends the transfer with that ticket, if it still runs. */
 export const cancelMedia = (ticket: string): void =>

@@ -1,6 +1,5 @@
 {
   "name": "whatscli-desktop",
-  "version": "0.1.0",
   "private": true,
   "description": "WhatsNext desktop — a light window over running whatscli-next runtimes",
   "license": "MIT",
@@ -14,6 +13,7 @@
     "app:build": "node ../../scripts/queue.ts verify \"tauri build --no-bundle\"",
     "app:bundle": "node scripts/app-bundle.ts",
     "app:dmg": "node scripts/app-dmg.ts",
+    "app:release": "node scripts/app-release.ts",
     "fictional": "cargo run --quiet -p fictional-server --",
     "dev": "vite",
     "build": "vite build",
@@ -35,6 +35,7 @@
   "dependencies": {
     "@sapphi-red/web-noise-suppressor": "0.4.2",
     "@tauri-apps/api": "2.13.0",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

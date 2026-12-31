@@ -25,6 +25,8 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 #[cfg(target_os = "macos")]
 use tauri::AppHandle;
+use tauri::http::HeaderValue;
+use tauri::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE};
 use tauri::ipc::{Channel, InvokeBody, JavaScriptChannelId, Request, Response};
 use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{Manager, RunEvent, State, Webview, WebviewWindow, WebviewWindowBuilder, WindowEvent};
@@ -32,15 +34,16 @@ use whatscli_bridge::downloads::Downloads;
 use whatscli_bridge::transcription::{Transcriber, Untold, Words};
 use whatscli_bridge::{
     AccountState, Bridge, Event, Failed, Fault, Lasts, MediaRequest, Mute, Options, Preferences,
-    Progress, Sent, Snooze, Until, copies, links, saved, settings,
+    Progress, Sent, Show, Snooze, Until, links, saved, settings,
 };
 #[cfg(target_os = "macos")]
 use whatscli_bridge::{News, NewsSink, Status};
 
 /// How long the end of the app waits for actions on their way, before the tunnels close.
 const LAST_ACTIONS: Duration = Duration::from_secs(2);
-/// How long that end may take to remove the copies of documents that the system's viewer left.
-const LAST_COPIES: Duration = Duration::from_secs(1);
+/// What a script that runs apart from the page may do: load only the app's own, and WASM.
+const WORKER_POLICY: HeaderValue =
+    HeaderValue::from_static("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'");
 
 /// What the interface hears. `accounts` comes first, with all of them.
 #[derive(Clone, Serialize)]
@@ -96,9 +99,6 @@ struct Shell {
     /// The app hides once its window is out of full screen.
     #[cfg(target_os = "macos")]
     hiding: AtomicBool,
-    /// The address of the document about to be shown. The only one a frame may go to, once.
-    document: Arc<Mutex<Option<String>>>,
-    copies: copies::Copies,
     downloads: Downloads,
     transcriber: Arc<Transcriber>,
 }
@@ -187,13 +187,22 @@ async fn media(
     let media = bridge.media(&account, ticket, request, arrived).await?;
     // A file to save is not for the page.
     let mimetype = media.mimetype.ok_or(Fault::MediaType)?;
-    if mimetype == "application/pdf" {
-        shell.copies.brought(&media.bytes);
-    }
     let mut answer = media.bytes;
     answer.extend_from_slice(mimetype.as_bytes());
     answer.push(mimetype.len() as u8);
     Ok(Response::new(answer))
+}
+
+/// The type of a file that the person chose and did not send, by the rule of those that come. Its
+/// bytes are the body: the first ones, or all of a text.
+#[tauri::command]
+async fn type_of(request: Request<'_>) -> Result<&'static str, Failure> {
+    let show = request.headers().get("show");
+    let show: Option<Show> = show.and_then(|show| serde_json::from_slice(show.as_bytes()).ok());
+    let (Some(show), InvokeBody::Raw(bytes)) = (show, request.body()) else {
+        return Err(Fault::NotAllowed.into());
+    };
+    Ok(whatscli_bridge::type_of(show, bytes).ok_or(Fault::MediaType)?)
 }
 
 /// The interface no longer needs that file.
@@ -300,19 +309,6 @@ fn set_snoozed(
     until: Option<Until>,
 ) -> Result<Vec<Snooze>, Failure> {
     Ok(shell.bridge()?.snooze(account, jids, until)?)
-}
-
-/// Lets a frame go to this document, which the page is about to show. None when it was closed.
-#[tauri::command]
-fn open_document(shell: State<'_, Shell>, url: Option<String>) {
-    match url {
-        Some(_) => shell.copies.opened(),
-        None => shell.copies.closed(),
-    }
-    *shell
-        .document
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = url;
 }
 
 /// Opens a link of a message in the system's browser, because the person clicked on it. The app
@@ -586,10 +582,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let chosen = bridge
         .as_ref()
         .map_or_else(|_| Preferences::default(), Bridge::preferences);
-    let document = Arc::new(Mutex::new(None));
     app.manage(Shell {
-        document: document.clone(),
-        copies: copies::Copies::new(copies::viewer_folder()),
         // Beside the accounts, each in a file of its own.
         downloads: downloads::open(app, path.with_file_name("downloads.json")),
         transcriber: Arc::new(Transcriber::new(path.with_file_name("groq.key"))),
@@ -630,14 +623,20 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .initialization_script(look::say_zoom(chosen.zoom));
     let window = window
         // The window shows only the app itself, wherever a link points.
-        .on_navigation(move |url| {
-            let mut document = document.lock().unwrap_or_else(PoisonError::into_inner);
+        .on_navigation(|url| {
             url.scheme() == "tauri"
                 || (tauri::is_dev() && url.as_str().starts_with("http://localhost:1420/"))
-                || (url.scheme() == "blob"
-                    && document
-                        .take_if(|expected| expected == url.as_str())
-                        .is_some())
+        })
+        // Tauri gives a policy only to the page, and a worker takes none from it. PDF.js reads in
+        // one what anybody can have sent, so it has no network either.
+        .on_web_resource_request(|_, response| {
+            let headers = response.headers_mut();
+            if headers
+                .get(CONTENT_TYPE)
+                .is_some_and(|kind| kind.as_bytes().starts_with(b"text/javascript"))
+            {
+                headers.insert(CONTENT_SECURITY_POLICY, WORKER_POLICY);
+            }
         })
         // Without this the web view would give the page the camera too. The system still asks the
         // person for the microphone, where it does so.
@@ -645,7 +644,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             PermissionKind::Microphone => PermissionResponse::Allow,
             _ => PermissionResponse::Deny,
         })
-        // WebKit's menus and, on Linux, its PDF viewer have buttons that write to the disk.
+        // WebKit's menus can write to the disk.
         .on_download(|_, _| false)
         .build()?;
     #[cfg(target_os = "linux")]
@@ -738,13 +737,13 @@ fn main() {
             accounts::stop_relinking,
             send_media,
             media,
+            type_of,
             cancel_media,
             downloads::save_media,
             downloads::downloads_folder,
             downloads::choose_downloads,
             downloads::show_downloads,
             downloads::place_for_several,
-            open_document,
             open_link,
             transcribe,
             set_groq_key,
@@ -770,9 +769,6 @@ fn main() {
                 && let Ok(bridge) = &shell.bridge
             {
                 tauri::async_runtime::block_on(bridge.shutdown(LAST_ACTIONS));
-            }
-            if let Some(shell) = &shell {
-                shell.copies.remove(LAST_COPIES);
             }
             // Kept to the end of the process.
             std::mem::forget(saved::last_write());
