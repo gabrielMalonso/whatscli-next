@@ -252,7 +252,7 @@ test('with nothing installed, the app turns on the runtime inside it, talks to i
   );
   assert.equal(
     ranBy('-p', String(pid)).split(' --data-dir')[0],
-    `${here.own[0]} ${join(inside, 'daemon.js')}`,
+    `${here.own[0]} --optimize-for-size ${join(inside, 'daemon.js')}`,
   );
   assert.match(
     JSON.stringify(await here.cli(here.own, 'chats')),
