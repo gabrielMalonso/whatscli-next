@@ -48,6 +48,8 @@ const ACTIONS = new Set([
   'contact',
   'contacts',
   'messages',
+  'messages-since',
+  'message-days',
   'incoming',
   'search',
   'starred',

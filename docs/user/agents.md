@@ -30,6 +30,7 @@ node dist/src/cli.js chats --unread true --archived not-true --kind direct --inc
 node dist/src/cli.js contacts --query 'Example'
 node dist/src/cli.js messages --jid '12025550101@s.whatsapp.net' --limit 20
 node dist/src/cli.js messages --jid '12025550101@s.whatsapp.net' --has links --limit 20
+node dist/src/cli.js messages --jid '12025550101@s.whatsapp.net' --since 2026-12-18 --time-zone America/Sao_Paulo --limit 20
 node dist/src/cli.js incoming --jid '12025550101@s.whatsapp.net' --after 'FICTIONAL-IN-001' --limit 20
 node dist/src/cli.js resolve --phone '+12025550101'
 node dist/src/cli.js contact --jid '123450001@lid'
@@ -38,6 +39,7 @@ node dist/src/cli.js contact --jid '123450001@lid'
 - Always use `--archived not-true` for triage (`--archived false` hides chats with `archived: null`).
 - Triage with `--unread true`. Without it, the first page is ordered by activity and includes chats you have just answered, which can push out one still waiting.
 - Decide attention from `latestIncoming.id` vs the last incoming message you actually read (not `lastMessage.fromMe` alone). `latestIncoming` is the latest **stored** incoming message, which the guard checks; with `notNewestByTimestamp: true`, history sync stored it after newer messages. Still guard with its ID, not the newest-by-timestamp one.
+- To read from a date, use `messages --since DAY`, not `--offset` guesses; `messages --days YYYY-MM` says which days have something stored. Give the person's `--time-zone` when this machine may be in another one ([reading by date](history.md#reading-messages-messages-search)).
 - Re-read without `--max-text` if `textTruncated: true` and you need the full body.
 - Address only an exact observed JID or a `resolve` result with `data.status: "confirmed"` and non-null `data.jid`. Never address by name, LID digits, `contacts`, or shared cards. Inspect `mapping: "conflict"` with `contact --jid` before sending ([identity](identity.md)).
 - `joined` means the answer already covers both JIDs of one person: read, guard and mark it once, with either JID. Do not repeat it under `linkedPeer.jid`. A row's own `jid` is where that message is stored; use it for `--quote-id` and `react`, or name the person's number when the message is under the LID (the only way with `--allow-jid NUMBER`) ([identity](identity.md#one-person-one-conversation)).

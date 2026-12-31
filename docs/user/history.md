@@ -8,6 +8,8 @@ node dist/src/cli.js chat --jid '12025550101@s.whatsapp.net'
 node dist/src/cli.js messages --jid '12025550101@s.whatsapp.net' --limit 20 --max-text 400
 node dist/src/cli.js messages --jid '120363000000000001@g.us' --after 'FICTIONAL-MSG-001' --limit 20
 node dist/src/cli.js messages --jid '120363000000000001@g.us' --has documents --limit 20
+node dist/src/cli.js messages --jid '120363000000000001@g.us' --since 2026-12-18 --limit 20
+node dist/src/cli.js messages --jid '120363000000000001@g.us' --days 2026-12
 node dist/src/cli.js search --query 'example text' --jid '12025550101@s.whatsapp.net' --max-text 400
 node dist/src/cli.js group --jid '120363000000000001@g.us'
 node dist/src/cli.js group --jid '120363000000000001@g.us' --members
@@ -54,7 +56,14 @@ A person proven to have both a PN and a LID is [one row and one history](identit
   - `documents`: files sent as documents, with or without a caption.
   - `links`: a text or caption with an `http://` or `https://` address. `example.com` alone does not count.
 - **Pages of `--before` and `--has`**: while `truncated: true`, ask again with `--before <next>`. `next` is opaque: use it only like this, and only with the same database, because it does not outlive one that is made again. A page can have fewer messages than `--limit`, even none, and not be the last: one call reads at most 1,000 messages to find those asked for. They do not take `--offset` or `--after`.
-- `messages --jid JID --after MESSAGE_ID|none [--limit 20]`: oldest first by sender timestamp after the anchor, including own messages (`--offset` not allowed). Page with `--after <last-id>` while `truncated: true`. For incoming messages in **storage arrival order**, use [`incoming --after`](chat-state.md#read-what-arrived-after-a-message).
+- `messages --jid JID --since DAY|INSTANT [--time-zone IANA] [--limit 20]`: oldest first, from the start of a day (`2026-12-18`) or from an instant with its offset (`2026-12-18T09:00:00-03:00`, `...Z`), to the second. `--since 1970-01-01` begins at the first message with a date.
+  - **Newer ones**: while `truncated: true`, ask again with `--after <next>`. **Older ones**: `--before <before>`, whose pages go on with their own `next`; `before: null` means that nothing older is stored. Both are opaque, as the `next` of `--before` is, and between them no message is missing or repeated, also when several have the same second or the same ID.
+  - `since` in the answer is the instant it began from, in UTC.
+- `messages --jid JID --days YYYY-MM [--time-zone IANA]`: the days of that month with at least one message, by their numbers: `days: [1, 18]`. To read one, give `--since 2026-12-18` with the same time zone. One month at a time, from 1970 on, and no other option.
+  - A day counts when `messages` lists something of it, which can be only a reaction, a notice or a deleted message. A day that is absent has nothing **stored here**, and does not prove that WhatsApp had nothing. Messages without a date are of no day: `messages --after none` lists them first.
+- **Whose day**: a day is that of `--time-zone`, such as `America/Sao_Paulo`; without it, that of the machine where the command runs. On a server in UTC, name the person's. Days of 23 or 25 hours, or without a midnight, begin and end as the clocks there do.
+- **A runtime from before `--since` and `--days`** refuses them with `INVALID_ARGUMENT`, `Unknown command`: start it again with the current build.
+- `messages --jid JID --after MESSAGE_ID|NEXT|none [--limit 20]`: oldest first by sender timestamp after the anchor, including own messages (`--offset` not allowed). Page with `--after <last-id>` while `truncated: true`, but a reading that began with `--since` goes on with its `next`: inside one second, the two have different orders. For incoming messages in **storage arrival order**, use [`incoming --after`](chat-state.md#read-what-arrived-after-a-message).
 - `search --query TEXT [--jid JID]`: literal Unicode case-folded substring match on current message text and captions (`%` and `_` are literal). Excludes quotes, contact cards, deleted bodies, and private audit data.
 - `--max-text N` (or `WHATSCLI_MAX_TEXT=N`): truncates `text` and `quote.text` to `N` Unicode code points with `textTruncated: true` on `messages`, `incoming`, and `search`, and on the `lastMessage` of `chats --include last-message-text`, which is never longer than 160.
 

@@ -72,6 +72,7 @@ import { Contacts } from './store-contacts.js';
 import { ReadEvidence, covers, incrementMessages } from './store-evidence.js';
 import { MessageHistory } from './store-history.js';
 import { MessageRanges } from './store-ranges.js';
+import { DatedMessages } from './store-dated.js';
 import { StoredMessages } from './store-messages.js';
 import { OwnSendActivity } from './store-own-send.js';
 import { ChatPins } from './store-chat-pins.js';
@@ -169,6 +170,11 @@ export class Store {
     halves: (jid) => this.contacts.halves(jid),
     visibleMessage: (message) => this.stored.visibleMessage(message),
     deletion: (key) => this.stored.deletion(key),
+  });
+  readonly dated = new DatedMessages({
+    statement: (sql) => this.statement(sql),
+    knownPeer: (jid) => this.contacts.knownPeer(jid),
+    visibleMessage: (message) => this.stored.visibleMessage(message),
   });
   private readonly history = new MessageHistory({
     ...this.records,
