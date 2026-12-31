@@ -8,7 +8,8 @@ export type Show = MediaRequest['show'];
 export type File =
   /** With the bytes that are here so far. */
   | { state: 'waiting'; arrived: number }
-  | { state: 'ready'; url: string }
+  /** With the bytes too, because the page may read no address. */
+  | { state: 'ready'; url: string; blob: Blob }
   | Failed;
 export type Failed = { state: 'failed'; code: string; reason: string };
 
@@ -247,7 +248,7 @@ export class Files extends Listeners {
       );
       if (entry.ticket !== ticket) return;
       ({ size } = blob);
-      file = { state: 'ready', url: this.source.toUrl(blob) };
+      file = { state: 'ready', url: this.source.toUrl(blob), blob };
     } catch (error) {
       if (entry.ticket !== ticket) return;
       file = failureOf(error);

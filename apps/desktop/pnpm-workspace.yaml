@@ -1,2 +1,6 @@
 packages:
   - .
+
+# Only for PDF.js in Node.js, and native. The web view has a canvas of its own.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'

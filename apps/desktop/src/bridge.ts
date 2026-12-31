@@ -580,10 +580,6 @@ export const setSnoozed = (
   until: Pick<Snooze, 'until' | 'incoming' | 'activity'> | null,
 ): Promise<Snooze[]> => invoke('set_snoozed', { account, jids, until });
 
-/** Must be done before a frame goes to that address, each time; and with null once it is closed. */
-export const openDocument = (url: string | null): Promise<void> =>
-  invoke('open_document', { url });
-
 /** Ends the transfer with that ticket, if it still runs. */
 export const cancelMedia = (ticket: string): void =>
   void invoke('cancel_media', { ticket });
