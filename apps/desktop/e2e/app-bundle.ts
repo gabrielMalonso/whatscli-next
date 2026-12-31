@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -35,14 +36,10 @@ const repository = resolve(desktop, '../..');
 const app = join(
   resolve(desktop, process.env.CARGO_TARGET_DIR ?? 'target'),
   'release/bundle',
-  isMac ? 'macos/whatscli-desktop.app/Contents' : 'linux',
+  isMac ? 'macos/WhatsNext.app/Contents' : 'linux',
 );
 const executable = join(app, isMac ? 'MacOS' : 'bin', 'whatscli-desktop');
-const inside = join(
-  app,
-  isMac ? 'Resources' : 'lib/whatscli-desktop',
-  'runtime',
-);
+const inside = join(app, isMac ? 'Resources' : 'lib/WhatsNext', 'runtime');
 const number = '12025550199';
 
 type Status = { running: boolean; pid: number };
@@ -148,11 +145,11 @@ async function openOnLinux({ processes, root, home }: Place) {
 }
 
 /** Opens it without Finder, to give it an empty environment. */
-function openOnMac({ processes, root, home }: Place): () => void {
+function openOnMac({ processes, root, home }: Place, path = executable) {
   const rules = '(version 1)(allow default)(deny network-outbound (remote ip))';
   const { pid } = processes.start(
     '/usr/bin/sandbox-exec',
-    ['-p', rules, executable],
+    ['-p', rules, path],
     {
       PATH: '',
       HOME: home,
@@ -162,14 +159,31 @@ function openOnMac({ processes, root, home }: Place): () => void {
   );
   // As "Quit" in the Dock, which asks nothing.
   const quit = `ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier(${pid}).terminate`;
-  return () => {
-    execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', quit]);
+  return {
+    pid,
+    quit: () => {
+      execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', quit]);
+    },
   };
+}
+
+/** How wide each window of a process on macOS is. */
+function widthsOf(pid: number): number[] {
+  const list = `ObjC.import('CoreGraphics');
+    const all = $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0);
+    JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject(all))
+      .filter((one) => one.kCGWindowOwnerPID === ${pid})
+      .map((one) => one.kCGWindowBounds.Width))`;
+  return JSON.parse(
+    execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', list], {
+      encoding: 'utf8',
+    }),
+  );
 }
 
 test('with nothing installed, the app turns on the runtime inside it, talks to it and turns it off', async (context) => {
   const here = await place(context);
-  const quit = isMac ? openOnMac(here) : await openOnLinux(here);
+  const quit = isMac ? openOnMac(here).quit : await openOnLinux(here);
   const { pid } = await until(
     'the runtime',
     async () => {
@@ -221,5 +235,44 @@ test(
     assert.deepEqual([status.running, status.pid], [true, pid]);
     assert.equal(here.log().match(/"event":"startup"/g)?.length, 1);
     await here.cli(other, 'stop');
+  },
+);
+
+test(
+  'opened from a disk image, the app only says to move it, and turns nothing on',
+  { skip: !isMac && 'only macOS opens an app from there' },
+  async (context) => {
+    const here = await place(context);
+    const content = join(here.root, 'content');
+    const image = join(here.root, 'image.dmg');
+    const volume = join(here.root, 'volume');
+    cpSync(join(app, '..'), join(content, 'WhatsNext.app'), {
+      recursive: true,
+      verbatimSymlinks: true,
+    });
+    const make = ['create', '-srcfolder', content, '-format', 'UDRO', image];
+    execFileSync('/usr/bin/hdiutil', make);
+    execFileSync('/usr/bin/hdiutil', [
+      ...['attach', '-readonly', '-nobrowse', '-mountpoint', volume, image],
+    ]);
+    try {
+      const inImage = 'WhatsNext.app/Contents/MacOS/whatscli-desktop';
+      const { pid } = openOnMac(here, join(volume, inImage));
+      const widths = await until(
+        'the notice',
+        () => {
+          const all = widthsOf(pid);
+          return all.length > 0 && all;
+        },
+        30_000,
+      );
+      // The window of the app is never narrower than 480.
+      assert.ok(Math.max(...widths) < 480, `${widths}`);
+      assert.equal(existsSync(join(here.root, 'runtimes.json')), false);
+      assert.equal((await here.status()).running, false);
+    } finally {
+      here.processes.end();
+      execFileSync('/usr/bin/hdiutil', ['detach', '-force', volume]);
+    }
   },
 );
