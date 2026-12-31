@@ -96,7 +96,7 @@ Left out, on purpose:
 - **The fonts that PDF.js has for common names**, such as Helvetica and Times, 0.75 MB. The system's own take their place, so a line can look a little different.
 - **Color profiles.** The colors of a PDF made for a press are near, not exact.
 
-PDF.js 6.5.438 is under the Apache License 2.0. Its license and those of what is inside it go with the app, in `assets/pdfjs.LICENSE.txt`, which `vite.config.ts` makes. It is the build for older browsers, because the app runs on macOS 15. For another version, look again at what it asks for: `worker.ts` knows its words.
+PDF.js 6.5.438 is under the Apache License 2.0. Its license and those of what is inside it go with the app, in `assets/pdfjs.LICENSE.txt`, which `vite.config.ts` makes. That is inside the executable, so `pnpm app:bundle` also puts it where a person can read it: `PDFJS_LICENSE.txt`, in `Contents/Resources/runtime`, beside that of Node.js. It is the build for older browsers, because the app runs on macOS 15. For another version, look again at what it asks for: `worker.ts` knows its words.
 
 Not seen on a Mac yet: that the worker starts there, a pinch, and how it looks.
 

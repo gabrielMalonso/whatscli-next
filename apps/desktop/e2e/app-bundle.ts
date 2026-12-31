@@ -181,6 +181,16 @@ function widthsOf(pid: number): number[] {
   );
 }
 
+test('the notices of what is inside the app are files that a person can read', () => {
+  check(executable, 'run `pnpm app:build && pnpm app:bundle`');
+  for (const [name, words] of [
+    ['THIRD_PARTY_LICENSES.txt', /baileys/],
+    ['NODE_LICENSE.txt', /Node\.js is licensed/],
+    ['PDFJS_LICENSE.txt', /pdfjs-dist\/LICENSE[^]+Apache License[^]+OpenJPEG/i],
+  ] as const)
+    assert.match(readFileSync(join(inside, name), 'utf8'), words);
+});
+
 test('with nothing installed, the app turns on the runtime inside it, talks to it and turns it off', async (context) => {
   const here = await place(context);
   const quit = isMac ? openOnMac(here).quit : await openOnLinux(here);
