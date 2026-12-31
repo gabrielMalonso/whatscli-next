@@ -160,6 +160,37 @@ scenario(
 );
 
 scenario(
+  'a sticker that leaves is in sight for a last moment, as one pixel',
+  async (world) => {
+    const page = await world.open();
+    await openStickers(page);
+    await page.run(() => {
+      const last: string[] = [];
+      Object.assign(window, { last });
+      new MutationObserver((changes) => {
+        for (const { addedNodes } of changes)
+          for (const node of addedNodes) {
+            if (!(node instanceof HTMLImageElement)) continue;
+            const { top, left, width, height } = node.getBoundingClientRect();
+            last.push([top, left, width, height].join());
+          }
+      }).observe(document.body, { childList: true });
+    });
+    await openChat(page, 'Clube do Balão');
+    // At least the two that move.
+    await until('the stickers to leave', () =>
+      page.run(() => {
+        const { last } = window as unknown as { last: string[] };
+        return last.length > 1 && last.every((place) => place === '0,0,1,1');
+      }),
+    );
+    await until('nothing to be left', () =>
+      page.run(() => !document.querySelector('body > img')),
+    );
+  },
+);
+
+scenario(
   'one sound plays at a time, and stops with a click, out of sight and at its end',
   async (world) => {
     const page = await world.open();
