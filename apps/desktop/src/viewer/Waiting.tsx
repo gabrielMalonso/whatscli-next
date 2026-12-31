@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { typeOf } from '../bridge.ts';
 import type { MediaRequest } from '../bridge.ts';
@@ -9,7 +10,6 @@ import { SceneContext, goesWhole } from '../media/scene.tsx';
 import { recordings } from '../recording/all.ts';
 import { opens } from '../sending/attached.ts';
 import type { Attached } from '../sending/attached.ts';
-import { Viewer } from './Viewer.tsx';
 
 /** How many bytes say what a file is. A text is looked at whole. */
 const firstBytes = 16;
@@ -63,17 +63,16 @@ const nothing = () => {};
 /** The files that wait to be sent, over the app: what leaves, and not what it was made of. */
 export function Waiting({
   items,
-  first,
   blobOf,
   onTakeOut,
-  onClose,
+  children,
 }: {
   items: readonly Attached[];
-  first: string;
   /** Finds it also in what was chosen later: only the first of these functions is used. */
   blobOf: (id: string) => Blob;
   onTakeOut: (id: string) => void;
-  onClose: () => void;
+  /** What shows them. */
+  children: ReactNode;
 }) {
   // As those of a chat, the newest first: so the first one is the furthest to the left.
   const messages = useMemo(
@@ -116,9 +115,7 @@ export function Waiting({
     takeOut: ({ key }: Message) => onTakeOut(key),
   };
   return createPortal(
-    <SceneContext value={scene}>
-      <Viewer first={first} onClose={onClose} />
-    </SceneContext>,
+    <SceneContext value={scene}>{children}</SceneContext>,
     // Beside the one of what was sent, and with its looks.
     document.querySelector('.conversation')!,
   );

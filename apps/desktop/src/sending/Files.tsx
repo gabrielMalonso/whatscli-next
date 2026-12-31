@@ -167,16 +167,19 @@ export function Files({
       {shown !== null && viewer && (
         <viewer.Waiting
           items={items}
-          first={shown}
           blobOf={(id) =>
             shipping.tray(jid)!.items.find((file) => file.id === id)!.blob
           }
           onTakeOut={remove}
-          onClose={() => {
-            show(null);
-            onGone();
-          }}
-        />
+        >
+          <viewer.Viewer
+            first={shown}
+            onClose={() => {
+              show(null);
+              onGone();
+            }}
+          />
+        </viewer.Waiting>
       )}
     </>
   );
