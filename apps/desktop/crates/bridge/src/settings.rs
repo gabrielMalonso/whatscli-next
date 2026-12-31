@@ -238,16 +238,40 @@ pub(crate) fn directory_of(account: &str) -> Result<PathBuf, String> {
     Ok(accounts.join(account_name(account)?))
 }
 
+/// A place with a shorter path, for when the one of the CLI has no room for a socket.
+pub(crate) fn short_directory_of(account: &str) -> Result<PathBuf, String> {
+    Ok(home()?.join(".whatscli").join(account_name(account)?))
+}
+
+/// The directory of an account that is being added: by its name for the CLI, or by its path.
+pub(crate) fn directory_in(place: &str) -> Result<PathBuf, String> {
+    let directory = if is_path(place) {
+        absolute(place)?
+    } else {
+        directory_of(place)?
+    };
+    socket_path(&directory)?;
+    Ok(directory)
+}
+
+/// No name of an account has a slash.
+pub(crate) fn is_path(place: &str) -> bool {
+    place.starts_with('/')
+}
+
+fn home() -> Result<PathBuf, String> {
+    std::env::home_dir()
+        .filter(|home| home.is_absolute())
+        .ok_or_else(|| "não foi possível descobrir a sua pasta pessoal.".to_owned())
+}
+
 fn state_directory() -> Result<PathBuf, String> {
     if !cfg!(target_os = "macos")
         && let Some(state) = std::env::var_os("XDG_STATE_HOME").filter(|state| !state.is_empty())
     {
         return Ok(state.into());
     }
-    let home = std::env::home_dir()
-        .filter(|home| home.is_absolute())
-        .ok_or("não foi possível descobrir a sua pasta pessoal.")?;
-    Ok(home.join(if cfg!(target_os = "macos") {
+    Ok(home()?.join(if cfg!(target_os = "macos") {
         "Library/Application Support"
     } else {
         ".local/state"

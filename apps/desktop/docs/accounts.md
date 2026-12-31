@@ -7,6 +7,7 @@
 "Adicionar conta", in [the settings](settings.md), shows the QR for the phone to read, or a code to type in it when the person prefers to give the number. Once the phone confirms, the app shows the number that WhatsApp gave, asks for a name, and the account comes [over the list](../README.md#the-accounts).
 
 - **It is an account of the CLI**, of this computer, with a name of its own: `app-1`, `app-2` and so on, the first that is free. Agents use it with `--account app-1`.
+- **With a long user name it goes in a shorter place.** The path of a runtime's socket has at most 100 bytes, and on macOS a user name of 24 letters or more, or of 23 from `app-10` on, takes it past that. Only then the account is in `~/.whatscli/app-1`, with the same protections, and the accounts file has its `dataDir`: agents use it with `--data-dir ~/.whatscli/app-1`. A name is given only when it is free in both places, and no account moves. When not even that path fits, the app says so at once.
 - **Until it has a name it is in no list.** Given up before the phone confirms, its runtime stops, and the next one to be added takes its directory: nothing is erased. Once the phone has confirmed, only the name is missing, also when the app ended there: "Adicionar conta" then goes straight to it.
 - **The number is the one of WhatsApp**, never the one that was typed.
 - **An account that the app already has** is not added twice: the new link leaves the phone, and the one that was there stays. The window says which one it is, and "Abrir conta" shows it.
