@@ -100,7 +100,7 @@ Anybody can have sent it, so nothing of it is trusted.
 
 | File of the build | When it comes                  | Size     |
 | ----------------- | ------------------------------ | -------- |
-| `Pages`           | With the first PDF that opens  | 519 KB   |
+| `Pages`           | With the first PDF that opens  | 520 KB   |
 | `worker`          | With each PDF that opens       | 1,250 KB |
 | `kept`            | When a PDF asks for what is in | 495 KB   |
 
