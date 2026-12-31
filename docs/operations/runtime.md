@@ -14,6 +14,7 @@ node dist/src/cli.js resync
 
 - `events` returns up to 100 entries in ascending `sequence` order (`--after SEQUENCE`, `--tail 1-100`, `--kind KIND`). Never open SQLite directly while the runtime is running.
 - Kinds without the content of a change: `contacts-changed` (`count`), when a name or the other JID of a person changed, and `read-receipts-setting`. A `connection` entry has `reason` when the runtime itself ended the connection: `handshake-timeout` or `manual-reconnect`.
+- `--kind history-chunk` tells how the history of a phone that was just linked comes: `chats` and `messages` of each part, `syncType` and `progress`. In parts with `syncType` 3, `progress` is WhatsApp's own percentage, and 100 is the last one; the parts can come out of order. Those with 0 are the first chats, and say nothing of the rest. After 2 minutes without a part a `history-status` with `status: "paused"` says that no more are waited for, unless the connection ended meanwhile.
 - `drop-connection` (diagnostic) closes the WebSocket and lets normal reconnect logic recover.
 - A successful `resync` does not guarantee complete app state; the SDK can skip failed collections.
 
@@ -34,7 +35,7 @@ node dist/src/cli.js resync
 
 ## Automatic retries vs intervention
 
-- **Auto-retry codes**: `408` (timeout or connection lost, including a server `<stream:error>` without a code), `428` (closed), `503` (unavailable), `515` (restart required, min 1s delay). Backoff: `1, 2, 4, 8, 16, 30s` (capped at `30s`, unlimited attempts). Never resets credentials or requests new pairing.
+- **Auto-retry codes**: `408` (timeout or connection lost, including a server `<stream:error>` without a code), `428` (closed), `503` (unavailable), `515` (restart required, min 1s delay). Backoff: `1, 2, 4, 8, 16, 30s` (capped at `30s`, unlimited attempts). It begins again after `open`, and after a pairing QR, so the QRs that follow the last one of a connection come after 1 second. Never resets credentials or requests new pairing.
 - **What waits for a connection**: changes of archive, read and pin that WhatsApp did not confirm are [tried again](../user/chat-state.md#changes-that-wait-for-whatsapp) on the next one, and after a restart. No send is.
 - **Silence**: an open connection that brings nothing for 15 seconds is asked for a sign of life, and one that then brings nothing for 15 more is ended with `408` and retried with normal backoff. So a connection that died without a word is noticed in 15 to 30 seconds. The SDK can then take up to 30 seconds more to close it, and until then `status` still says `open`.
 - **Handshake timeout**: sockets that do not report `open`, `close`, or a pairing QR within **4 minutes** are ended with `reason: "handshake-timeout"` and retried with normal backoff.

@@ -456,7 +456,7 @@ scenario(
     await page.click('button', new RegExp(`^${name}`), settings);
     await page.click('button', 'Remover conta');
     await page.click('button', 'Remover');
-    await page.see('Nenhuma conta');
+    await page.see('Leia com o celular');
     await showButtons(page, true);
     for (const [width, height] of sizes) {
       await page.resize(width, height);

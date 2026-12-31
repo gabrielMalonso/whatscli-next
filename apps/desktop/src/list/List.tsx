@@ -21,6 +21,7 @@ import { Muting } from '../muting/Muting.tsx';
 import { Peeked } from '../peeking/Peeked.tsx';
 import { usePeek } from '../peeking/peeking.ts';
 import { recordings } from '../recording/all.ts';
+import { ArrivingLine, useArriving } from './Arriving.tsx';
 import { AwayChats } from '../snoozing/AwayChats.tsx';
 import './numbers.css';
 import './starred.css';
@@ -187,6 +188,7 @@ export function List({
   onSearch: () => void;
 }) {
   useSyncExternalStore(model.subscribe, model.snapshot);
+  const arriving = useArriving(parts);
   const several = parts.length > 1;
   const { heights, widths } = useTheme(several);
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
@@ -544,6 +546,7 @@ export function List({
         }
         onSearch={onSearch}
       />
+      {arriving && <ArrivingLine {...arriving} />}
       <Missing parts={parts} />
       {problems.length > 0 && (
         <p className="notice" role="alert">
@@ -633,7 +636,14 @@ export function List({
             })}
         </div>
         {bare?.type === 'note' && bare.icon && (
-          <Nothing icon={bare.icon} text={bare.text} />
+          <Nothing
+            icon={bare.icon}
+            text={
+              arriving && bare.icon === 'chat'
+                ? 'As conversas estão chegando'
+                : bare.text
+            }
+          />
         )}
         {heading && (
           <AwayChats

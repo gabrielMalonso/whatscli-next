@@ -304,6 +304,10 @@ export const chooseCli = (): Promise<boolean> => invoke('choose_cli');
 /** Where an account that is being added is, as `Step` in `pairing.rs`. */
 export type PairingStep =
   | { step: 'waiting' | 'linking' }
+  /** WhatsApp cannot be reached, and the runtime goes on trying. */
+  | { step: 'offline' }
+  /** The window was hidden for long: no more QRs come until the person asks again. */
+  | { step: 'paused' }
   /** Whoever reads it links the account: it stays in memory only. */
   | { step: 'qr'; png: string }
   /** The code that was asked for is no longer good. */
