@@ -63,21 +63,35 @@ Its look is that of the sample that the owner approved on 2026-12-30; the owner 
 The app draws it, with [PDF.js](https://mozilla.github.io/pdf.js/) and as the sample that the owner approved on 2026-12-30; the owner has not reviewed this text yet. Before, the viewer of the system did, in a frame. `Book`, in `src/viewer/Reading.tsx`, opens it, and `src/viewer/pdf` has the rest.
 
 - **The pages** are over the blurred app, one below the other, as large as their paper, or as the window when it is narrower. What is around them stays while the mouse rests, because this is reading. A click beside a page closes nothing.
-- **The bar** at the foot has the small pages, which page of how many is being read, smaller, how large, larger, and turn. Turning is of all the pages, and only while the PDF is open.
+- **The bar** at the foot has the small pages, which page of how many is being read, smaller, how large, larger, turn, and [the search](#the-words-of-a-pdf). Turning is of all the pages, and only while the PDF is open.
 - **How large** it is, is said of the paper: 100% is its own size. A click on that goes to the width of the window, and from there to a whole page. The wheel, a pinch and the keys are [those of a photo](#an-enlarged-photo): around the pointer, or the middle, and ⌘0 goes back to the size it opened with. It goes from 25% to 500%, or further when what fits is further.
 - **The small pages** are in a column beside it, with the one being read marked and always in sight. A click goes to one.
 - **The keyboard** is of the pages from the start, and again after a click on a button: the arrows, Page Up and Page Down, the space bar, Home and End. They scroll at once: the animation of the web view loses a key that comes during it (`keys.ts`). Esc closes.
 - **One with a password**, or that is not a good PDF, says so, with "Baixar" beside it. The app does not ask for the password.
 - **What cannot be drawn is said**: "Parte deste PDF não aparece aqui." It shows when PDF.js leaves out an image, the words of a font or the rest of a page, which it only writes to the console (`worker.ts`), so that nobody takes a page with nothing for a page that has nothing.
-- **Nothing in it is a link or a form to fill in**, and its words can not yet be selected or searched. What was filled in is drawn.
+- **Its words** can be [selected, copied and looked for](#the-words-of-a-pdf).
+- **Nothing in it is a link or a form to fill in.** What was filled in is drawn.
 
 Only what is near is drawn: the pages within half a screen, and the small ones within half of their column. A page that leaves gives its canvas back at once, one that only passes is not drawn, and what is being drawn for a size or a place that changed stops. A canvas has at most 16.8 million pixels (64 MB), also with a large zoom on a sharp screen: beyond that the page is a little softer. An image of more than 268 million pixels is left out, and said to be. Closing the PDF takes its fonts out of the page and ends its worker, and so all that it had. A worker that is too busy to answer is ended after two seconds, and the fonts then stay in memory until the app ends.
+
+### The words of a PDF
+
+The owner approved the search and the selection on 2026-12-30, the button in the same sample, and has reviewed neither this text nor the look of the search yet.
+
+- **To select**, the mouse goes over the words as over any text, also in a larger page, in a turned one and from one page to the next. The arrow becomes that of a text there. ⌘C (Ctrl+C on Linux) copies in the order that the PDF gives, with a line where the page has one, and without the invisible characters that hide or reorder text. The keys that scroll and enlarge leave the selection as it is, and turning the pages ends it. Among [the files that wait](conversation.md#what-waits-seen-before-it-leaves), the arrows Left and Right go to no other file while something is selected, or while the search has the keyboard.
+- **⌘A selects the page being read**, not the document: only what is near the screen has its words, and a part must not look like the whole.
+- **To look for something**, the magnifier of the bar or ⌘F opens a small box over the bar. It says "3 de 12"; Enter and its arrows go to the next one and the one before, with Shift, and around the ends. Every place is marked, the one that the person is at in orange. Esc closes the search, and the next one the PDF.
+- **What is the same** (`words.ts`): the case, the accents, the shape of quotes and dashes and how many spaces there are do not count, as in the readers of PDF of the browsers. A phrase is found through the pieces and the lines that the PDF breaks it in, and a word through the hyphen at the end of a line, written with it or without. A phrase that goes from one page to the next is not found.
+- **A long document** (`search.ts`) is read a page at a time, from the one on screen to the last and then from the first. The first place shows at once, and "3 de 12…" says that it still reads. It works for 8 ms at most before the screen can draw, and stops when something else is written or the search closes. After 10,000 places it stops too, and says "de 10.000+".
+- **One without words**, as a scanned one, says "Este PDF não tem texto para buscar." The app does not read words in pictures.
+
+`Words.tsx` puts the words over each page that is near the screen, and over the ones where a selection begins and ends, which would be lost with them. PDF.js makes them: one element for each piece, with its text and its place, and no color. They are laid out once, in points of the paper, and then only enlarged, so another size leaves what is selected. What is found is painted with the highlights of CSS, which add no element. `selection.ts` takes the mouse to the nearest piece of the same line where there are no words, which WebKit takes for the end of the page. The search keeps at most 4 million letters, about 32 MB, and reads what is past them again. Of one page it takes 30,000 pieces, some ten times a full one. Closing the PDF lets go of all.
 
 ### What a PDF can do
 
 Anybody can have sent it, so nothing of it is trusted.
 
-- PDF.js draws it in a canvas, and nothing else of it comes to the page. The part of PDF.js that runs scripts is not in the app. Those for links, forms and attached files are never called, and XFA is off. This version uses no `eval`, so there is none to turn off.
+- PDF.js draws it in a canvas. Of the rest only its words come to the page, as the text of elements that the app and PDF.js make: never as HTML, with nothing to click. Their place is set from the script, which the policy of the page allows, and that policy did not change. What is looked for or copied goes to no log and no file. The part of PDF.js that runs scripts is not in the app. Those for links, forms and attached files are never called, and XFA is off. This version uses no `eval`, so there is none to turn off.
 - The bytes come from the Rust side, as those of any file, and the page gives them to PDF.js. It never has an address.
 - It is read in a worker. **A worker of WebKit does not take the policy of the page**: seen on Linux, one could ask the network for anything. So the Rust side gives every script a policy of its own (`WORKER_POLICY` in `src-tauri/src/main.rs`), which allows only the app's own scripts and WASM. Seen in the built app: the same request leaves without that policy, and does not with it.
 - The window goes to no address but its own, and has no frame. The policy of the page lost what only the viewer of the system needed: `frame-src blob:`, and two inline styles.
@@ -86,7 +100,7 @@ Anybody can have sent it, so nothing of it is trusted.
 
 | File of the build | When it comes                  | Size     |
 | ----------------- | ------------------------------ | -------- |
-| `Pages`           | With the first PDF that opens  | 508 KB   |
+| `Pages`           | With the first PDF that opens  | 520 KB   |
 | `worker`          | With each PDF that opens       | 1,250 KB |
 | `kept`            | When a PDF asks for what is in | 495 KB   |
 
@@ -100,7 +114,7 @@ Left out, on purpose:
 
 PDF.js 6.5.438 is under the Apache License 2.0. Its license and those of what is inside it go with the app, in `assets/pdfjs.LICENSE.txt`, which `vite.config.ts` makes. That is inside the executable, so `pnpm app:bundle` also puts it where a person can read it: `PDFJS_LICENSE.txt`, in `Contents/Resources/runtime`, beside that of Node.js. It is the build for older browsers, because the app runs on macOS 15. For another version, look again at what it asks for: `worker.ts` knows its words.
 
-Not seen on a Mac yet: that the worker starts there, a pinch, and how it looks.
+On macOS, `scripts/pdf-macos.ts` opens an invented PDF in a web view, with the worker of the build and both policies, and looks at what is drawn, copied and found. CI runs it after a merge. Not seen on a Mac yet: a pinch, a drag over the words with a real mouse, and how it looks.
 
 ## An open text
 

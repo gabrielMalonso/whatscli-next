@@ -1,6 +1,6 @@
 export type Size = { width: number; height: number };
 /** A point of the document: a page, and how much of it, from 0 to 1, is before the point. */
-type Place = { page: number; across: number; down: number };
+export type Place = { page: number; across: number; down: number };
 
 /** Two pages with nothing between them would look like one. */
 export type Room = Size & { gap: number };

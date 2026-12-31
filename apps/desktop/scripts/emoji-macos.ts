@@ -43,7 +43,7 @@ try {
     'xcrun',
     [
       'swift',
-      join(root, 'scripts/emoji-macos.swift'),
+      join(root, 'scripts/web-view-macos.swift'),
       assets,
       sheet,
       join(folder, 'script.js'),
