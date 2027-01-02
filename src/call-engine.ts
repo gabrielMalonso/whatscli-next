@@ -10,7 +10,7 @@ import { CommandError } from './errors.js';
  * another on the same socket: one that ends later would take out the handler of the new one.
  *
  * Nothing of it is loaded before this. Where its native file or its WebAssembly does not load, this
- * refuses with the reason `calls-unavailable`, and leaves the socket without a handler.
+ * refuses with the reason `calls-unavailable`, and no handler of it stays in the socket.
  */
 export async function createCallEngine(
   sock: WASocket,
