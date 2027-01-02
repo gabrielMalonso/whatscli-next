@@ -9,6 +9,7 @@ import {
   position,
   scrollUp,
   staysAt,
+  watchNewest,
   wordsOf,
 } from './support/conversation.ts';
 import type { Page } from './support/page.ts';
@@ -389,4 +390,129 @@ scenario(
     assert.equal(await draft(page), '');
   },
   { actions: ['send', 'send-media'] },
+);
+
+scenario(
+  'what leaves says how it goes, can be given up until it is whole, and keeps its size to the end',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1100, 850);
+    const [account] = world.accounts;
+    await openChat(page, 'Capitão Cenoura');
+    /** Of each file on its way, the oldest first. */
+    const going = () =>
+      page.run(() =>
+        [...document.querySelectorAll('.entry [role=progressbar]')].map(
+          (line) => ({
+            name: line.ariaLabel,
+            value: line.ariaValueNow,
+            words: line.ariaValueText,
+            height: line.closest<HTMLElement>('.bubble')!.offsetHeight,
+            hint: line.closest<HTMLElement>('[title]')?.title,
+            lights: document
+              .getAnimations()
+              .filter(
+                (one) => (one as CSSAnimation).animationName === 'going-runs',
+              ).length,
+          }),
+        ),
+      );
+    const send = async (count: number) => {
+      await until(
+        'the files',
+        async () => (await waiting(page)).length === count,
+      );
+      await page.click('button', 'Enviar');
+    };
+
+    // As it goes up, it says how much of it left, which never goes back.
+    await account.order('slow 0');
+    await chooseDocuments(page, [
+      { name: 'grande.bin', bytes: Buffer.alloc(3_000_000) },
+    ]);
+    await send(1);
+    const values: number[] = [];
+    await until('half of it', async () => {
+      const [now] = await going();
+      if (now?.value) values.push(Number(now.value));
+      return values.at(-1)! > 40;
+    });
+    assert.deepEqual(
+      values,
+      values.toSorted((one, other) => one - other),
+    );
+    const [up] = await going();
+    assert.equal(up!.name, 'Enviando');
+    assert.match(up!.words!, /^[\d,]+ MB de 3,0 MB$/);
+    assert.match(up!.hint!, /^grande\.bin\n.* de 3,0 MB$/);
+    await page.click('button', 'Cancelar grande.bin');
+    await until('it to go', async () => (await going()).length === 0);
+    assert.ok(!(await page.sees('grande')));
+
+    // WhatsApp does not answer: only what waits behind that one can be given up.
+    await account.order('uncertain');
+    const answer = account.holdAnswersTo('send-media', 1);
+    await choose(page, 'Escolher: Fotos e vídeos', ['ilha.png']);
+    await choose(page, 'Escolher: Áudio', ['cantiga.mp3']);
+    await choose(page, 'Escolher: Documento', ['mapa.txt']);
+    await send(3);
+    await until(
+      'the photo to be whole',
+      async () => (await going())[0]?.name === 'Enviando ao WhatsApp',
+    );
+    const [photo, song, map] = await going();
+    assert.deepEqual(
+      [photo, song, map].map((one) => [one!.name, one!.value]),
+      [
+        ['Enviando ao WhatsApp', null],
+        ['Na fila', '0'],
+        ['Na fila', '0'],
+      ],
+    );
+    assert.equal(photo!.hint, 'Enviando ao WhatsApp…');
+    assert.deepEqual(await page.all('button', 'Cancelar'), []);
+    // The light runs only where it is seen.
+    await until('the light', async () => (await going())[0]!.lights === 1);
+    await scrollUp(page);
+    await until('no light', async () => (await going())[0]?.lights !== 1);
+    // With the keyboard too.
+    await page.run(() =>
+      document
+        .querySelector<HTMLElement>('[aria-label="Cancelar mapa.txt"]')!
+        .focus({ preventScroll: true }),
+    );
+    await page.press('Enter');
+    await page.gone('button', 'Cancelar mapa.txt');
+
+    await account.order('normal');
+    const sentSong = () =>
+      page.run(() => {
+        const songs = document.querySelectorAll<HTMLElement>(
+          '.own .audio[aria-label="Áudio"]',
+        );
+        return [...songs].at(-1)?.closest<HTMLElement>('.bubble')!.offsetHeight;
+      });
+    answer();
+    await page.see('Não confirmada. Confira no celular.');
+    await until('the song', async () => (await sentSong()) === song!.height);
+
+    // The message that the runtime lists takes its place as it is, and the photo is never gone.
+    const seen = await watchNewest(page);
+    await choose(page, 'Escolher: Fotos e vídeos', ['ilha.png']);
+    await send(1);
+    await until('the photo of the message', () =>
+      page.run(
+        () =>
+          document.querySelector(
+            '.entry:last-child [aria-label="Abrir a foto"] img:only-child',
+          ) !== null,
+      ),
+    );
+    await until('nothing left of the other', () =>
+      page.run(() => !document.querySelector('.just-sent, .going')),
+    );
+    assert.deepEqual(await seen(), { heights: [photo!.height], bare: false });
+    assert.equal(account.actions.length, 4);
+  },
+  { actions: ['send-media'] },
 );

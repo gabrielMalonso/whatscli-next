@@ -54,31 +54,41 @@ function stay(picture: HTMLImageElement, moving: Animation | null): void {
     const box = entries.querySelector(
       '.own:last-child > .sticker-in > .sticker:empty',
     );
-    if (!box) return;
-    // stickers.css shows nothing else there meanwhile.
-    for (const part of all) part.classList.add('just-sent');
-    box.append(...all);
-    const leave = () => all.forEach((part) => part.remove());
-    const parts = new MutationObserver(() => {
-      const own = box.querySelector<HTMLImageElement>('img:not(.just-sent)');
-      if (!own && box.querySelector('.loading')) return;
-      parts.disconnect();
-      // It failed, and says so.
-      if (!own) return leave();
-      const change = () => {
-        // Its address changes when its sound plays, and that is not for this.
-        own.onload = own.onerror = null;
-        leave();
-        const effect = moving?.effect as KeyframeEffect | undefined;
-        if (effect) effect.target = own;
-      };
-      // WebKit refuses to decode one that did not load yet.
-      own.onload = () => void own.decode().then(change, change);
-      own.onerror = change;
-    });
-    parts.observe(box, { childList: true });
+    if (box) keep(box, all, moving);
   });
   rows.observe(entries, { childList: true });
+}
+
+/** Keeps what was sent in the box of its message, until that has a picture of its own. */
+export function keep(
+  box: Element,
+  all: readonly Element[],
+  moving: Animation | null = null,
+): void {
+  // stickers.css shows nothing else there meanwhile.
+  for (const part of all) part.classList.add('just-sent');
+  box.append(...all);
+  const leave = () => all.forEach((part) => part.remove());
+  const parts = new MutationObserver(() => {
+    const own = box.querySelector<HTMLImageElement>(
+      'img:not(.just-sent, .thumbnail)',
+    );
+    if (!own && box.querySelector('.loading')) return;
+    parts.disconnect();
+    // It failed, and says so.
+    if (!own) return leave();
+    const change = () => {
+      // Its address changes when its sound plays, and that is not for this.
+      own.onload = own.onerror = null;
+      leave();
+      const effect = moving?.effect as KeyframeEffect | undefined;
+      if (effect) effect.target = own;
+    };
+    // WebKit refuses to decode one that did not load yet.
+    own.onload = () => void own.decode().then(change, change);
+    own.onerror = change;
+  });
+  parts.observe(box, { childList: true });
 }
 
 /**

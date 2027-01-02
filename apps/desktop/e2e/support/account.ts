@@ -191,7 +191,12 @@ export class Account {
     let runtime: Socket | null = null;
     client.on('data', (data) => {
       // After the line comes a file, when the app sends one.
-      if (runtime) return void runtime.write(data);
+      if (runtime) {
+        // No faster than the runtime takes it, which is how much the app says that left.
+        if (runtime.write(data)) return;
+        client.pause();
+        return void runtime.once('drain', () => client.resume());
+      }
       first = Buffer.concat([first, data]);
       const end = first.indexOf('\n');
       if (end < 0) return;

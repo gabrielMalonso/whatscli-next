@@ -132,51 +132,6 @@
 /* Also in the list of what was sent. */
 .conversation,
 .panel {
-  .arriving {
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0 var(--space);
-    align-items: center;
-    width: var(--progress-width);
-    max-width: 100%;
-    padding: var(--space);
-    border-radius: var(--radius-inside);
-    background: var(--over-photo);
-    color: var(--text);
-    user-select: none;
-  }
-
-  .arriving progress {
-    width: 100%;
-    height: var(--space);
-    accent-color: var(--main);
-  }
-
-  /* Before the first bytes, the system's own bar moves. */
-  .arriving progress:not(:indeterminate) {
-    appearance: none;
-  }
-
-  .arriving progress::-webkit-progress-bar {
-    overflow: hidden;
-    border-radius: var(--radius-mark);
-    background: var(--line);
-  }
-
-  .arriving progress::-webkit-progress-value {
-    background: var(--main);
-  }
-
-  .arriving .size {
-    grid-row: 2;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .arriving button {
-    grid-area: 1 / 2 / span 2;
-  }
-
   .trouble {
     position: relative;
     display: grid;

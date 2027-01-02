@@ -355,7 +355,7 @@
   }
 
   /* The row says it. */
-  .month .document button.opens:enabled:hover::before {
+  .month .document .opens:enabled:hover {
     background: none;
   }
 
@@ -368,6 +368,10 @@
 
   .month .document .end {
     margin: 0;
+  }
+
+  .month .document .opens {
+    padding-right: calc(var(--chip) + var(--space));
   }
 
   .month .who > .whole {

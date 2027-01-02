@@ -216,7 +216,7 @@
       position: relative;
     }
 
-    > .thumbnail {
+    > :is(.thumbnail, .arriving, .going) {
       position: absolute;
     }
   }
@@ -270,26 +270,34 @@
     user-select: text;
   }
 
-  > :is(.trouble, .arriving) {
+  > .trouble {
     grid-column: 2;
   }
 
-  /* The paper of what is read, until it is here: behind the rest, which has no place without it. */
-  > .blank {
+  /* The paper of what is read, until it is here, and how that goes. */
+  > :is(.blank, .arriving) {
     position: absolute;
-    z-index: -1;
     grid-row: 2;
     inset: 0;
     width: min(100% - 2 * var(--space-large), var(--conversation-width));
     margin: 0 auto;
+  }
+
+  /* Behind the rest, which has no place without it. */
+  > .blank {
+    z-index: -1;
     border-radius: var(--radius-small);
     background: var(--raised);
   }
 
   /* A page of A4, as a PDF opens. */
-  &.pdf > .blank {
-    inset: var(--space) 0 auto;
+  &.pdf > :is(.blank, .arriving) {
+    top: var(--space);
     width: min(210mm, 100% - 2 * var(--space-large));
+  }
+
+  &.pdf > .blank {
+    bottom: auto;
     border-radius: var(--radius-paper);
     background: var(--paper);
     aspect-ratio: 210 / 297;
@@ -437,7 +445,7 @@
   }
 
   &.among.pdf {
-    > :is(.pages, .pages-foot, .loading, .trouble, .arriving) {
+    > :is(.pages, .pages-foot, .loading, .trouble) {
       grid-column: 3;
     }
 

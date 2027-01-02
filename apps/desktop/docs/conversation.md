@@ -308,12 +308,14 @@ The paper clip in the text box asks for photos and videos, a document, or audio.
 - **One file goes at a time** in each account, in order, and texts do not wait for them. The answer goes with the first of what leaves, and only with it.
 - At most 100 files at once, of 64 MB each. An empty or larger one is refused before anything leaves.
 
-| On screen                              | What is known                                                                                                                      |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| "Na fila", or how much left, with an X | Nothing was sent, and the X gives it up                                                                                            |
-| "Enviando ao WhatsApp…"                | The runtime has the whole file. It can no longer be given up                                                                       |
-| "Não enviada", with the reason         | It is proven that nothing left. "Tentar de novo" sends it as a new one, only on that click                                         |
-| "Não confirmada"                       | Nobody knows. It is never sent again and has no button. Its key is looked up after each change, and no record there proves nothing |
+How it goes is [a thin line](media.md#what-is-on-its-way), with its words under the mouse. The bubble has the same size from the first moment to the end, so an audio is drawn on its way as it will be, and not as a card.
+
+| It says                                       | What is known                                                                                                                      |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Only the bed, or a line that fills, with an X | Nothing was sent, and the X gives it up                                                                                            |
+| The whole line, with a light along it         | The runtime has the whole file. It can no longer be given up                                                                       |
+| "Não enviada", with the reason                | It is proven that nothing left. "Tentar de novo" sends it as a new one, only on that click                                         |
+| "Não confirmada"                              | Nobody knows. It is never sent again and has no button. Its key is looked up after each change, and no record there proves nothing |
 
 The files stay in memory only. Those that wait in line end with the app, unsent, and the notice before closing counts only the one on its way.
 
