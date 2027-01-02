@@ -511,14 +511,20 @@ export class Page {
     });
   }
 
-  /** Clicks a place of the window, whatever is there, once or more in a row. */
-  async clickAt(x: number, y: number, times = 1): Promise<void> {
+  /**
+   * Clicks a place of the window, whatever is there, once or more in a row. A hand can shake: the
+   * last click ends `shake` pixels away.
+   */
+  async clickAt(x: number, y: number, times = 1, shake = 0): Promise<void> {
+    const clicks = Array.from({ length: times }, () => [
+      { type: 'pointerDown', button: 0 },
+      { type: 'pointerUp', button: 0 },
+    ]).flat();
     await this.mouse(
       { type: 'pointerMove', x, y, duration: 0 },
-      ...Array.from({ length: times }, () => [
-        { type: 'pointerDown', button: 0 },
-        { type: 'pointerUp', button: 0 },
-      ]).flat(),
+      ...clicks.slice(0, -1),
+      { type: 'pointerMove', x: x + shake, y, duration: 0 },
+      ...clicks.slice(-1),
     );
   }
 

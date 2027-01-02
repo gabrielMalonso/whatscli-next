@@ -177,6 +177,63 @@ scenario(
 );
 
 scenario(
+  'each two clicks on an open photo enlarge it or take it back, and only its words can be selected',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1200, 900);
+    const row = await goTo(page, chat, 'Uma foto com');
+    await seesPhoto(page, row);
+    const percent = () =>
+      page.run(() => document.querySelector('.viewer .percent')?.textContent);
+    const selected = () => page.run(() => getSelection()!.toString().trim());
+
+    // The one that opens it is not one of the two.
+    const small = await page.find('button', 'Abrir a foto', row);
+    const { x, y } = await page.run((small) => {
+      const { left, top, width, height } = small.getBoundingClientRect();
+      return {
+        x: Math.round(left + width / 2),
+        y: Math.round(top + height / 2),
+      };
+    }, small);
+    await page.clickAt(x, y, 2);
+    await page.find('dialog', 'Foto');
+    assert.equal(await percent(), '100%');
+    await page.press('Escape');
+    await page.gone('dialog', 'Foto');
+    await page.clickAt(x, y, 3);
+    const viewer = await page.find('dialog', 'Foto');
+    assert.equal(await percent(), '250%');
+    await page.press('Escape');
+    assert.equal(await percent(), '100%');
+
+    await page.clickAt(600, 400, 4);
+    assert.equal(await percent(), '100%');
+    await page.clickAt(600, 400, 3);
+    assert.equal(await percent(), '250%');
+    await page.press('Escape');
+
+    // A hand that shakes, also on the way back, where the photo follows it.
+    await page.clickAt(600, 300, 2, 6);
+    assert.equal(await percent(), '250%');
+    await page.clickAt(600, 500, 2, 6);
+    assert.equal(await percent(), '100%');
+
+    // A drag from beside the photo down to the row of the others, over its words.
+    await page.point({ x: 100, y: 400 }, 'down');
+    await page.point({ x: 600, y: 600 });
+    await page.point({ x: 1100, y: 850 }, 'up');
+    assert.equal(await selected(), '');
+
+    await page.press('Control', 'a');
+    const words = await selected();
+    assert.match(words, /^Uma foto com legenda/);
+    assert.ok(await page.sees(words.replace(/\s+/g, ' '), viewer));
+    assert.doesNotMatch(words, /100%/);
+  },
+);
+
+scenario(
   'a photo sent as a document opens with the others, and what is around it goes while the mouse rests',
   async (world) => {
     const page = await world.open();

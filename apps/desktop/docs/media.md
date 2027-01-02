@@ -142,6 +142,8 @@ Asked for by the owner on 2026-12-29, and its buttons on 2026-12-30; the owner h
 - Enlarged, a drag, the wheel or two fingers move it. Its edges stop at the room between the buttons, so nothing of it can only be seen behind them; who sent it, its words and the row of the others give their place meanwhile.
 - **Esc** goes back to the size that fits, and the next one closes. Another photo starts at the size that fits. A closed one goes back to the conversation from the size it had. A drag is not a click, so it closes nothing.
 - The keys are heard on the window before anything else, with `preventDefault`, so another zoom only has to leave what was already taken.
+- **Each two clicks in a row count** (asked for by the owner on 2027-01-02, who has not reviewed this text): also the third and the fourth, which WebKit sends with no `dblclick`, the first on the blurred preview and the second on the photo, and with a hand that shakes a little. Only the click that opened the photo is not one of the two.
+- **Nothing of a photo or a video is selected but its words** (the same request). On a Mac, WebKit looks for letters in a photo that the mouse is over (Live Text), and once it found some, two clicks selected all of the photo. So the viewer cannot be selected, except its caption, and a drag that begins out of the caption does not select that either. The letters inside a photo cannot be selected there for the same reason. A file that is read keeps its selection.
 - **On Linux a pinch is not of the photo.** WebKitGTK sends the page no event of it, and enlarges the whole window by itself, as it did before. The wheel, the two clicks and the keys work there.
 
 ## The card of a file

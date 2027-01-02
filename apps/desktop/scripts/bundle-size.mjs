@@ -14,7 +14,7 @@ const apart = {
   // The content policy lets the page fetch no `.wasm`, so it is text. Only to record with it on.
   'noise filter': { name: /^assets[\\/]denoise-[\w-]{8}\.js$/, limit: 280_000 },
   // What opens over the app: photos, videos, files and texts. It comes just after the first chat.
-  viewer: { name: /^assets[\\/]Viewer-[\w-]{8}\.js$/, limit: 29_500 },
+  viewer: { name: /^assets[\\/]Viewer-[\w-]{8}\.js$/, limit: 29_750 },
   // The line of a newer version, and what the settings say of the app.
   updates: { name: /^assets[\\/]Updating-[\w-]{8}\.js$/, limit: 4_000 },
   // PDF.js: what draws, how it looks, what reads, and what a scanned page needs, which is text as the filter is.
