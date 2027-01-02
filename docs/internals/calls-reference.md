@@ -69,7 +69,10 @@ The [design](https://github.com/WhiskeySockets/Baileys/blob/master/packages/voip
 - **`resolvePeer` asks the cache of the SDK** when it gets a number. Give it the proven LID.
 - **`Active` comes with the media**, and `Ended` has `by`: `local`, `peer` with a reason, `media` or `connection`. An `error` with no listener only goes to the log.
 - **`missed` and `endedElsewhere`** are events of the manager, with a reason.
-- **Sound** is PCM of 16 bits, one channel, 16 kHz, in frames of 960 samples. `call.receiver.subscribe()` gives it, and an `AudioPlayer` with `StreamType.Raw` sends it. A player that gets no sound sends nothing, so a live source must not stop.
+- **Sound** is PCM of 16 bits, one channel, 16 kHz, in frames of 960 samples. `call.receiver.subscribe()` gives it, and an `AudioPlayer` with `StreamType.Raw` sends it. A player that gets no sound sends nothing, so a live source must not stop. `AudioPlayer` has a clock of its own, which adds up to a frame of delay: a call takes anything with its `subscribe` and `unsubscribe`, and writes at once.
+- **What comes out is in pieces of 20 ms**, 640 bytes, from the moment the media connects, every 20 ms, as zeros when the other side is silent, muted or sends nothing (measured offline on 2027-01-02).
+- **What goes in leaves at once, and too much stays as delay.** Eight frames written together left in 5 ms. With one frame each 60 ms, a sound was heard after about 100 ms at the other engine; three frames more, once, made that 260 ms, and ten or sixteen 345 ms, until the end of the call. Beyond 16 frames it throws away the new ones.
+- **`setMuted` sends `mute_v2`**, and from there on the engine sends silence by itself.
 - **Native file**: `node-datachannel` 0.33.7 has one package for each system, 12.9 MB on Linux and 8.7 MB on macOS, and no install script. It has OpenSSL 3.5.9 inside. The engine is 4.7 MB of WebAssembly.
 - **Group calls have open defects** in 0.1.4, and are out of this series.
 - **Never pass its log on**: at its lowest levels it has numbers and stanzas.
@@ -83,6 +86,12 @@ The [design](https://github.com/WhiskeySockets/Baileys/blob/master/packages/voip
 ### Memory
 
 Measured on 2027-01-02 on Linux, offline, with the other end in another process and the media over plain UDP. A runtime that had no call: 127 MB, the same as before calls could be made. In a call that receives sound: 32 to 37 MB more, in four runs. It stays with the process after the call, because WebAssembly and the native file do not leave it.
+
+With the sound going both ways over the socket for 40 s, and **both engines in the same process**: 30 and 42 MB more than before the call, in two runs, and 13% of a processor core.
+
+### Delay of the socket
+
+Measured on 2027-01-02, with a real socket and an engine that gives back what it gets: a block goes to the runtime and back in 0.4 ms (p50), 0.7 ms (p95) and 4.6 ms at most, of 663, and none was lost. Beside another call whose client reads nothing and sends as fast as it can: 0.3, 0.6 and 1.6 ms. In a call, the blocks came each 60.0 ms (p50), 61.2 (p95) and 67 ms (p99.9).
 
 ### Real calls with the engine
 

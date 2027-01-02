@@ -1,3 +1,4 @@
+import { CallAudio } from './call-sound.js';
 import { CommandError, errorResponse } from './errors.js';
 import { MediaStream } from './media.js';
 import type { MediaTransfer } from './media-upload.js';
@@ -17,6 +18,8 @@ type DispatchOutcome = {
   command?: Command;
   /** The rest of the answer, for the caller to send or close. */
   stream?: MediaStream;
+  /** After the answer the connection has only sound. */
+  audio?: CallAudio;
 };
 
 /**
@@ -72,6 +75,11 @@ export async function dispatchRequest(
         'INVALID_ARGUMENT',
         'An inline QR and unlink need the runtime socket',
       );
+    if (request.command.command === 'call-audio' && !options.streamUntil)
+      throw new CommandError(
+        'INVALID_ARGUMENT',
+        'The sound of a call needs the runtime socket',
+      );
     if (request.command.command === 'send-media' && options.transfer)
       request.command.transfer = options.transfer(id, request.command);
     const envelope: Record<string, unknown> = {};
@@ -84,11 +92,12 @@ export async function dispatchRequest(
     if (typeof envelope.waitedMs === 'number')
       fields.waitedMs = envelope.waitedMs;
     const stream = data instanceof MediaStream ? data : undefined;
+    const audio = data instanceof CallAudio ? data : undefined;
     return {
       response: {
         id,
         ok: true,
-        data: stream ? stream.data : data,
+        data: (stream ?? audio)?.data ?? data,
         ...envelope,
         ...options.extraEnvelope,
         ...runtime.snapshot(),
@@ -98,6 +107,7 @@ export async function dispatchRequest(
       fields,
       command: request.command,
       ...(stream ? { stream } : {}),
+      ...(audio ? { audio } : {}),
     };
   } catch (error) {
     if (error instanceof RequestError)

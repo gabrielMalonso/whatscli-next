@@ -366,6 +366,11 @@ export async function hear(call: Call): Promise<number> {
     }
   })();
   await Promise.race([enough, limit]);
+  return loudest(sound);
+}
+
+/** The loudest frequency of a second of sound, in steps of 10 Hz. */
+export function loudest(sound: number[]): number {
   const power = (hertz: number) => {
     let [real, imaginary] = [0, 0];
     sound.forEach((value, at) => {

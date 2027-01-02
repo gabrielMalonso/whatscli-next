@@ -395,6 +395,9 @@ export class Calls {
     return this.save(call, before, at ?? now);
   }
 
+  /** Told of each call as it changes, before its transaction ends. */
+  onChange?: (call: CallView) => void;
+
   /** Writes down a call that this runtime is about to make: nothing of it left yet. */
   place(id: string, peer: string, me: Account, now: number): void {
     if (this.read(id)) throw new Error('This call is already known');
@@ -532,8 +535,10 @@ export class Calls {
         open: Number(state !== 'ended' && state !== 'unknown'),
         json,
       });
-    if (!before || encode(viewOf(before)) !== encode(view))
+    if (!before || encode(viewOf(before)) !== encode(view)) {
       this.store.event('calls', { id, state, outcome });
+      this.onChange?.(view);
+    }
     return true;
   }
 }

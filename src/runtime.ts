@@ -1002,6 +1002,8 @@ export function createRuntime(
       case 'call-answer':
       case 'call-reject':
       case 'call-hangup':
+      case 'call-mute':
+      case 'call-audio':
         return calls.run(command);
       case 'starred':
         return store.messageViews(
