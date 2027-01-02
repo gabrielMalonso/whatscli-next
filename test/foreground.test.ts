@@ -368,3 +368,39 @@ test(
     );
   },
 );
+
+test('after a complete shutdown, what still holds the event loop does not hold the process', async () => {
+  const directory = temporary();
+  const child = spawn(
+    process.execPath,
+    [
+      '--import',
+      // As a media server that is being dialed.
+      'data:text/javascript,setInterval(()=>{},1e6)',
+      'dist/src/cli.js',
+      ...['--data-dir', directory, 'start', '--foreground', '--offline'],
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  const output = { stdout: '', stderr: '' };
+  child.stdout.on('data', (chunk) => (output.stdout += String(chunk)));
+  child.stderr.on('data', (chunk) => (output.stderr += String(chunk)));
+  const exited = once(child, 'exit', { signal: AbortSignal.timeout(14_000) });
+  try {
+    await until(
+      () => output.stderr.includes('"event":"ready"'),
+      'the ready line',
+    );
+    child.kill('SIGTERM');
+    assert.deepEqual(await exited, [0, null], output.stderr);
+  } finally {
+    if (child.exitCode === null) child.kill('SIGKILL');
+  }
+  assert.equal(single(output.stdout).ok, true);
+  assert.deepEqual(
+    lifecycle(output.stderr)
+      .map(({ event }) => event)
+      .slice(-2),
+    ['shutdown-complete', 'exit'],
+  );
+});

@@ -65,7 +65,11 @@ The [design](https://github.com/WhiskeySockets/Baileys/blob/master/packages/voip
 - **One manager for each socket.** Call `destroy()` before the next one.
 - **Who answers connects after the answer.** In a test with no network, with an answer after 2.5 s, who called dialed at 65 ms and who answered only at 2,588 ms.
 - **One server only.** Of three offered, each side dialed one. If it does not answer, the call fails after up to 20 s ([report](https://github.com/WhiskeySockets/Baileys/issues/3212)).
-- **`dialRelay` can be ours**: it gets an address and its credentials, and gives back a channel. A dialer that opens early while it rings, and hands over what is already open, fits there. The choice of the server does not: that is in the engine.
+- **`dialRelay` can be ours**: it gets an address and its credentials, and gives back a channel. A dialer that opens early while it rings, and hands over what is already open, fits there.
+- **The choice of the server is in the engine, and follows the stanza.** It takes the first one on port 3480 that has a token, or else the first one. Its Allocate, the first packet, carries the token and the address of that server, signed with the key of the call. So a channel to another server does not serve it, and [the stanza is what changes](calls.md#the-servers-of-the-media).
+- **The same offer, given to it again, takes the place of the first**, while the call is not answered: that is its own way with an offer that WhatsApp repeats. It sends its `receipt` again.
+- **As who answers it sends no `relaylatency`.** As who calls it sends one, of the server that it chose.
+- **It sends its Allocate and a ping every second**, and gives up after 10 s without an answer. Its source says that a server drops who is silent for about 4 s: not seen here.
 - **`resolvePeer` asks the cache of the SDK** when it gets a number. Give it the proven LID.
 - **`Active` comes with the media**, and `Ended` has `by`: `local`, `peer` with a reason, `media` or `connection`. An `error` with no listener only goes to the log.
 - **`missed` and `endedElsewhere`** are events of the manager, with a reason.
@@ -77,7 +81,7 @@ The [design](https://github.com/WhiskeySockets/Baileys/blob/master/packages/voip
 - **Group calls have open defects** in 0.1.4, and are out of this series.
 - **Never pass its log on**: at its lowest levels it has numbers and stanzas.
 
-- **A dial that is under way cannot be given up.** `destroy()` does not stop it, and its timer, of 10 s, keeps the process alive. `createNodeDatachannelDialer({ timeoutMs })` makes it shorter. The `cleanup()` of `node-datachannel` does not stop it either.
+- **A dial that is under way cannot be given up.** `destroy()` does not stop it, and its timer, of 10 s, keeps the process alive. What can be given up is the wait: if `dialRelay` rejects, the engine ends the call and sends `terminate` at once. `createNodeDatachannelDialer({ timeoutMs })` makes it shorter. The `cleanup()` of `node-datachannel` does not stop it either.
 - **`place()` gives the call back after its offer left**, and not before its confirmation. The ID is first seen in the `sendNode` of that offer.
 - **An offer that comes gets a `receipt` and no `preaccept`**, which goes out only with the answer. WhatsApp Web sends it at once.
 - **`learnIdentity` stores the `caller_pn` of each offer** in the map of the SDK, and moves the Signal session to that LID.
@@ -106,9 +110,26 @@ Five calls on 2027-01-02, between version 0.1.4 with the pinned fork, on a Busin
 | The same, when the engine called                                | 0.43 s                  |
 | Packets lost, and frames made up to hide a loss                 | none, by its own counts |
 
-- **To solve in pull request 5: when the engine answers, who called hears late.** The first packet arrives 0.1 s after the call is active, but the sound is firm only after 1.1 to 1.6 s. The goal is 0.5 s. The cause was not looked for.
+- **When the engine answers, who called hears late.** The first packet arrives 0.1 s after the call is active, but the sound is firm only after 1.1 to 1.6 s. The goal is 0.5 s. [What is known of why](#why-who-calls-heard-late).
 - **`ringing` comes late.** When the engine calls, its state stays in `offering` while the other side rings, and goes through `ringing` only as they answer. The real sign is the `preaccept`, in the stanza, where the runtime reads it, or in the `call` event of the SDK.
 - **`enable_web_calling` does not matter here.** That Business account has it off in WhatsApp Web, and it made and received calls with the engine.
+
+### Why who calls heard late
+
+Looked for on 2027-01-02, in the source of the engine and in the recordings. **The cause is not proven**: of those calls there is no recording on the side of who called.
+
+- **It is not the sound that the engine makes.** Between two engines, offline, who calls hears a firm tone 0.13 to 0.19 s after the answer, with a server that is ready, and it does not falter.
+- **Dialing explains only a part**: 0.1 to 0.2 s of it.
+- **What was missing is what WhatsApp Web does while it rings.** In the recording where it calls another WhatsApp Web, it gets `preaccept` and `relaylatency` 2 s before the answer. With the first it changes its state, and from then on the first sound that comes starts the call, even before `accept`. With the second it knows by which server to reach the other side, and it says that it has none until then. The engine sent `preaccept` together with `accept`, and no `relaylatency`. When the engine calls, the other side did all this while it rang, and the sound was firm in 0.43 s.
+
+So the runtime now sends both as it rings, and answers with the server open. If a real call is still late, the next thing to look at is a recording of who calls: when each of these stanzas came, and what its receiver did with the first second of packets.
+
+| From the answer to firm sound, for who called, between two engines offline | Each call     |
+| -------------------------------------------------------------------------- | ------------- |
+| Before, with a server that takes 130 ms to open                            | 272 to 303 ms |
+| Now, with the same servers, after 1.2 s ringing                            | 131 to 186 ms |
+
+The three connections that wait take about 5 MB, measured with the native file and servers that do not answer. The side that answers, alone in its process and over plain UDP, grew by 33 to 61 MB in a call of 15 s: 41 MB in the middle of 18 runs, and 50 MB in the middle of 15 runs before this change. With the three connections that is about 46 MB, where the limit is 50. One run in three would go over it, so the limit holds for a usual call and not for each one.
 
 ## Testing with no WhatsApp
 

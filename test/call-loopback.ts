@@ -24,6 +24,7 @@
  */
 import assert from 'node:assert/strict';
 import { createSocket } from 'node:dgram';
+import type { Socket } from 'node:dgram';
 import { EventEmitter, once } from 'node:events';
 import type { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -134,35 +135,61 @@ export function callSocket(
   };
 }
 
-/** Plays the media server of WhatsApp: confirms who asks for a place, and passes on the rest. */
-async function mediaServer() {
-  const socket = createSocket('udp4');
-  const ends = new Map<number, string>();
+/** As many as WhatsApp offers. Each knows only its own token. */
+const SERVERS = 3;
+const tokenOf = (server: number) => Buffer.from([0xaa, 0xbb, 0xcc, server]);
+
+/** Plays the media servers of WhatsApp: confirm who asks for a place, and pass on the rest. */
+async function mediaServers() {
+  const sockets = Array.from({ length: SERVERS }, () => createSocket('udp4'));
+  const ends = new Map<number, { address: string; by: Socket }>();
   const received: Buffer[] = [];
-  socket.on('message', (message, { address, port }) => {
-    received.push(message);
-    ends.set(port, address);
-    // The magic cookie of STUN, whose types are a ping of WhatsApp, an allocation and a binding.
-    if (message.length >= 20 && message.readUInt32BE(4) === 0x2112a442) {
-      const asked = message.readUInt16BE(0);
-      const answer = Buffer.alloc(20);
-      answer.writeUInt16BE(
-        asked === 0x0003 ? 0x0103 : asked === 0x0801 ? 0x0802 : 0x0101,
-      );
-      message.copy(answer, 4, 4, 20);
-      socket.send(answer, port, address);
-      return;
-    }
-    for (const [other, where] of ends)
-      if (other !== port) socket.send(message, other, where);
-  });
-  socket.bind(0, '127.0.0.1');
-  await once(socket, 'listening');
-  return { port: socket.address().port, received, close: () => socket.close() };
+  /** The server of each confirmed request for a place. */
+  const allocations: number[] = [];
+  /** Those that answer nothing. */
+  const mute = new Set<number>();
+  sockets.forEach((by, server) =>
+    by.on('message', (message, { address, port }) => {
+      received.push(message);
+      if (mute.has(server)) return;
+      ends.set(port, { address, by });
+      // The magic cookie of STUN, whose types are a ping of WhatsApp, an allocation and a binding.
+      if (message.length >= 20 && message.readUInt32BE(4) === 0x2112a442) {
+        const asked = message.readUInt16BE(0);
+        if (asked === 0x0003) {
+          if (!message.includes(tokenOf(server))) return;
+          allocations.push(server);
+        }
+        const answer = Buffer.alloc(20);
+        answer.writeUInt16BE(
+          asked === 0x0003 ? 0x0103 : asked === 0x0801 ? 0x0802 : 0x0101,
+        );
+        message.copy(answer, 4, 4, 20);
+        by.send(answer, port, address);
+        return;
+      }
+      for (const [other, end] of ends)
+        if (other !== port) end.by.send(message, other, end.address);
+    }),
+  );
+  for (const socket of sockets) {
+    socket.bind(0, '127.0.0.1');
+    await once(socket, 'listening');
+  }
+  return {
+    ports: sockets.map((socket) => socket.address().port),
+    received,
+    allocations,
+    mute,
+    close: () => sockets.forEach((socket) => socket.close()),
+  };
 }
 
-/** What WhatsApp says of its media servers, as it confirms an offer: here, the one above. */
-const relayNode = (port: number): BinaryNode => ({
+/** What WhatsApp says of its media servers, as it confirms an offer: here, those above. */
+export const relayNode = (
+  ports: number[],
+  ip = [127, 0, 0, 1],
+): BinaryNode => ({
   tag: 'relay',
   attrs: {},
   content: [
@@ -174,16 +201,20 @@ const relayNode = (port: number): BinaryNode => ({
       ),
     },
     { tag: 'warp_mi_tag_len', attrs: {}, content: Buffer.from('4') },
-    {
+    ...ports.map((_, server) => ({
       tag: 'token',
-      attrs: { id: '0' },
-      content: Buffer.from('aabbccdd', 'hex'),
-    },
-    {
+      attrs: { id: String(server) },
+      content: tokenOf(server),
+    })),
+    ...ports.map((port, server) => ({
       tag: 'te2',
-      attrs: { relay_id: '1', relay_name: 'local', token_id: '0' },
-      content: Buffer.from([127, 0, 0, 1, port >> 8, port & 0xff]),
-    },
+      attrs: {
+        relay_id: String(server),
+        relay_name: `server-${server}`,
+        token_id: String(server),
+      },
+      content: Buffer.from([...ip, port >> 8, port & 0xff]),
+    })),
   ],
 });
 
@@ -209,10 +240,43 @@ export const plainDialer: RelayDialer = async (
   };
 };
 
+/** Dials as `plainDialer`, and tells what was dialed and what is open. */
+export function watchedDialer() {
+  const open = new Map<symbol, { port: number; fall: () => void }>();
+  /** Ports that never open, until they are released. */
+  const silent = new Map<number, Promise<unknown>>();
+  const dialed: number[] = [];
+  const dial: RelayDialer = async (endpoint, events) => {
+    const { port } = endpoint;
+    dialed.push(port);
+    await silent.get(port);
+    const one = Symbol();
+    const channel = await plainDialer(endpoint, {
+      onPacket: events.onPacket,
+      onClose: () => {
+        open.delete(one);
+        events.onClose();
+      },
+    });
+    open.set(one, { port, fall: channel.close });
+    return channel;
+  };
+  return {
+    dial,
+    dialed,
+    silent,
+    /** The ports that are open now. */
+    open: () => [...open.values()].map(({ port }) => port),
+    fall(port: number) {
+      for (const one of open.values()) if (one.port === port) one.fall();
+    },
+  };
+}
+
 /** What WhatsApp would do between two sockets, which can be changed for new ones. */
 export async function callNetwork() {
-  const server = await mediaServer();
-  const relay = relayNode(server.port);
+  const server = await mediaServers();
+  const relay = relayNode(server.ports);
   const sides = {} as { caller: Side; answerer: Side };
   /** Every stanza of a call, by who sent it. */
   const stanzas: { from: string; tag: string }[] = [];
@@ -258,6 +322,9 @@ export async function callNetwork() {
     stanzas,
     /** Every packet that the media server got. */
     packets: server.received,
+    ports: server.ports,
+    allocations: server.allocations,
+    mute: server.mute,
     close: () => server.close(),
     /** A new connection of one side; `hook` sees what it sends before WhatsApp does. */
     connect(who: keyof typeof sides, hook?: Hook): Side {
@@ -280,11 +347,19 @@ export async function engineOn(
   dialing: 'plain' | 'as in real use' = 'plain',
   create = createCallEngine,
 ): Promise<CallManager> {
-  const { manager, receive } = await create(sock, {
+  const { manager, receive, close } = await create(sock, {
     beforeOffer: () => {},
-    ...(dialing === 'plain' ? { dialRelay: plainDialer } : {}),
+    ...(dialing === 'plain'
+      ? { dialRelay: plainDialer }
+      : { isServerHere: true as const }),
   });
   sock.setCallStanzaHandler(receive);
+  const destroy = manager.destroy.bind(manager);
+  manager.destroy = async () => {
+    manager.destroy = destroy;
+    await destroy();
+    close();
+  };
   return manager;
 }
 

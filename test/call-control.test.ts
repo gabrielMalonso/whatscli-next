@@ -9,7 +9,12 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { initAuthCreds } from 'baileys';
 import type { BinaryNode, WASocket } from 'baileys';
-import type { Call, CallManager, IncomingCall } from 'baileys-voip';
+import type {
+  Call,
+  CallManager,
+  IncomingCall,
+  RelayDialer,
+} from 'baileys-voip';
 import { createCallEngine } from '../src/call-engine.js';
 import type { CallEngine } from '../src/call-engine.js';
 import { CallAudio } from '../src/call-sound.js';
@@ -32,6 +37,7 @@ import {
   callSocket,
   engineOn,
   plainDialer,
+  watchedDialer,
 } from './call-loopback.js';
 import type { Side } from './call-loopback.js';
 import { jids, offlineSdk, T0 } from './sdk-shapes/harness.js';
@@ -76,6 +82,7 @@ async function open(
     allowedJid?: string;
     route?: string | null;
     createEngine?: typeof createCallEngine;
+    dialRelay?: RelayDialer;
   } = {},
 ) {
   const network = options.network ?? (await callNetwork());
@@ -117,7 +124,7 @@ async function open(
       engines++;
       return (options.createEngine ?? createCallEngine)(sock, {
         ...more,
-        dialRelay: plainDialer,
+        dialRelay: options.dialRelay ?? plainDialer,
       });
     },
   );
@@ -197,6 +204,13 @@ async function open(
   };
 }
 
+/** What a made-up engine does not do. */
+const unused = {
+  ring: () => {},
+  answer: () => assert.fail('Nobody answers'),
+  rest: () => {},
+  forget: () => {},
+};
 const refused = (reason: string) => (error: unknown) =>
   error instanceof CommandError && error.details?.reason === reason;
 const incoming = async (phone: CallManager) =>
@@ -725,6 +739,7 @@ test('an engine that hangs or does not load leaves the messages alone', async (t
           details: { reason: 'calls-unavailable' },
         });
       return {
+        ...unused,
         manager: silent as unknown as CallManager,
         receive: () => new Promise<undefined>(() => {}),
         close: () => {},
@@ -800,7 +815,8 @@ test('neither the journal nor the logs say with whom a call was', async (t) => {
     .filter((name) => /\.(jsonl|log)$/.test(name))
     .map((name) => readFileSync(join(f.directory, name), 'utf8'));
   assert.ok(logs.length);
-  for (const secret of ['000102', '5550102', '127.0.0.1'])
+  const key = '0123456789abcdef0123456789abcdef';
+  for (const secret of ['000102', '5550102', '127.0.0.1', key, 'qrvM'])
     for (const text of [journal, ...logs]) assert.ok(!text.includes(secret));
 });
 
@@ -829,6 +845,7 @@ test('with the engine on, the pinned SDK still confirms only what was written do
     handClock().clock,
     undefined,
     async () => ({
+      ...unused,
       manager: { on: () => {} } as unknown as CallManager,
       async receive() {
         const rows = (await runtime.execute({
@@ -874,4 +891,188 @@ test('with the engine on, the pinned SDK still confirms only what was written do
     void runtime.stop().catch(() => {});
     await sdk.close();
   }
+});
+
+type Dialer = ReturnType<typeof watchedDialer>;
+/** A call that rings at a runtime whose servers are watched, and who made it. */
+async function ringing(
+  t: TestContext,
+  prepare: (network: Network, dialer: Dialer) => void = () => {},
+  hook: (
+    network: Network,
+    dialer: Dialer,
+    action: BinaryNode,
+  ) => unknown = () => {},
+) {
+  const network = await callNetwork();
+  const dialer = watchedDialer();
+  prepare(network, dialer);
+  const f = await open(t, 'answerer', {
+    network,
+    dialRelay: dialer.dial,
+    hook: (action) => hook(network, dialer, action),
+  });
+  t.after(() => network.close());
+  const leave = f.client();
+  const me = f.person.replace('0101', '0102');
+  const theirs = await f.phone.place(me);
+  const { id } = await f.until('ringing');
+  const told = (tag: string) =>
+    network.stanzas.filter((one) => one.from === '0102' && one.tag === tag)
+      .length;
+  return { ...f, network, dialer, leave, theirs, id, told, me };
+}
+
+test('the servers are open before the answer, and who calls is told once that it rings', async (t) => {
+  const f = await ringing(t);
+  const { ports } = f.network;
+  await eventually(() => f.dialer.open().length === 3);
+  await eventually(() => f.told('relaylatency') === 1);
+  assert.equal(f.told('preaccept'), 1);
+  assert.equal(f.told('accept'), 0);
+  // Only the person who calls asks a server for a place.
+  await eventually(() => f.network.allocations.length > 0);
+  assert.equal(f.network.allocations.length, 1);
+  await f.on('call-answer', f.id);
+  await f.until('active');
+  await active(f.theirs);
+  assert.deepEqual(f.dialer.dialed, ports);
+  await eventually(() => f.dialer.open().length === 1);
+  assert.deepEqual(f.dialer.open(), [ports[0]]);
+  assert.deepEqual([f.told('preaccept'), f.told('accept')], [1, 1]);
+  await f.on('call-hangup', f.id);
+  await eventually(() => f.dialer.open().length === 0);
+});
+
+test('with the first server silent, a call is answered by another, with its token', async (t) => {
+  const f = await ringing(t, ({ ports }, { silent }) =>
+    silent.set(ports[0]!, new Promise(() => {})),
+  );
+  const before = f.network.allocations.length;
+  await f.on('call-answer', f.id);
+  await f.until('active');
+  assert.deepEqual(f.network.allocations.slice(before), [1]);
+  assert.deepEqual(f.dialer.open(), [f.network.ports[1]]);
+});
+
+test('with the first server silent, a call is made by another', async (t) => {
+  const network = await callNetwork();
+  t.after(() => network.close());
+  const dialer = watchedDialer();
+  dialer.silent.set(network.ports[0]!, new Promise(() => {}));
+  const f = await open(t, 'caller', { network, dialRelay: dialer.dial });
+  f.client();
+  const rings = incoming(f.phone);
+  await f.start();
+  await (await rings).accept();
+  await f.until('active');
+  assert.deepEqual(network.allocations.toSorted(), [0, 1]);
+  assert.deepEqual(dialer.open(), [network.ports[1]]);
+});
+
+test('a server that falls while it rings gives its place to another', async (t) => {
+  const f = await ringing(t);
+  await eventually(() => f.dialer.open().length === 3);
+  const before = f.network.allocations.length;
+  f.dialer.fall(f.network.ports[0]!);
+  await eventually(() => f.told('relaylatency') === 2);
+  await f.on('call-answer', f.id);
+  await f.until('active');
+  assert.deepEqual(f.network.allocations.slice(before), [1]);
+});
+
+for (const [how, act] of [
+  ['declined', (f) => f.on('call-reject', f.id)],
+  ['given up by who made it', (f) => f.theirs.hangup()],
+  [
+    'answered on another device',
+    async (f) =>
+      f.side().receive({
+        tag: 'call',
+        attrs: { from: f.network.sides.caller.lid, id: 'elsewhere' },
+        content: [
+          {
+            tag: 'terminate',
+            attrs: {
+              'call-id': f.id,
+              'call-creator': f.network.sides.caller.lid,
+              reason: 'accepted_elsewhere',
+            },
+          },
+        ],
+      }),
+  ],
+  [
+    'without a client',
+    async (f) => {
+      await f.leave();
+      f.time.pass(CLIENT_GONE_MS);
+    },
+  ],
+  ['lost with its connection', (f) => f.runtime.execute(reconnect)],
+] as [string, (f: Awaited<ReturnType<typeof ringing>>) => Promise<unknown>][])
+  test(`a call that is ${how} leaves no server open`, async (t) => {
+    let release = () => {};
+    const late = new Promise<void>((resolve) => (release = resolve));
+    const f = await ringing(t, ({ ports }, { silent }) =>
+      silent.set(ports[2]!, late),
+    );
+    await eventually(() => f.dialer.open().length === 2);
+    await act(f);
+    await eventually(() => f.dialer.open().length === 0);
+    // One that opens late is closed too.
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(f.dialer.open(), []);
+    assert.equal(f.dialer.dialed.length, 3);
+  });
+const reconnect = { command: 'reconnect' } as const;
+
+test('a second call that rings opens no server', async (t) => {
+  const f = await ringing(t);
+  await f.on('call-answer', f.id);
+  await f.until('active');
+  const second = await f.phone.place(f.me);
+  await eventually(async () =>
+    (await f.list()).some(
+      ({ id, state }) => id === second.id && state === 'ringing',
+    ),
+  );
+  assert.equal(f.dialer.dialed.length, 3);
+});
+
+test('a hang-up before any server opens reaches the other side at once', async (t) => {
+  const f = await ringing(t, ({ ports }, { silent }) => {
+    for (const port of ports) silent.set(port, new Promise(() => {}));
+  });
+  const answer = f.on('call-answer', f.id);
+  const over = await f.on('call-hangup', f.id);
+  assert.equal(over.state, 'ended');
+  await assert.rejects(answer, refused('call-failed'));
+  await eventually(() => `${f.theirs.status}` === 'ended');
+  assert.deepEqual([f.told('accept'), f.told('reject')], [0, 1]);
+});
+
+test('a hang-up after the answer left, while its server is dialed, reaches the other side at once', async (t) => {
+  const f = await ringing(
+    t,
+    ({ ports }, { silent }) => {
+      for (const port of ports.slice(1))
+        silent.set(port, new Promise(() => {}));
+    },
+    // The only server falls with the answer, and does not open again.
+    async ({ ports }, { silent, fall, open }, { tag }) => {
+      if (tag !== 'accept') return;
+      silent.set(ports[0]!, new Promise(() => {}));
+      fall(ports[0]!);
+      await eventually(() => open().length === 0);
+    },
+  );
+  const answer = f.on('call-answer', f.id);
+  await eventually(() => f.dialer.dialed.length === 4);
+  const over = await f.on('call-hangup', f.id);
+  assert.equal(over.outcome, 'completed');
+  await assert.rejects(answer, refused('call-failed'));
+  await eventually(() => `${f.theirs.status}` === 'ended');
+  assert.deepEqual([f.told('accept'), f.told('terminate')], [1, 1]);
 });

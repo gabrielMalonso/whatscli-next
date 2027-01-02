@@ -24,6 +24,8 @@ import { timing } from './observability-context.js';
 const IDLE_CLIENT_MS = 150_000;
 /** How long a failed shutdown may take to end by itself before the process exits. */
 const FAILED_SHUTDOWN_EXIT_MS = 5000;
+/** The same for a complete one: a media server being dialed holds the event loop, and nothing stops it. */
+const SHUTDOWN_EXIT_MS = 500;
 
 process.umask(0o077);
 
@@ -267,6 +269,7 @@ export async function runDaemon(
           event: 'shutdown-complete',
           reason,
         });
+        setTimeout(() => process.exit(), SHUTDOWN_EXIT_MS).unref();
       } catch (error) {
         // A failed cleanup must still end the process: nothing serves requests
         // any more, and only its exit frees the writer lock.
