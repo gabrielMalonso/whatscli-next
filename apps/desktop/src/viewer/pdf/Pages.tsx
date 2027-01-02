@@ -14,13 +14,13 @@ import { mac } from '../../conversation/typing.ts';
 import { IconButton } from '../../list/IconButton.tsx';
 import { goesWhole, useScene } from '../../media/scene.tsx';
 import { hearZoom } from '../enlarge.ts';
-import { whenLanded } from '../grow.ts';
-import type { Stage } from '../grow.ts';
 import { hearScroll } from '../keys.ts';
 import { Book } from './book.ts';
 import type { Trouble } from './book.ts';
 import { Find } from './Find.tsx';
 import { Glide, showTurned, still } from './glide.ts';
+import { whenLanded } from './landing.ts';
+import type { Stage } from './landing.ts';
 import { Layout, scaleOf } from './layout.ts';
 import type { Fit, Place, Room, Size } from './layout.ts';
 import { Leaves } from './Leaves.tsx';
@@ -443,7 +443,6 @@ function Reader({
       <div
         ref={areaRef}
         className="pages"
-        data-waits={stage !== 'landed'}
         role="region"
         aria-label="Páginas"
         tabIndex={0}

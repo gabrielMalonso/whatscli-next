@@ -44,26 +44,6 @@
   animation: none;
 }
 
-/* What it kept the place of is there at once: see `whenLanded`. */
-.viewer > .blank.gone.landed {
-  transition-delay: var(--time-gone);
-}
-
-.viewer > .landed ~ .pages {
-  animation: none;
-}
-
-/* It would stand still over a paper that grows. */
-.viewer > .blank.grows ~ :is(.arriving, .loading) {
-  animation:
-    media-loading 1s linear infinite,
-    motion-show var(--time-photo) var(--time-photo) backwards;
-}
-
-.viewer > .blank.grows ~ .arriving {
-  animation-name: none, motion-show;
-}
-
 /* What a photo that closed leaves for a moment, over the conversation. */
 .photo-leaves {
   position: fixed;

@@ -19,6 +19,12 @@
   }
 }
 
+/* What says that it is on its way would stand still over a paper that grows. */
+.viewer.pdf > .grows ~ :is(.arriving, .loading) {
+  animation-delay: var(--time-photo);
+  animation-fill-mode: backwards;
+}
+
 /* The pages of a PDF, one below the other over the app. */
 .conversation .viewer .pages {
   display: grid;
@@ -36,12 +42,6 @@
 
   &::-webkit-scrollbar {
     display: none;
-  }
-
-  /* The blank paper grows in its place. The keys and the scroll are already of the pages. */
-  &[data-waits='true'] {
-    opacity: 0;
-    animation: none;
   }
 
   > div {
