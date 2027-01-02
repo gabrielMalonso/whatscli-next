@@ -111,7 +111,10 @@ export function largeIn(
   const video = viewer.querySelector('video');
   const frame = video && frameOf(video);
   if (frame) return { large: video.parentElement!, copy: () => frame };
-  const pages = viewer.querySelector<HTMLElement>('.pages:has(.paper-sheet)');
+  // Until then only their blank paper is seen.
+  const pages = viewer.querySelector<HTMLElement>(
+    '.gone ~ .pages:has(.paper-sheet)',
+  );
   if (pages) return { large: pages, copy: () => pagesOf(pages) };
   const sheet = viewer.querySelector<HTMLElement>('.desk, .cells');
   if (sheet) return { large: sheet, copy: () => sheetOf(sheet) };

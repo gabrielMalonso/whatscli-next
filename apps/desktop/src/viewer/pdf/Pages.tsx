@@ -14,12 +14,13 @@ import { mac } from '../../conversation/typing.ts';
 import { IconButton } from '../../list/IconButton.tsx';
 import { goesWhole, useScene } from '../../media/scene.tsx';
 import { hearZoom } from '../enlarge.ts';
-import { takePlace } from '../grow.ts';
 import { hearScroll } from '../keys.ts';
 import { Book } from './book.ts';
 import type { Trouble } from './book.ts';
 import { Find } from './Find.tsx';
 import { Glide, showTurned, still } from './glide.ts';
+import { whenLanded } from './landing.ts';
+import type { Stage } from './landing.ts';
 import { Layout, scaleOf } from './layout.ts';
 import type { Fit, Place, Room, Size } from './layout.ts';
 import { Leaves } from './Leaves.tsx';
@@ -92,7 +93,16 @@ export function Pages({
   ) : (
     <>
       {beside}
-      <span className="loading" role="status" aria-label="Carregando" />
+      <span
+        className="loading"
+        role="status"
+        aria-label="Carregando"
+        // Once the blank paper is in its place, and not at all for a PDF that opens before.
+        style={{
+          animation:
+            'media-loading 1s linear infinite, motion-show var(--time-photo) var(--time-photo) backwards',
+        }}
+      />
     </>
   );
 }
@@ -128,7 +138,9 @@ function Reader({
   /** Whether the person wants the small pages. Until they say it, the window does. */
   const [chosen, choose] = useState<boolean | null>(null);
   const aside = chosen ?? (isWide && book.count > 1);
-  /** A page is drawn. The small ones wait for it. */
+  /** Where the blank paper is, which alone moves as this opens. The pages take its place. */
+  const [stage, setStage] = useState<Stage>('grows');
+  /** A page is drawn. The small ones wait for it, and for its place. */
   const [isDrawn, setDrawn] = useReducer(() => true, false);
   /** The first and the last page near the screen, and the one being read. */
   const [near, setNear] = useState('0 0 0');
@@ -317,7 +329,7 @@ function Reader({
       heldRef.current = null;
       const point = layout.pointOf(place);
       moveTo(point.x - x, point.y - y + (room?.top ?? 0));
-    } else takePlace(area);
+    } else whenLanded(area, setStage);
     isGlidingRef.current = glide.go(area);
     look();
     if (isGlidingRef.current)
@@ -432,7 +444,7 @@ function Reader({
           turns={turns}
           current={current}
           comes={chosen !== null}
-          waits={!isDrawn}
+          waits={!isDrawn || stage !== 'landed'}
           onGo={goTo}
           onLost={onLost}
         />
@@ -466,20 +478,23 @@ function Reader({
                       page={page}
                       turns={turns}
                       size={{ width, height }}
+                      waits={stage === 'grows'}
                       onDrawn={setDrawn}
                       onLost={onLost}
                     />
                   )}
-                  <Words
-                    // Turned, nothing of them is selected.
-                    key={turns}
-                    book={book}
-                    page={page}
-                    turns={turns}
-                    size={{ width, height }}
-                    hits={found.hits.filter((hit) => hit.page === page)}
-                    current={found.current}
-                  />
+                  {stage === 'landed' && (
+                    <Words
+                      // Turned, nothing of them is selected.
+                      key={turns}
+                      book={book}
+                      page={page}
+                      turns={turns}
+                      size={{ width, height }}
+                      hits={found.hits.filter((hit) => hit.page === page)}
+                      current={found.current}
+                    />
+                  )}
                 </div>
               );
             })}
