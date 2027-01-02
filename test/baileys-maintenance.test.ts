@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   checkInstalledPackage,
@@ -121,6 +122,14 @@ test('dependency proposals cannot change CLI scripts or other dependencies', () 
       manifest,
     ),
   );
+});
+
+test('the engine of calls has exact versions', () => {
+  const { dependencies } = JSON.parse(readFileSync('package.json', 'utf8')) as {
+    dependencies: Record<string, string>;
+  };
+  for (const name of ['baileys-voip', 'node-datachannel'])
+    assert.match(dependencies[name]!, /^\d+\.\d+\.\d+$/, name);
 });
 
 test('URL resolution pinning adds the verified digest without accepting a conflicting digest', async () => {

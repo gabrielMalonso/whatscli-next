@@ -12,14 +12,18 @@ pnpm lint && pnpm format:check && pnpm check && pnpm test && pnpm verify:build
 
 ## The bundle
 
-`pnpm bundle` builds and writes `bundle/`: the CLI and the runtime in a few files that need only Node.js 24.18+ (24.x), with no `node_modules`. Copy the whole directory anywhere, and use `node cli.js` as `node dist/src/cli.js`.
+`pnpm bundle` builds and writes `bundle/`: the CLI and the runtime in a few files that need only Node.js 24.18+ (24.x), with no `node_modules`. Copy the whole directory anywhere with the same system, and use `node cli.js` as `node dist/src/cli.js`.
 
 | File                       | What it is                                                            |
 | -------------------------- | --------------------------------------------------------------------- |
 | `cli.js`                   | The CLI. `start` runs `daemon.js`, beside it, with the same Node.js   |
-| `daemon.js`                | The runtime, with the SDK                                             |
-| `diagnostics.js`           | What both use                                                         |
+| `daemon.js`                | The runtime                                                           |
+| `sdk.js`                   | The SDK, and what else the runtime and calls share                    |
+| `diagnostics.js`           | What the CLI, the runtime and calls share                             |
+| `rolldown-runtime.js`      | The few lines with which these files load each other                  |
 | `wasm/`                    | The WebAssembly of the SDK; without it the runtime does not start     |
+| `call-engine.js`           | What loads the [engine of calls](../internals/calls.md#the-engine)    |
+| `calls.js`, `calls/`       | The engine, its WebAssembly and its native file, `node-datachannel`   |
 | `package.json`             | The name, the version, and that the files are ES modules              |
 | `THIRD_PARTY_LICENSES.txt` | The license and the notices of every package in it; keep it in a copy |
 
@@ -29,11 +33,24 @@ The command fails when a package that enters has no license, when the WebAssembl
 
 Rust adds its standard library to the WebAssembly, and the SDK does not list it. Its notices are in `scripts/rust-library-licenses.txt`, copied from Rust and from the crates it uses.
 
-Every character that is not ASCII is written as an escape, such as `\u2014`: one alone makes Node.js keep two bytes for each of the 7 million characters of `daemon.js`. What the code says does not change. See [memory](runtime.md#memory).
+Every character that is not ASCII is written as an escape, such as `\u2014`: one alone makes Node.js keep two bytes for each character of its file, and `sdk.js` has 6 million. What the code says does not change. See [memory](runtime.md#memory).
 
 CI starts, asks and stops a copy of the bundle, offline: on Linux for each change, and on macOS after a merge.
 
 The [desktop app](../../apps/desktop/README.md#install-and-use) brings it inside, with a Node.js whose version and SHA-256 are in `apps/desktop/scripts/app-bundle.ts`. [Its versions](../../apps/desktop/docs/releasing.md) have a number of their own.
+
+### The engine of calls
+
+**The native file makes the bundle of one system.** It is the file that the machine which makes the bundle loads, so the app, which is made on the system it is for, gets the right one. On another system, or without the file, the runtime works as always and only calls are refused, with the reason `calls-unavailable`. A bundle with the files of every system would have some 9 MB more for each, for what nobody uses.
+
+`scripts/bundle.ts` changes three lines of the packages, which say where they look for these files, and stops when one of them is not there as it was.
+
+**To change the version** of `baileys-voip` or `node-datachannel`, which is never automatic:
+
+1. Read what changed, and write the exact version in `package.json`.
+2. For `baileys-voip`, write the notices of its crates again: [`scripts/call-engine-licenses.ts`](../../scripts/call-engine-licenses.ts) says how.
+3. For `node-datachannel`, look at what its `CMakeLists.txt` and the `deps` of that libdatachannel name, and at the version of OpenSSL that each native file says it has. Then correct `scripts/node-datachannel-licenses.txt` by hand. The MPL-2.0 asks that who gets the file is told where its source is: keep the addresses of the exact versions.
+4. The first line of each of these files names the version. The bundle stops while it is another.
 
 ## SDK updates that change a shape
 

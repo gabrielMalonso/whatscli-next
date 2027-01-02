@@ -4,7 +4,7 @@ For who builds a part of the [plan](calls.md). It says what was seen, where, and
 
 ## How it was measured
 
-Four real calls between two accounts of the owner, both in Chrome on one Mac: one each way, one declined, one not answered. Generated tones took the place of the microphone, and the time came from the clock of that Mac. Mobile networks, phones and a call with `baileys-voip` were not measured.
+Four real calls between two accounts of the owner, both in Chrome on one Mac: one each way, one declined, one not answered. Generated tones took the place of the microphone, and the time came from the clock of that Mac. Mobile networks and phones were not measured. The calls with `baileys-voip` are [below](#real-calls-with-the-engine).
 
 | Measure                                                 | Each call               |
 | ------------------------------------------------------- | ----------------------- |
@@ -74,9 +74,28 @@ The [design](https://github.com/WhiskeySockets/Baileys/blob/master/packages/voip
 - **Group calls have open defects** in 0.1.4, and are out of this series.
 - **Never pass its log on**: at its lowest levels it has numbers and stanzas.
 
+- **A dial that is under way cannot be given up.** `destroy()` does not stop it, and its timer, of 10 s, keeps the process alive. `createNodeDatachannelDialer({ timeoutMs })` makes it shorter.
+
+### Real calls with the engine
+
+Five calls on 2027-01-02, between version 0.1.4 with the pinned fork, on a Business account of the owner, and WhatsApp Web, on a personal one. Three were answered, with sound both ways, one was declined by the engine, and one was not answered.
+
+| Measure                                                         | Each call               |
+| --------------------------------------------------------------- | ----------------------- |
+| The sound to the engine and back, which sent it back as it came | 424, 430, 438, 429 ms   |
+| So its delay, one way                                           | about 215 ms            |
+| From `accept()` of the engine to connected media                | 284 ms                  |
+| From the answer to firm sound, for who called the engine        | 1.1 to 1.6 s            |
+| The same, when the engine called                                | 0.43 s                  |
+| Packets lost, and frames made up to hide a loss                 | none, by its own counts |
+
+- **To solve in pull requests 3 to 5: when the engine answers, who called hears late.** The first packet arrives 0.1 s after the call is active, but the sound is firm only after 1.1 to 1.6 s. The goal is 0.5 s. The cause was not looked for.
+- **`ringing` comes late.** When the engine calls, its state stays in `offering` while the other side rings, and goes through `ringing` only as they answer. The real sign is the `preaccept`, in the stanza or in the `call` event of the SDK.
+- **`enable_web_calling` does not matter here.** That Business account has it off in WhatsApp Web, and it made and received calls with the engine.
+
 ## Testing with no WhatsApp
 
-The repository of the engine has what is needed in `packages/voip/test`: `loopback.ts` joins two real engines through a small UDP server of the test, and `wasm-smoke.test.ts` checks the stanzas against an invented host. Both ran with the pinned fork: 14 and 21 tests passed, and a 440 Hz tone came out at the other end as 440 Hz. Measure a tone and its frequency, not only that bytes came. The servers of the loopback speak plain UDP, so the real path, DTLS and SCTP, is proven only by a real call.
+The repository of the engine has what is needed in `packages/voip/test`: `loopback.ts` joins two real engines through a small UDP server of the test, and `wasm-smoke.test.ts` checks the stanzas against an invented host. Both ran with the pinned fork: 14 and 21 tests passed, and a 440 Hz tone came out at the other end as 440 Hz. Measure a tone and its frequency, not only that bytes came. `test/call-loopback.ts` has our own, made from it: two invented sockets, each with a whole manager of calls from `createCallEngine`. The servers of the loopback speak plain UDP, so the real path, DTLS and SCTP, is proven only by a real call.
 
 ## Measuring again in WhatsApp Web
 
@@ -86,4 +105,4 @@ Only the coordinator does it, with the owner, and between accounts of the owner.
 - **All the trace comes from one place**: wrapping `LOG`, `WARN` and `ERROR` of `WALogger`, and keeping the lines of calls. They are functions of templates: pass all the arguments on. Mask long numbers and long tokens before keeping anything.
 - **Put a generated tone in the place of `getUserMedia`**, and a meter with the volume at zero before the speaker. Then no room is heard, and turning the tone on and off gives the delay.
 - **Act only on a call from the other account of the test**, and stop if any other comes.
-- Calls on the Web depend on `enable_web_calling`, which WhatsApp turns on for each account. Do not force it.
+- Calls on the Web depend on `enable_web_calling`, which WhatsApp turns on for each account. Do not force it. Calls with the engine [do not](#real-calls-with-the-engine).

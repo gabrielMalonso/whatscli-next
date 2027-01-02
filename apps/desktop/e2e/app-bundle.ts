@@ -232,11 +232,25 @@ function widthsOf(pid: number): number[] {
 test('the notices of what is inside the app are files that a person can read', () => {
   check(executable, 'run `pnpm app:build && pnpm app:bundle`');
   for (const [name, words] of [
-    ['THIRD_PARTY_LICENSES.txt', /baileys/],
+    ['THIRD_PARTY_LICENSES.txt', /baileys[^]+Mozilla Public License/],
     ['NODE_LICENSE.txt', /Node\.js is licensed/],
     ['PDFJS_LICENSE.txt', /pdfjs-dist\/LICENSE[^]+Apache License[^]+OpenJPEG/i],
   ] as const)
     assert.match(readFileSync(join(inside, name), 'utf8'), words);
+});
+
+test('the Node.js inside the app loads the native file of calls', () => {
+  check(executable, 'run `pnpm app:build && pnpm app:bundle`');
+  // In the signed app, macOS loads it only when the same certificate signed both.
+  const said = execFileSync(
+    join(inside, 'node'),
+    [
+      ...['--print', 'typeof require(process.argv[1]).PeerConnection'],
+      join(inside, 'calls/node_datachannel.node'),
+    ],
+    { encoding: 'utf8', env: {} },
+  );
+  assert.equal(said, 'function\n');
 });
 
 test('with nothing installed, the app turns on the runtime inside it, talks to it and turns it off', async (context) => {
