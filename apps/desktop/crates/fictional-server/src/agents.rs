@@ -50,7 +50,7 @@ const DAY: u64 = 24 * 60 * 60;
 
 impl World {
     /// Agents sent some of the account's messages, more than one journal page of them, and
-    /// the terminal interface sent others, which are the owner's.
+    /// the terminal interface, retired since, sent others, which are the owner's.
     pub(crate) fn log_agents(&mut self) {
         let mut sends = Vec::new();
         for chat in &self.chats {

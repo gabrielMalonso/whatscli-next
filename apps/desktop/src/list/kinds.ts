@@ -1,4 +1,4 @@
-// What a message carries, in the words of the CLI's terminal interface (`apps/tui/src`).
+// What a message carries, in the words that the person reads.
 
 export type MediaIcon =
   'image' | 'video' | 'audio' | 'file' | 'person' | 'place' | 'poll';

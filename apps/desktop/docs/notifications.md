@@ -8,8 +8,6 @@ macOS asks for permission once an account is connected, and not as the app opens
 
 ## What notifies
 
-The rules are the terminal interface's ([its guide](../../tui/README.md)), with groups and the text, as the owner chose.
-
 - **A message someone wrote just now**, which the runtime received live, in a chat of the main list. Not your own or an agent's, reactions, edits, deletions, votes, pins, calls, system notices, status posts or archived chats; not history or what waited for the runtime to reconnect; not a message stored more than 5 minutes after it was sent.
 - **Not the chat on screen** while the window has the keyboard.
 - **Not what came while the app could not read the journal for more than a minute**, such as while the computer slept. The number still counts it.

@@ -1,8 +1,7 @@
 import { record as fields } from '../json.ts';
 import { text as string } from '../list/rows.ts';
 
-// The words below come from the CLI's terminal interface: apps/tui/src/tui-refusals.ts. There it is
-// the runtime that does things; here it is the account, for whoever never heard of one.
+// The words below speak of the account and never of its runtime, for whoever never heard of one.
 
 /** Why nothing was done, for the owner: the runtime's reason, or else the kind of failure. */
 export const refusals: Record<string, string> = {

@@ -18,27 +18,22 @@ import { existsSync } from 'node:fs';
  */
 export type Areas = {
   cli: boolean;
-  tui: boolean;
   desktop: boolean;
   rust: boolean;
 };
 
+/** The app's copy of the CLI's response shapes, which the contract check compares. */
 const desktopCopy =
   /^apps\/desktop\/(scripts\/cli-shapes\.mjs|crates\/fictional-server\/tests\/cli-shapes\.json)$/;
-/** Used by every package: dependencies, compiler and lint settings, and the checks themselves. */
-const shared =
-  /^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig\.json|eslint.*|\.prettierrc\.json|\.github\/workflows\/ci\.yml|scripts\/(health|verify)\.ts)$/;
 
 /** What a set of changed files can break. */
 export function areas(files: readonly string[]): Areas {
   const code = files.filter((file) => !file.endsWith('.md'));
   const some = (pattern: RegExp) => code.some((file) => pattern.test(file));
   return {
-    cli: code.some((file) => !file.startsWith('apps/')),
-    // It compiles modules of src/, and the contract check runs on its build.
-    tui:
-      some(/^(apps\/tui|src|test\/fixtures)\//) ||
-      some(shared) ||
+    cli:
+      code.some((file) => !file.startsWith('apps/')) ||
+      // The contract check runs on the build of the CLI.
       some(desktopCopy),
     desktop:
       some(/^apps\/desktop\//) ||
@@ -67,22 +62,13 @@ const lanes: Lane[] = [
     steps: [
       { name: 'test', command: 'pnpm test' },
       { name: 'tokens', command: 'pnpm health:tokens' },
+      { name: 'contract', command: 'pnpm health:contract' },
       { name: 'build', command: 'pnpm verify:build' },
     ],
   },
   {
     when: ({ cli }) => cli,
     steps: [{ name: 'sdk', command: 'pnpm sdk:verify' }],
-  },
-  {
-    when: ({ tui }) => tui,
-    steps: [
-      { name: 'tui:lint', command: 'pnpm lint', cwd: 'apps/tui' },
-      { name: 'tui:format', command: 'pnpm format:check', cwd: 'apps/tui' },
-      { name: 'tui:knip', command: 'pnpm knip', cwd: 'apps/tui' },
-      { name: 'tui:test', command: 'pnpm test', cwd: 'apps/tui' },
-      { name: 'contract', command: 'pnpm health:contract' },
-    ],
   },
   {
     when: ({ desktop }) => desktop,
@@ -104,7 +90,7 @@ const lanes: Lane[] = [
 ];
 
 /** Steps that wait for their turn in the machine's queue (scripts/queue.ts). */
-const heavy = ['test', 'tui:test', 'desktop:web', 'desktop:rust'];
+const heavy = ['test', 'desktop:web', 'desktop:rust'];
 
 const stepLimitMs = 15 * 60_000;
 const running = new Set<ChildProcess>();
@@ -152,7 +138,7 @@ function changedSince(base: string): string[] {
   ];
 }
 
-const everything: Areas = { cli: true, tui: true, desktop: true, rust: true };
+const everything: Areas = { cli: true, desktop: true, rust: true };
 
 async function main(args: string[]): Promise<void> {
   if (args[0] === '--areas') {

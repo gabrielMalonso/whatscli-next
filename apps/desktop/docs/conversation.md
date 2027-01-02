@@ -1,6 +1,6 @@
 # The conversation
 
-`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `messages-since`, `message-days`, `pinned-messages`, `chat`, `contact`, `status` and `events`. The actions are `mark-read`, when [the person sees the chat](#what-opening-a-chat-reads), `send`, when the person presses Enter or the button, `send-media`, when they send the files they chose, `send-sticker`, when they click [a sticker](#stickers), `favorite-sticker`, when they click [a heart](#favorite-stickers), and `react`, `forward`, `pin-message`, `star`, `edit` and `delete`, from a message's menu. A reaction is also taken off from the list of who reacted. `resolve` asks WhatsApp about a number, only when the person begins [a new chat](#a-new-chat) or [saves a contact](#saving-a-contact) whose number the account does not know yet. Its rules and wording follow the CLI's terminal interface ([its guide](../../tui/README.md)).
+`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `messages-since`, `message-days`, `pinned-messages`, `chat`, `contact`, `status` and `events`. The actions are `mark-read`, when [the person sees the chat](#what-opening-a-chat-reads), `send`, when the person presses Enter or the button, `send-media`, when they send the files they chose, `send-sticker`, when they click [a sticker](#stickers), `favorite-sticker`, when they click [a heart](#favorite-stickers), and `react`, `forward`, `pin-message`, `star`, `edit` and `delete`, from a message's menu. A reaction is also taken off from the list of who reacted. `resolve` asks WhatsApp about a number, only when the person begins [a new chat](#a-new-chat) or [saves a contact](#saving-a-contact) whose number the account does not know yet.
 
 ## What opening a chat reads
 
@@ -13,11 +13,11 @@ Opening a chat marks it read, as in WhatsApp (owner, 2026-12-29; the owner has n
 - However it was opened: from the list, a notification, the search window, the starred messages or the empty screen. Pointing at a chat, moving over it with the arrows, opening its menu or [looking at it](peeking.md) from the list reads nothing.
 - **What the other person sees does not change.** It is the `read` of the runtime, which [sends no read receipt](../../../docs/user/chat-state.md): their ticks do not turn blue by it, whatever the setting of the account. An audio is not marked as heard either.
 
-Only this app does it: the CLI, what agents read and the terminal interface still mark nothing by reading.
+Only this app does it: the CLI and what agents read still mark nothing by reading.
 
 ## What it shows
 
-- **Gray** is received. **The color of the account**, or of the app when it has [none of its own](settings.md#a-color-for-each-account), is the owner's, from here or another device. **An outline, with a robot beside the hour**, in that same color, is a message the runtime recorded under a send key, except those of this app and of the terminal interface, which are the owner's. Until every recorded send was read, the header says that this is not known yet.
+- **Gray** is received. **The color of the account**, or of the app when it has [none of its own](settings.md#a-color-for-each-account), is the owner's, from here or another device. **An outline, with a robot beside the hour**, in that same color, is a message the runtime recorded under a send key, except those of this app and of the [retired terminal interface](agents.md#who-is-an-agent), which are the owner's. Until every recorded send was read, the header says that this is not known yet.
 - **While the messages are read**, their shape stands in their place. With no chat open, up to three unread chats of the list are there to click, which opens them as the list does.
 - **Ticks**: one is sent, two are delivered, two in blue are read. A clock is still sending, and an exclamation mark failed.
 - **Names**: the saved name, else the business name, else the name people gave themselves, marked `~`. Otherwise the phone number, or "Contato sem nome": a number is never guessed from a LID, and the raw identifier is not shown. A number with contradictory evidence says "número em conflito".

@@ -148,7 +148,10 @@ test('agents are told from the owner, also far back, and only then it is known',
   assert.equal(people.agentsKnown, true);
   assert.ok(people.journal.isAgent('m4'));
   assert.ok(people.journal.isAgent('m1048'));
+  // Of the retired terminal interface, still in the journals of accounts in use.
   assert.ok(!people.journal.isAgent('m1'));
+  // Of this app.
+  assert.ok(!people.journal.isAgent('m7'));
   assert.ok(!people.journal.isAgent('outra'));
 });
 

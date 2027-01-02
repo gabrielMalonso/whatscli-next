@@ -21,7 +21,7 @@ import ts from 'typescript';
  *   imports   module boundaries hold and there are no import cycles
  *   lines     source files stay under their size limit
  *   tokens    help and compact responses stay under their token limit (after `pnpm build`)
- *   contract  the desktop app's copy of the CLI response shapes is current (after building apps/tui)
+ *   contract  the desktop app's copy of the CLI response shapes is current (after `pnpm build`)
  *
  * `--lower` writes smaller line and token limits. Raising one is an edit of scripts/limits.json,
  * so a reviewer sees it.
@@ -145,13 +145,11 @@ export function unmapped(modules: readonly string[], map: string): string[] {
 }
 
 function docs(): string[] {
-  const files = globSync(['test/*.test.ts', 'apps/tui/test/*.test.ts']);
+  const files = globSync('test/*.test.ts');
   const tests = new Map(
     files.map((path) => [basename(path, '.test.ts'), testNames(path)]),
   );
-  const sources = globSync(['test/**/*.ts', 'apps/tui/test/**/*.ts'])
-    .map(read)
-    .join('\n');
+  const sources = globSync('test/**/*.ts').map(read).join('\n');
   const path = 'docs/decisions.md';
   const problems: string[] = [];
   for (const [, file, name] of read(path).matchAll(/`([\w-]+)` › "([^"]+)"/g)) {
@@ -260,11 +258,7 @@ const storage = ['node:sqlite', 'src/store.ts', 'src/runtime.ts'];
 const sqliteOwners = ['src/backup.ts', 'src/store.ts', 'src/store-schema.ts'];
 
 function imports(): string[] {
-  const files = globSync([
-    'src/**/*.ts',
-    'apps/tui/src/**/*.ts',
-    'apps/desktop/src/**/*.{ts,tsx}',
-  ]);
+  const files = globSync(['src/**/*.ts', 'apps/desktop/src/**/*.{ts,tsx}']);
   const graph = graphOf(files);
   const problems = cycles(graph).map(
     (group) => `import cycle: ${group.join(', ')}`,
@@ -285,13 +279,6 @@ function imports(): string[] {
     'each CLI call starts without Baileys, SQLite or the runtime (docs/internals/overview.md)',
   );
   for (const file of files) {
-    if (file.startsWith('apps/tui/'))
-      forbid(
-        file,
-        [...storage, 'baileys', 'src/daemon.ts'],
-        true,
-        'the terminal interface is a client of the runtime (apps/tui/AGENTS.md)',
-      );
     for (const { target } of graph.get(file)!) {
       if (target === 'node:sqlite' && !sqliteOwners.includes(file))
         problems.push(
@@ -351,7 +338,6 @@ function lines(lowerLimits: boolean): string[] {
     globSync([
       'src/**/*.ts',
       'scripts/**/*.ts',
-      'apps/tui/src/**/*.ts',
       'apps/desktop/src/**/*.{ts,tsx,css}',
       'apps/desktop/{crates,src-tauri}/**/src/**/*.rs',
     ])

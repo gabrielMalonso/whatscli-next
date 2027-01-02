@@ -4,7 +4,11 @@ import type { Fields } from '../conversation/message.ts';
 import { record as fields } from '../json.ts';
 import { number, text as string } from '../list/rows.ts';
 
-/** The owner writes here and in the CLI's terminal interface (apps/tui/src/tui-model.ts). */
+/**
+ * What the owner wrote has one of these keys. `whatscli-tui-` is of the terminal interface, which
+ * was retired on 2027-01-02: what was sent from it stays in the journals of accounts in use, and
+ * without its prefix would show as an agent's.
+ */
 const ownerKeys = ['whatscli-desktop-', 'whatscli-tui-'];
 const isOfAgent = (key: string): boolean =>
   !ownerKeys.some((prefix) => key.startsWith(prefix));

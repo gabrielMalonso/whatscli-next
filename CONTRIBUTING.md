@@ -14,7 +14,7 @@ node dist/src/cli.js help
 
 Read the [architecture overview](docs/internals/overview.md) and [repository instructions](AGENTS.md) before changing runtime behavior.
 
-Before submitting a change, run `pnpm verify`. It compares the branch with `origin/main` and runs every check that the changes can break, in the CLI and in both apps, then prints the output of the ones that failed. `pnpm verify --all` runs everything, and `pnpm verify lint knip` only those steps.
+Before submitting a change, run `pnpm verify`. It compares the branch with `origin/main` and runs every check that the changes can break, in the CLI and in the app, then prints the output of the ones that failed. `pnpm verify --all` runs everything, and `pnpm verify lint knip` only those steps.
 
 If several projects share one busy machine, you can make an executable `~/.config/whatscli-dev/queue`. `pnpm verify`, the whole `pnpm test`, and `pnpm verify` and `pnpm app:build` in `apps/desktop` then run as `queue verify COMMAND...`, and its `pnpm e2e` as `queue e2e COMMAND...`, so it decides when each one starts; without the file, and in CI, they run at once.
 
@@ -22,9 +22,7 @@ If several projects share one busy machine, you can make an executable `~/.confi
 
 The [CI workflow](.github/workflows/ci.yml) runs these checks without an account or secrets. The tests run apart from the others, a quarter of their files on each of four machines, and after a merge the test of the [bundle](docs/operations/release.md#the-bundle) also runs on macOS. A separate package check runs `pnpm sdk:verify` against our pinned compiled SDK release. SDK source maintenance, tests and releases belong to [gabrielMalonso/Baileys](https://github.com/gabrielMalonso/Baileys); see the [dependency guide](docs/internals/baileys.md).
 
-The terminal interface in [`apps/tui`](apps/tui/AGENTS.md) has its own package, checks and CI job. It compiles modules of `src/`, so its job also runs when those change.
-
-The desktop app in [`apps/desktop`](apps/desktop/AGENTS.md) also has its own package and checks (`pnpm verify` there), and its own [workflow](.github/workflows/desktop.yml), which CI calls only when the app changes. It builds on Linux there, and on macOS after a merge, so `All checks` never waits for macOS. On Linux it also [uses the built app from end to end](apps/desktop/e2e/README.md). Both systems put the runtime and Node.js inside the app, and use it so. The `All checks` job passes when every job that a change needed has passed.
+The desktop app in [`apps/desktop`](apps/desktop/AGENTS.md) has its own package and checks (`pnpm verify` there), and its own [workflow](.github/workflows/desktop.yml), which CI calls only when the app changes. It builds on Linux there, and on macOS after a merge, so `All checks` never waits for macOS. On Linux it also [uses the built app from end to end](apps/desktop/e2e/README.md). Both systems put the runtime and Node.js inside the app, and use it so. The `All checks` job passes when every job that a change needed has passed.
 
 ### What the checks look for
 

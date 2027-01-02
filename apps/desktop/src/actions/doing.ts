@@ -12,8 +12,6 @@ import { newKey } from './key.ts';
 import { explain, refusalOf, unsure } from './refusals.ts';
 import type { Refusal } from './refusals.ts';
 
-// The rules and words below come from the CLI's terminal interface (apps/tui/src).
-
 /** The emoji WhatsApp offers first, in the form phones send. */
 export const quickEmoji = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
 /** How long the runtime waits for WhatsApp to accept a change to a message before it answers. */
