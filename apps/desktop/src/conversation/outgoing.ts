@@ -77,8 +77,11 @@ export function withOutgoing(
   const result = [...messages];
   for (const item of outgoing) {
     if (isListed(item, known)) {
-      const { key } = (known.get(item.key) ?? known.get(item.messageId!))!;
-      if (item.file) wereSent.set(key, item.key);
+      const listed = messages.find(
+        ({ id }) =>
+          id !== null && (id === item.messageId || keyOf(id) === item.key),
+      );
+      if (item.file && listed) wereSent.set(listed.key, item.key);
       continue;
     }
     let message = drawn.get(item);
