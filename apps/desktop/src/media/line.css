@@ -53,6 +53,8 @@
 :is(.arriving, .photo, .frame) > .going {
   --track: var(--over-track);
 
+  /* Also over the photo that stays as the message takes its place. */
+  z-index: 1;
   /* On the line of the hour, when that is over the photo too. */
   inset: auto calc(1.5 * var(--space)) calc(1.75 * var(--space));
   height: calc(var(--thin) + 2 * var(--separator));

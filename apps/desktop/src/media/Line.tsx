@@ -28,7 +28,11 @@ export function Line({
   const line = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const { current } = line;
-    const box = current!.closest('.photo, .frame') ?? current!.parentElement!;
+    const parent = current!.parentElement!;
+    // What stands over a photo goes with its line, which then fades in the photo.
+    const box =
+      (parent.matches('.arriving') && parent.closest('.photo, .frame')) ||
+      parent;
     // Nothing moves out of sight.
     const seen = new IntersectionObserver((entries) =>
       current!.toggleAttribute('data-seen', entries.at(-1)!.isIntersecting),

@@ -355,7 +355,7 @@
   }
 
   /* The row says it. */
-  .month .document button.opens:enabled:hover {
+  .month .document .opens:enabled:hover {
     background: none;
   }
 

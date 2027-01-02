@@ -35,11 +35,11 @@
     padding-right: calc(var(--chip) + 2 * var(--space));
   }
 
-  .document button.opens:enabled {
+  .document .opens:enabled {
     cursor: pointer;
   }
 
-  .document button.opens:enabled:hover {
+  .document .opens:enabled:hover {
     background: var(--shade);
   }
 
