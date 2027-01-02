@@ -1,6 +1,6 @@
 # The conversation
 
-`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `messages-since`, `message-days`, `pinned-messages`, `chat`, `contact`, `status` and `events`. The actions are `mark-read`, when [the person sees the chat](#what-opening-a-chat-reads), `send`, when the person presses Enter or the button, `send-media`, when they send the files they chose, `send-sticker`, when they click [a sticker](#stickers), `favorite-sticker`, when they click [a heart](#favorite-stickers), and `react`, `forward`, `pin-message`, `star`, `edit` and `delete`, from a message's menu. A reaction is also taken off from the list of who reacted. `resolve` asks WhatsApp about a number, only when the person begins [a new chat](#a-new-chat) or [saves a contact](#saving-a-contact) whose number the account does not know yet.
+`<Conversation account jid messageId />` in `src/conversation` shows one chat and keeps itself up to date. Reading asks the runtime for `messages`, `messages-since`, `message-days`, `calls`, `pinned-messages`, `chat`, `contact`, `status` and `events`. The actions are `mark-read`, when [the person sees the chat](#what-opening-a-chat-reads), `send`, when the person presses Enter or the button, `send-media`, when they send the files they chose, `send-sticker`, when they click [a sticker](#stickers), `favorite-sticker`, when they click [a heart](#favorite-stickers), and `react`, `forward`, `pin-message`, `star`, `edit` and `delete`, from a message's menu. A reaction is also taken off from the list of who reacted. `resolve` asks WhatsApp about a number, only when the person begins [a new chat](#a-new-chat) or [saves a contact](#saving-a-contact) whose number the account does not know yet.
 
 ## What opening a chat reads
 
@@ -30,6 +30,7 @@ Only this app does it: the CLI and what agents read still mark nothing by readin
 - **Marks**: "Encaminhada" above a forwarded message, and "Editada" before the time of an edited one, with its current text. The text before the edit is not shown.
 - **Quotes** show the text of the quoted message, or what it is: "0:04 Áudio", the name of a file or contact, "Foto" with its thumbnail (`quoted.ts`). What is to be seen once has no thumbnail. A click on a quote, or Enter with the keyboard on it, [goes to the message](#reading).
 - **System events** in a row are one line, "Atualização da conversa". Reactions, which show on their message, and other internal messages have no row.
+- **A call** is one line without a bubble, [in its place among the messages](#calls).
 - **A pinned message** leaves a line of its own: "Dona Marmota fixou uma mensagem.", or "Você…" once WhatsApp accepted it. An unpin leaves none. A runtime that does not say which of the two it was gives the line of a system event.
 
 Message text is untrusted: it is parsed to a tree and drawn as text, never as HTML, and characters that are invisible or reorder text are removed.
@@ -45,6 +46,26 @@ Message text is untrusted: it is parsed to a tree and drawn as text, never as HT
 - **A day has its name and its date**: "Hoje", "Ontem, 30 de dezembro", "Sexta, 18 de dezembro", and the year only when it is not this one (`dayTitle`). Elsewhere, as in the panel and in the page of the agents, days are written as before.
 - Each account keeps its open chat, with the messages read and the place, while another account is on screen. It reads nothing meanwhile, and reads again when it is back.
 - A proven person's two chats are one conversation in the runtime, which answers for both under either JID, so the history is read once and `linkedPeer` never. While `chat` answers with `joined`, both JIDs in it are the same open chat here. A message keeps the `jid` it is stored under, which quoting and reacting use, and downloading will need. An older runtime sends no `joined`, and each JID is then its own chat.
+
+## Calls
+
+Each call that [the runtime knows](../../../docs/internals/calls.md#how-the-calls-are-seen) of the person or group stands among the messages, where it began: received at the left, made at the right, with its kind, how it ended and the hour (owner, 2027-01-02, who chose it in a sample). `calls.ts` reads them and `CallLine.tsx` draws one.
+
+| `calls` says                               | The line says                                              |
+| ------------------------------------------ | ---------------------------------------------------------- |
+| `offered`                                  | "Chamando…"                                                |
+| `answered`                                 | "Em andamento"                                             |
+| `not-answered`                             | "Não atendida"                                             |
+| `answered-elsewhere`, `declined-elsewhere` | "Atendida em outro aparelho", "Recusada em outro aparelho" |
+| `declined`                                 | "Recusada"                                                 |
+| `completed`                                | "Terminada"                                                |
+| `unknown`, or a value not known here       | "Sem informação"                                           |
+
+- **Only a received call that nobody answered has its icon in red.** An unknown one is never said to be missed.
+- **In a group** the line of a received call says who called. Nobody knows who made some calls: these stand in the middle. One that does not say whether it was video is only "Ligação".
+- **The message that the SDK makes up** for some missed calls has the ID of the call, so it gives its place to the line. Without the call, as in an older runtime, it shows as before.
+- **It comes and changes by itself**, with the same reads as the messages, and older calls come with the older messages. It can only be seen: nothing here calls or answers, and the unread count is that of the runtime, which does not count by `calls`.
+- **An older runtime**, which refuses `calls`, has none, and nothing says so.
 
 ## Who wrote
 
@@ -403,6 +424,7 @@ Only 120 to 300 rows are in the document; `window.ts` chooses them and `Scroller
 - A group where only administrators write is not known before sending.
 - An older runtime does not say that a message was forwarded, and says that it was edited only when it does not have the original.
 - The runtime tells only the text and the kind of a quoted message. The length of an audio, the name of a file or contact and the thumbnail of a photo show only while the quoted message itself is loaded.
+- A call whose start and end were not seen has no time, and is not shown. The calendar has only days with a message, so one with calls alone is faint.
 - The content of events is not there: the runtime does not give it. Nor are the votes of a poll.
 - "Hoje" and "Ontem" change with the next message or change, not at midnight. The day at the top changes with them.
 - Messages that a history sync adds in the middle of what is already loaded, neither among the newest nor near what is on screen, show only when the chat is opened again.

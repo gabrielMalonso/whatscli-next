@@ -218,6 +218,36 @@ function over(example, extra) {
   };
 }
 
+// src/store-calls.ts: CallView, where null is what is not known.
+const call = {
+  id: '',
+  jid: '',
+  direction: '',
+  group: true,
+  video: true,
+  caller: '',
+  callerPn: '',
+  state: '',
+  outcome: '',
+  startedAt: 0,
+  endedAt: 0,
+};
+samples.push([
+  'calls',
+  {
+    ...samples.find(([action]) => action === 'chats')[1],
+    data: [
+      call,
+      Object.fromEntries(
+        Object.entries(call).map(([name, value]) => [
+          name,
+          name === 'id' || name === 'state' ? value : null,
+        ]),
+      ),
+    ],
+  },
+]);
+
 source.search = source.messages;
 // src/group-view.ts: the members only when asked for, and each field only when it is so.
 const contact = source.chats[0].contact;

@@ -93,6 +93,10 @@ async fn main() -> Result<(), Failure> {
     println!("!mention (your newest message of now in each chat mentions someone),");
     println!("!pin Name (the account pins the newest message of that chat), !pinned Name (another");
     println!("person does), !unpin Name,");
+    println!(
+        "!call Name incoming voice offered (a call in that chat, or outgoing, video; the same"
+    );
+    println!("line with completed, not-answered and so on ends the last one that did not end),");
     println!("!says 125 Text (that number, 1202555 and it, writes in the Clube do Bal\u{e3}o), or");
     println!("!says lid9 Text (someone whose number nobody knows),");
     println!("!official Text (WhatsApp itself writes in its own chat),");
@@ -174,6 +178,7 @@ fn obey(world: &mut World, order: &str) -> bool {
         "mention" => world.mention(),
         "pin" => return world.notice_pin(rest, true, true),
         "pinned" => return world.notice_pin(rest, false, true),
+        "call" => return world.call(rest),
         "unpin" => return world.notice_pin(rest, true, false),
         "says" => {
             let (who, text) = rest.split_once(' ').unwrap_or((rest, "Oi"));

@@ -3,8 +3,9 @@ import type { AccountView } from '../accounts.ts';
 import { onChanged } from '../bridge.ts';
 import type { Shipping } from '../sending/shipping.ts';
 import type { History } from './history.ts';
+import { callsAmong } from './calls.ts';
 import { itemsOf } from './message.ts';
-import type { Message, Sender } from './message.ts';
+import type { ChatCall, Message, Sender } from './message.ts';
 import type { People } from './people.ts';
 import { withOutgoing } from './outgoing.ts';
 import type { Writing } from './writing.ts';
@@ -86,7 +87,7 @@ export function useReading({
   const tray = useSyncExternalStore(shipping.subscribe, () =>
     shipping.tray(holder),
   );
-  const { messages, recent, hasOlder, hasNewer, loaded } = view;
+  const { messages, recent, calls, hasOlder, hasNewer, loaded } = view;
   const keyOf = useCallback(
     (messageId: string) => people.journal.keyOf(messageId),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- The answers of `people` change with each version.
@@ -99,13 +100,20 @@ export function useReading({
     [recent, outgoing, id, further, keyOf],
   );
   const drawn = useCallback(
-    (messages: readonly Message[]) => itemsOf(messages, senderOf, new Date()),
+    (messages: readonly Message[], calls: readonly ChatCall[]) =>
+      itemsOf(messages, senderOf, new Date(), calls),
     [senderOf],
   );
-  const last = useMemo(() => drawn(newest), [drawn, newest]);
+  const last = useMemo(
+    () => drawn(newest, callsAmong(calls, recent, further, false)),
+    [drawn, newest, calls, recent, further],
+  );
   const items = useMemo(
-    () => (hasNewer ? drawn(messages) : last),
-    [hasNewer, drawn, messages, last],
+    () =>
+      hasNewer
+        ? drawn(messages, callsAmong(calls, messages, hasOlder, true))
+        : last,
+    [hasNewer, hasOlder, drawn, messages, calls, last],
   );
   useEffect(() => {
     if (!loaded) return;
