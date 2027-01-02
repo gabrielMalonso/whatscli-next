@@ -10,7 +10,7 @@ import { BlockList, isIPv4 } from 'node:net';
 /** WhatsApp offers three. */
 const MOST_SERVERS = 3;
 /** How much longer an earlier server may take than the first one that opened. */
-export const PREFER_MS = 250;
+const PREFER_MS = 250;
 /** How long a call waits for a server to open before it goes on without one. */
 const CHOOSE_MS = 3000;
 /** One that falls, or does not open, is tried again, as WhatsApp Web does. */
