@@ -227,20 +227,24 @@ export class Calls {
     const creator = person(attrs['call-creator'] ?? attrs.from);
     if (before?.caller && creator && !this.same(before.caller, creator, me))
       return false;
-    // WhatsApp says who sent a stanza, and the sender who started the call: no one speaks for another.
-    const isVouched =
-      sender === null ||
-      fromOwn ||
-      (creator !== null && this.same(sender, creator, me));
-    const caller = before?.caller ?? (isVouched ? creator : null);
-    const direction = before?.direction ?? directionOf(caller, me);
     const isParty =
       !before ||
-      isVouched ||
+      sender === null ||
+      fromOwn ||
       [before.caller, before.peer].some(
         (one) => one !== null && this.same(sender, one, me),
       ) ||
-      (direction === 'outgoing' && before.peer === null);
+      // Nobody else was heard yet: the one that the account called, or the caller.
+      (before.peer === null &&
+        (before.direction === 'outgoing' || before.caller === null));
+    // WhatsApp says who sent a stanza, and the sender who started the call: no one speaks for another.
+    const isVouched =
+      isParty &&
+      (sender === null ||
+        fromOwn ||
+        (creator !== null && this.same(sender, creator, me)));
+    const caller = before?.caller ?? (isVouched ? creator : null);
+    const direction = before?.direction ?? directionOf(caller, me);
     if (!isParty && !before.group) return false;
     // Other members of a group call speak for themselves, and not for the account's devices.
     const seen = seenIn(action, direction, fromOwn).map((one) =>
@@ -286,7 +290,7 @@ export class Calls {
       video: either(before?.video ?? null, offered ? isVideo : null),
       groupJid:
         before?.groupJid ?? (groupJid?.endsWith('@g.us') ? groupJid : null),
-      peer: before?.peer ?? (fromOwn ? null : sender),
+      peer: before?.peer ?? (isParty && !fromOwn ? sender : null),
       seen: [...new Set([...(before?.seen ?? []), ...seen])].sort(),
       startedAt: earliest(before?.startedAt ?? null, offered ? at : null),
       endedAt: earliest(before?.endedAt ?? null, isEnd ? at : null),

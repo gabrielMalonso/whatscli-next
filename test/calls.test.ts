@@ -539,6 +539,10 @@ test('nobody passes for another caller, or changes how the call of another ended
   assert.deepEqual(claims(rowOf('OWN')), [null, null, null]);
   assert.notEqual(rowOf('OWN').outcome, 'completed');
 
+  // Nor does a third person take the place of a caller who was not told.
+  see(call('terminate', {}, { id: 'FORGED', from: lid, creator: lid }));
+  assert.equal(rowOf('FORGED').caller, null);
+
   // He knows the ID of a real call of the other person.
   see(call('offer'));
   for (const reason of ['accepted_elsewhere', 'rejected_elsewhere'])
@@ -551,10 +555,8 @@ test('nobody passes for another caller, or changes how the call of another ended
   // In a group call, a member does not say what the devices of the account did.
   const ring = { type: 'group', 'group-jid': group };
   const elsewhere = { reason: 'accepted_elsewhere' };
-  see(
-    call('offer', ring, { id: 'GROUP' }),
-    call('terminate', elsewhere, { id: 'GROUP', from: bob }),
-  );
+  const member = call('terminate', elsewhere, { id: 'GROUP', from: bob });
+  see(call('offer', ring, { id: 'GROUP', from: group }), member, member);
   assert.equal(rowOf('GROUP').outcome, 'unknown');
   see(call('terminate', elsewhere, { id: 'GROUP', from: group }));
   assert.equal(rowOf('GROUP').outcome, 'answered-elsewhere');
