@@ -37,6 +37,10 @@ The hardened runtime, which notarization requires, takes away what is not listed
 
 **Node.js is signed again, with the certificate of the app.** Its official signature is valid, but asks for six entitlements, and one of them, `get-task-allow`, lets other programs debug it: Apple does not notarize that. The file is compared with its fixed SHA-256 before, so only the signature changes.
 
+**The native file of calls is signed too**, `runtime/calls/node_datachannel.node`, before the Node.js that loads it. The hardened runtime loads only a library with the same certificate as the program, and Apple notarizes only what is signed. So Node.js needs no new entitlement, and must not get `com.apple.security.cs.disable-library-validation`, which would let it load a library of anybody. Apple does not see whether macOS would load it, so the command loads it with that Node.js before it asks for the notarization, and `e2e/app-bundle.ts` does it again with the finished app.
+
+With `--local` there is no certificate to compare, so there the Node.js alone is not hardened.
+
 ## The name
 
 The app is `WhatsNext.app`, and macOS says WhatsNext everywhere (owner, 2026-12-30). **Neither the name nor the identifier may ever change**: an update would not find the app, and the identifier, `com.gabrielmalonso.whatscli-desktop`, is also the folder of its data. The program inside is still `whatscli-desktop`.

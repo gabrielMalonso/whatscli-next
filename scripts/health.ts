@@ -256,6 +256,7 @@ export function cycles(graph: Graph): string[][] {
 
 const storage = ['node:sqlite', 'src/store.ts', 'src/runtime.ts'];
 const sqliteOwners = ['src/backup.ts', 'src/store.ts', 'src/store-schema.ts'];
+const callEngine = ['baileys-voip', 'node-datachannel'];
 
 function imports(): string[] {
   const files = globSync(['src/**/*.ts', 'apps/desktop/src/**/*.{ts,tsx}']);
@@ -279,10 +280,17 @@ function imports(): string[] {
     'each CLI call starts without Baileys, SQLite or the runtime (docs/internals/overview.md)',
   );
   for (const file of files) {
-    for (const { target } of graph.get(file)!) {
+    for (const { target, dynamic } of graph.get(file)!) {
       if (target === 'node:sqlite' && !sqliteOwners.includes(file))
         problems.push(
           `${file}: only ${sqliteOwners.join(', ')} open the database`,
+        );
+      if (
+        callEngine.includes(target) &&
+        !(file === 'src/call-engine.ts' && dynamic)
+      )
+        problems.push(
+          `${file} > ${target}: only src/call-engine.ts loads it, when it is asked to`,
         );
       if (
         file.startsWith('apps/desktop/') &&

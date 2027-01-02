@@ -1,6 +1,6 @@
 # Calls: how they work, end state and plan
 
-Status: approved (owner, 2027-01-02). Built so far: [the calls are seen](#how-the-calls-are-seen). The rest of this page says what calls must do when they are done, how they are built, and the order of the work. Each pull request replaces its part of the plan with how it works, and adds its decisions to [decisions.md](../decisions.md).
+Status: approved (owner, 2027-01-02). Built so far: [the calls are seen](#how-the-calls-are-seen), and [the engine can be loaded](#how-it-is-loaded). No call can be made or answered yet. The rest of this page says what calls must do when they are done, how they are built, and the order of the work. Each pull request replaces its part of the plan with how it works, and adds its decisions to [decisions.md](../decisions.md).
 
 ## How the calls are seen
 
@@ -93,9 +93,18 @@ Tried offline on 2027-01-02, version 0.1.4 with the pinned fork:
 - The engine loads in 14 ms. Its own 14 smoke tests and 21 host tests passed, and a 10 s tone crossed from one engine to another.
 - Both ends together added 46 MB of memory and used a tenth of a processor core.
 - **It is behind WhatsApp Web in two things.** Who answers connects only after the answer, and each side used one of the three servers offered.
-- **Not proven yet**: a real call with it. That is the [first gate](#gates).
+- **Real calls with WhatsApp Web work**, in both directions: the [first gate](#gates) passed.
 
-It is a month old. So its version is exact, its update is never automatic, and only one module of the CLI imports it.
+It is a month old. So its version is exact, its update is never automatic, and only one module of the CLI imports it ([decision](../decisions.md#sdk-and-fork-maintenance)).
+
+### How it is loaded
+
+`createCallEngine(sock)`, in [call-engine.ts](../../src/call-engine.ts), loads both packages and gives back the manager of calls of that socket. Nothing else in `src/` may import them, and it does so only when it is called: `pnpm health` refuses anything else. The runtime does not call it yet, which is for pull request 3.
+
+- **The handler of `<call>` stanzas changes hands in it**: the engine takes the place of whoever had it. Wait for `destroy()` of one before making another on the same socket: one that ends later takes out the handler of the new one.
+- **It refuses before a call begins.** The engine looks for its native file only as it dials, so this module loads that first. When it or the WebAssembly does not load, the error is `PRECONDITION_FAILED` with `details.reason: "calls-unavailable"`, which goes to a client as any other refusal. No handler of the engine stays in the socket, so the SDK confirms the calls by itself.
+- **Its log is off**, and its errors come only by the `error` event of the manager: listen to it, and never pass its text on.
+- **Where it goes**: in a clone, in the [bundle](../operations/release.md#the-engine-of-calls) and in [the app](../../apps/desktop/docs/disk-image.md#what-it-asks-of-macos), whose native file is signed with it.
 
 ## Architecture
 
@@ -138,20 +147,20 @@ Names are final only in the pull request that adds them. `calls` and its entry i
 
 ## Work
 
-| #   | Pull request                             | Needs | Done when                                                                                                                                     |
-| --- | ---------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | CLI: see the calls                       | –     | Done: [how the calls are seen](#how-the-calls-are-seen)                                                                                       |
-| 2   | Runtime: the engine, and its packages    | A     | It loads only as said above, in a clone, in the bundle and in the app. Where its native file is missing, calls are refused and all else works |
-| 3   | Runtime: call, answer, decline, hang up  | 1, 2  | Two engines of the tests talk offline. Key, crash, lost connection and a client that leaves are proven                                        |
-| 4   | Runtime: the sound over the socket       | 3     | A test client hears and speaks; one that is slow harms no other request                                                                       |
-| 5   | Connect while it rings, another server   | 3     | A test where the first server is silent still connects in 3 s; the answer waits for no connection                                             |
-| 6   | App: the calls in the conversation       | 1     | Each call is in its place, with how it ended. The owner approves the look in a sample first                                                   |
-| 7   | App: a call rings, answer, mute, hang up | 4     | The owner approves the look in a sample first. Echo is cancelled, and the microphone is open only in the call                                 |
-| 8   | App: call from a conversation            | 7     | One click calls the person of the conversation, once                                                                                          |
+| #   | Pull request                             | Needs | Done when                                                                                                     |
+| --- | ---------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------- |
+| 1   | CLI: see the calls                       | –     | Done: [how the calls are seen](#how-the-calls-are-seen)                                                       |
+| 2   | Runtime: the engine, and its packages    | A     | Done: [how it is loaded](#how-it-is-loaded)                                                                   |
+| 3   | Runtime: call, answer, decline, hang up  | 1, 2  | Two engines of the tests talk offline. Key, crash, lost connection and a client that leaves are proven        |
+| 4   | Runtime: the sound over the socket       | 3     | A test client hears and speaks; one that is slow harms no other request                                       |
+| 5   | Connect while it rings, another server   | 3     | A test where the first server is silent still connects in 3 s; the answer waits for no connection             |
+| 6   | App: the calls in the conversation       | 1     | Each call is in its place, with how it ended. The owner approves the look in a sample first                   |
+| 7   | App: a call rings, answer, mute, hang up | 4     | The owner approves the look in a sample first. Echo is cancelled, and the microphone is open only in the call |
+| 8   | App: call from a conversation            | 7     | One click calls the person of the conversation, once                                                          |
 
 What can go together (owner, 2027-01-02: in parallel where it can):
 
-1. 1 and, once gate A passes, 2.
+1. 1 and 2.
 2. 3 and 6.
 3. 4 and 5.
 4. 7, then 8.
@@ -160,11 +169,10 @@ Two that go together do not change the same file of the runtime at length: the c
 
 ## Gates
 
-- **A. One real call with `baileys-voip`, before pull request 2.** The coordinator does it with the owner, between two accounts of the owner, in both directions, and writes the numbers here. If the engine cannot talk to WhatsApp Web, the plan stops and is thought again.
+- **A. Passed on 2027-01-02: real calls with `baileys-voip`.** Five, between a Business account of the owner with the engine and the WhatsApp Web of another: three answered, with sound both ways, one declined by the engine and one not answered. The sound takes about 215 ms one way, and none was lost. Two things are [still to solve](calls-reference.md#real-calls-with-the-engine): who called hears late when the engine answers (pull requests 3 to 5), and the engine says late that the other side rings (pull request 3).
 - **B. Real calls after 5 and after 7**, with a phone on a mobile network, against the table above.
 - **C. Before a version of the app with calls is given to others**: the authors of the engine say that MLow, the codec of WhatsApp, was written again without its code, and leave its use as a question of license and origin. The owner decides.
 
 ## Questions open
 
 - Whether WhatsApp limits or blocks an account that calls from here. No report was found, which proves nothing. The first weeks are with the accounts of the owner, by hand.
-- Whether an account without calls in WhatsApp Web can call from here.

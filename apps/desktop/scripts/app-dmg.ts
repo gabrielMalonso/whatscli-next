@@ -151,11 +151,9 @@ function notarize(notary: Notary, file: string, stapled: string): void {
 
 function sign(path: string, ...options: string[]): void {
   const by = notary ? [notary.certificate, '--timestamp'] : ['-'];
-  run('codesign', [
-    ...['--force', '--options', 'runtime', '--sign', ...by],
-    ...[...options, path],
-  ]);
+  run('codesign', ['--force', '--sign', ...by, ...options, path]);
 }
+const hardened = ['--options', 'runtime'];
 
 if (process.platform !== 'darwin' || process.arch !== 'arm64')
   throw new Error('Only a Mac with Apple silicon makes the disk image.');
@@ -172,14 +170,23 @@ rmSync(work, { recursive: true, force: true });
 mkdirSync(content, { recursive: true });
 run('ditto', [join(bundle, 'macos/WhatsNext.app'), app]);
 checkPlaces(app);
-// From the inside out: the signature of the app covers that of Node.js. The one that came with it
-// lets any program debug it, which Apple refuses to notarize.
+// From the inside out: the signature of the app covers the others.
+const runtime = join(app, 'Contents/Resources/runtime');
+const node = join(runtime, 'node');
+const calls = join(runtime, 'calls/node_datachannel.node');
+// The hardened Node.js loads only what the same certificate signed, and this came with no maker.
+sign(calls, '--identifier', `${identifier}.calls`);
+// The signature that came with it lets any program debug it, which Apple refuses to notarize.
 sign(
-  join(app, 'Contents/Resources/runtime/node'),
+  node,
+  // Without a certificate there is no maker to compare, and the hardened one would load nothing.
+  ...(notary ? hardened : []),
   ...['--identifier', `${identifier}.node`],
   ...['--entitlements', join(design, 'Node.entitlements')],
 );
-sign(app, '--entitlements', join(design, 'App.entitlements'));
+sign(app, ...hardened, ...['--entitlements', join(design, 'App.entitlements')]);
+// Apple notarizes it also when macOS would refuse to load it.
+run(node, ['--eval', 'require(process.argv[1])', calls]);
 run('codesign', ['--verify', '--deep', '--strict', app]);
 if (notary) {
   // The app has Apple's answer in it too: it leaves the image, and can open without a network.
@@ -198,7 +205,7 @@ run('hdiutil', [
   ...['-fs', 'HFS+', '-format', 'ULMO', image],
 ]);
 if (notary) {
-  sign(image, '--identifier', `${identifier}.dmg`);
+  sign(image, ...hardened, '--identifier', `${identifier}.dmg`);
   notarize(notary, image, image);
   const ask: Ask = (file, args) => spawnSync(file, args, { encoding: 'utf8' });
   assessApp(ask, app);

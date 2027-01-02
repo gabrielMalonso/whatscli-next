@@ -1,13 +1,17 @@
 import {
+  copyFileSync,
   cpSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { createRequire } from 'node:module';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rolldown } from 'rolldown';
+import type { Plugin } from 'rolldown';
 
 /**
  * Joins the built CLI and runtime with their dependencies in a directory that needs only Node.js:
@@ -36,6 +40,47 @@ const leftOut = [
 
 /** Published without the license of its repository, which is the one that Baileys brings. */
 const licensedBy: Record<string, string> = { 'baileys-core': 'baileys' };
+
+/**
+ * How the engine of calls finds its two files that are not JavaScript. In the bundle both are in
+ * `calls/`, beside the file that has the engine.
+ */
+const callFiles: Plugin = {
+  name: 'call-files',
+  transform(code, id) {
+    const found = [
+      {
+        file: '/baileys-voip/dist/wasm.js',
+        text: "new URL('../pkg/baileys_voip_bg.wasm', import.meta.url)",
+        here: "new URL('calls/baileys_voip_bg.wasm', import.meta.url)",
+      },
+      {
+        // It hides the name from a bundler, and would look for the package.
+        file: '/baileys-voip/dist/relay/node.js',
+        text: 'import(packageName)',
+        here: "import('node-datachannel')",
+      },
+      {
+        file: '/node-datachannel/dist/esm/lib/node-datachannel.mjs',
+        text: 'const nodeDataChannel = loadBinding();',
+        here: "const nodeDataChannel = require('./calls/node_datachannel.node');",
+      },
+    ].find(({ file }) => id.endsWith(file));
+    if (!found) return null;
+    if (code.split(found.text).length !== 2)
+      throw new Error(`${found.file} changed: see how it finds its files now`);
+    return code.replace(found.text, found.here);
+  },
+};
+
+/** The native file of `node-datachannel` that this system loads, of the several there are. */
+async function nativeFile(): Promise<string> {
+  await import('node-datachannel');
+  const loaded = Object.keys(createRequire(import.meta.url).cache);
+  const file = loaded.find((path) => path.endsWith('/node_datachannel.node'));
+  if (!file) throw new Error('node-datachannel loaded no native file');
+  return file;
+}
 
 type Package = { directory: string; name: string; version: string };
 
@@ -87,6 +132,20 @@ export function licenseNotices(packages: readonly Package[]): string {
     .concat('\n');
 }
 
+/** The notices, kept in `scripts/`, of what is compiled into a package: those of its version. */
+export function insideOf(
+  name: string,
+  file: string,
+  packages: readonly Pick<Package, 'name' | 'version'>[],
+): string {
+  const notices = readFileSync(join(root, 'scripts', file), 'utf8');
+  const version = packages.find((it) => it.name === name)?.version;
+  const [title] = notices.split('\n');
+  if (!version || !title?.endsWith(` inside ${name} ${version}`))
+    throw new Error(`scripts/${file} is not of ${name} ${version}`);
+  return notices;
+}
+
 /** The crates that a WebAssembly file names in its own paths and the notices do not. */
 export function unlicensedCrates(wasm: Buffer, notices: string): string[] {
   const paths = /\/([\w-]+)-\d+\.\d+\.\d+[^/\s]*\/src\//g;
@@ -115,9 +174,16 @@ const ascii = (source: string): string =>
 export async function bundle(directory: string): Promise<Package[]> {
   const build = await rolldown({
     cwd: root,
-    input: { cli: 'dist/src/cli.js', daemon: 'dist/src/daemon.js' },
+    input: {
+      cli: 'dist/src/cli.js',
+      daemon: 'dist/src/daemon.js',
+      'call-engine': 'dist/src/call-engine.js',
+    },
     platform: 'node',
     external: leftOut,
+    // What the groups below ask for.
+    preserveEntrySignatures: 'allow-extension',
+    plugins: [callFiles],
     onLog: (_level, { message }) => {
       // Such as a new dependency that is not installed: it would fail only when it is used.
       throw new Error(message);
@@ -126,6 +192,17 @@ export async function bundle(directory: string): Promise<Package[]> {
   const { output } = await build.write({
     dir: directory,
     chunkFileNames: '[name].js',
+    codeSplitting: {
+      includeDependenciesRecursively: false,
+      groups: [
+        {
+          name: 'calls',
+          test: /\/(baileys-voip|node-datachannel|detect-libc)\//,
+        },
+        { name: 'sdk', test: /\/node_modules\//, minShareCount: 2 },
+        { name: 'diagnostics', test: /\/dist\/src\//, minShareCount: 2 },
+      ],
+    },
   });
   await build.close();
   for (const { type, fileName } of output)
@@ -150,16 +227,36 @@ export async function bundle(directory: string): Promise<Package[]> {
   );
   const core = packages.find(({ name }) => name === 'baileys-core');
   if (!core) throw new Error('baileys-core is not in the bundle');
-  // The SDK lists the crates it asked for, but not what the compiler adds to all of them.
-  const notices = `${licenseNotices(packages)}\n${readFileSync(join(root, 'scripts/rust-library-licenses.txt'), 'utf8')}`;
-  const wasm = join(core.directory, 'dist/wasm');
-  for (const name of readdirSync(wasm)) {
-    const missing = unlicensedCrates(readFileSync(join(wasm, name)), notices);
+  const engine = packages.find(({ name }) => name === 'baileys-voip');
+  if (!engine) throw new Error('baileys-voip is not in the bundle');
+  // The SDK reads these beside the file that it is in.
+  cpSync(join(core.directory, 'dist/wasm'), join(directory, 'wasm'), {
+    recursive: true,
+  });
+  mkdirSync(join(directory, 'calls'));
+  for (const file of [
+    join(engine.directory, 'pkg/baileys_voip_bg.wasm'),
+    await nativeFile(),
+  ])
+    copyFileSync(file, join(directory, 'calls', basename(file)));
+  const notices = [
+    licenseNotices(packages),
+    // The SDK lists the crates it asked for, but not what the compiler adds to all of them.
+    readFileSync(join(root, 'scripts/rust-library-licenses.txt'), 'utf8'),
+    // The packages of calls say nothing of what was compiled into them.
+    insideOf('baileys-voip', 'call-engine-licenses.txt', packages),
+    insideOf('node-datachannel', 'node-datachannel-licenses.txt', packages),
+  ].join('\n');
+  for (const name of readdirSync(directory, {
+    recursive: true,
+    encoding: 'utf8',
+  })) {
+    if (!name.endsWith('.wasm')) continue;
+    const wasm = readFileSync(join(directory, name));
+    const missing = unlicensedCrates(wasm, notices);
     if (missing.length)
       throw new Error(`${name} has no license for ${missing.join(', ')}`);
   }
-  // The SDK reads these beside the file that it is in.
-  cpSync(wasm, join(directory, 'wasm'), { recursive: true });
   writeFileSync(join(directory, 'THIRD_PARTY_LICENSES.txt'), notices);
   const { name, version, license } = manifest(root);
   writeFileSync(
