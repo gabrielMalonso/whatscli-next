@@ -20,7 +20,7 @@
 }
 
 /* What says that it is on its way would stand still over a paper that grows. */
-.viewer.pdf > .grows ~ :is(.arriving, .loading) {
+.viewer.pdf > .grows ~ .arriving {
   animation-delay: var(--time-photo);
   animation-fill-mode: backwards;
 }

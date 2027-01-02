@@ -126,6 +126,17 @@ scenario(
         if (event.animationName === 'media-grow')
           grown.push((event.target as HTMLElement).className);
       });
+      const signs: number[] = [];
+      // What turns while the PDF opens, as it comes, and at the moment that the paper is held at.
+      new MutationObserver(() => {
+        const sign = document.querySelector('.viewer > .loading');
+        if (!sign || signs.length) return;
+        for (const move of sign.getAnimations()) {
+          move.pause();
+          move.currentTime = 100;
+        }
+        signs.push(Number(getComputedStyle(sign).opacity));
+      }).observe(document, { childList: true, subtree: true });
       const frames = async (count: number) => {
         for (let frame = 0; frame < count; frame++)
           await new Promise((done) => requestAnimationFrame(done));
@@ -158,9 +169,10 @@ scenario(
       for (const move of moves) move.play();
       while (!document.querySelector('.leaves canvas')) await frames(1);
       await frames(2);
-      return { early, late, end: look().opacity[1], grown };
+      return { early, late, end: look().opacity[1], grown, signs };
     }, card);
     assert.deepEqual(held.early, { opacity: [1, 0], canvases: 0, small: 0 });
+    assert.deepEqual(held.signs, [0]);
     assert.deepEqual(held.late.opacity, [1, 0]);
     assert.equal(held.late.small, 0);
     assert.equal(held.end, 1);

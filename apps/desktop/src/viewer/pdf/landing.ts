@@ -34,14 +34,16 @@ export function whenLanded(
   // Not seen yet, but the keys and the scroll are already theirs.
   Object.assign(pages.style, { opacity: '0', animation: 'none' });
   const end = Number(move.effect!.getComputedTiming().endTime);
+  let landed = false;
   const look = () => {
-    // Null once it is over.
-    if (move.currentTime === null) return;
+    // The page can be busy for all of the movement, and then this comes after its end.
+    if (landed || move.currentTime === null) return;
     if (Number(move.currentTime) < nearly * end) requestAnimationFrame(look);
     else onStage('nears');
   };
   look();
   const land = () => {
+    landed = true;
     pages.style.opacity = '';
     // One of another shape comes softly. The paper goes once they are over it, or both would be faint.
     if (!isSame(pages, blank))

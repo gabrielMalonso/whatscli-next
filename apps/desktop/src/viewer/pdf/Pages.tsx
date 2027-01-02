@@ -93,7 +93,16 @@ export function Pages({
   ) : (
     <>
       {beside}
-      <span className="loading" role="status" aria-label="Carregando" />
+      <span
+        className="loading"
+        role="status"
+        aria-label="Carregando"
+        // Once the blank paper is in its place, and not at all for a PDF that opens before.
+        style={{
+          animation:
+            'media-loading 1s linear infinite, motion-show var(--time-photo) var(--time-photo) backwards',
+        }}
+      />
     </>
   );
 }
