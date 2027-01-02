@@ -41,7 +41,7 @@ The [desktop app](../../apps/desktop/README.md#install-and-use) brings it inside
 
 ### The engine of calls
 
-**The native file makes the bundle of one system.** It is the file that the machine which makes the bundle loads, so the app, which is made on the system it is for, gets the right one. On another system, or without the file, the runtime works as always and only calls are refused, with the reason `calls-unavailable`. A bundle with the files of every system would have 9 to 13 MB more for each, for what nobody uses.
+**The native file makes the bundle of one system.** It is the file that the machine which makes the bundle loads, so the app, which is made on the system it is for, gets the right one. On another system, or without the file, the runtime works as always and only calls are refused, with the reason `calls-unavailable`. A bundle with the files of other systems would have 9 to 13 MB more for each one of macOS or of Linux with glibc, for what nobody uses.
 
 `scripts/bundle.ts` changes three lines of the packages, which say where they look for these files, and stops when one of them is not there as it was.
 

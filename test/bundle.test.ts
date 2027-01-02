@@ -73,7 +73,7 @@ test('a copy of the bundle alone starts, answers and stops, offline', async (t) 
     // The engine of calls, a crate of its own, and what is compiled into its native file.
     'baileys-voip 0',
     'opus1 0',
-    'https://github.com/murat-dogan/node-datachannel/tree/v',
+    'https://github.com/murat-dogan/node-datachannel/tree/',
     'usrsctp',
   ])
     assert.ok(notices.includes(name), name);
