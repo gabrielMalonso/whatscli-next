@@ -1,25 +1,33 @@
 import type { BinaryNode, WASocket } from 'baileys';
-import type { RecoveryClock } from './health.js';
-import type { Account } from './own-jids.js';
+import { callControl } from './runtime-call-control.js';
 import type { Store } from './store.js';
 
-/** Writes down the calls of each socket, and when one can no longer be ringing. */
+type Control = Parameters<typeof callControl>[0];
+
+/** The calls of the account: writes down those of each socket, and makes and answers its own. */
 export function callLog({
   store,
   clock,
   fatal,
-}: {
-  store: Pick<Store, 'calls' | 'transaction'>;
-  clock: RecoveryClock;
-  fatal: () => never;
+  me,
+  allowedJid,
+  requireAllowedJid,
+  // Loaded apart: in the bundle, the CLI would otherwise load the SDK with it.
+  createEngine = async (...args) =>
+    (await import('./call-engine.js')).createCallEngine(...args),
+  ...rest
+}: Omit<Control, 'store' | 'isAllowed' | 'settle' | 'createEngine'> & {
+  /** Only tests have another. */
+  createEngine: Control['createEngine'] | undefined;
+  store: Control['store'] & Pick<Store, 'halves'>;
+  /** As in `chatWrites`; the JID of a call is most often the other one of the person. */
+  allowedJid: string | undefined;
+  requireAllowedJid: boolean | undefined;
 }) {
   let cancel: (() => void) | undefined;
-  function stop(): void {
+  function settle(restarted = false): void {
     cancel?.();
     cancel = undefined;
-  }
-  function settle(restarted = false): void {
-    stop();
     const wait = store.calls.settle(clock.now(), restarted);
     if (wait === undefined) return;
     cancel = clock.schedule(() => {
@@ -30,16 +38,33 @@ export function callLog({
       }
     }, wait);
   }
+  const { join, stop, ...control } = callControl({
+    ...rest,
+    store,
+    clock,
+    fatal,
+    me,
+    createEngine,
+    isAllowed: (jid) =>
+      allowedJid === undefined
+        ? !requireAllowedJid
+        : store.halves(jid).includes(allowedJid),
+    settle: () => settle(),
+  });
   return {
+    ...control,
     /** After a start: what ended meanwhile was not seen. */
     resume: () => settle(true),
-    /** Beside the SDK, which has the one place for a handler of calls, and before it confirms the stanza. */
+    /**
+     * Writes each stanza down before it is confirmed, whoever confirms it, as WhatsApp never sends it
+     * again. Then the engine gets those of the calls that are for it.
+     */
     follow(
-      ws: Pick<WASocket['ws'], 'on'>,
+      sock: Pick<WASocket, 'ws'> & Parameters<typeof join>[0],
       persist: (action: () => void) => void,
-      me: () => Account,
     ): void {
-      ws.on('CB:call', (node: BinaryNode) =>
+      join(sock);
+      sock.ws.on('CB:call', (node: BinaryNode) =>
         persist(() => {
           if (
             store.transaction(() =>
@@ -50,6 +75,10 @@ export function callLog({
         }),
       );
     },
-    stop,
+    stop() {
+      cancel?.();
+      cancel = undefined;
+      return stop();
+    },
   };
 }

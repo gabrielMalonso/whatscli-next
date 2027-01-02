@@ -1,10 +1,10 @@
 # Calls: how they work, end state and plan
 
-Status: approved (owner, 2027-01-02). Built so far: [the calls are seen](#how-the-calls-are-seen), also [in the app](#in-the-app), and [the engine can be loaded](#how-it-is-loaded). No call can be made or answered yet. The rest of this page says what calls must do when they are done, how they are built, and the order of the work. Each pull request replaces its part of the plan with how it works, and adds its decisions to [decisions.md](../decisions.md).
+Status: approved (owner, 2027-01-02). Built so far: [the calls are seen](#how-the-calls-are-seen), also [in the app](#in-the-app), and a client of the socket [makes, answers, declines and ends them](#how-a-call-is-made-and-answered), still without sound and without a screen. The rest of this page says what calls must do when they are done, how they are built, and the order of the work. Each pull request replaces its part of the plan with how it works, and adds its decisions to [decisions.md](../decisions.md).
 
 ## How the calls are seen
 
-`runtime-calls.ts` listens to each `<call>` stanza of the socket (`CB:call`), beside the SDK and before it confirms the stanza, which WhatsApp then never sends again. `store-calls.ts` keeps what it said. The event `call` of the SDK is not used, because [it hides why a call ended](calls-reference.md#baileys), and neither is `setCallStanzaHandler`, which is one place only and is for the engine.
+`runtime-calls.ts` listens to each `<call>` stanza of the socket (`CB:call`), beside the SDK and before it confirms the stanza, which WhatsApp then never sends again. `store-calls.ts` keeps what it said. The event `call` of the SDK is not used, because [it hides why a call ended](calls-reference.md#baileys). `setCallStanzaHandler`, which is one place only, decides [who confirms the stanza](#whose-stanzas-go-to-the-engine), and does so after it was written down.
 
 ### What a client gets
 
@@ -21,15 +21,19 @@ Over the socket, as in the CLI: `{"command": "calls", "limit": 20, "offset": 0}`
   "callerPn": "12025550101@s.whatsapp.net",
   "state": "ended",
   "outcome": "not-answered",
+  "endedBy": null,
   "startedAt": 1767225600000,
+  "ringingAt": null,
+  "answeredAt": null,
+  "activeAt": null,
   "endedAt": 1767225612000
 }
 ```
 
 The journal has one entry of kind `calls` for each change of a row, which `events` with [`waitMs`](overview.md#hearing-of-a-change) hears at once. Its `data` is `{"id", "state", "outcome"}`, with no person: ask `calls` for the row. An entry with the same state and outcome as the one before says that another field changed.
 
-- **`offered` is the only state that can be ringing.** An offer that waited at the server while the runtime was off is told as `offered` only if it is still fresh.
-- **New values of `state` and `outcome` come** with the calls that the runtime makes. A client shows one that it does not know as `unknown`.
+- **A received call can be answered here only while it is `ringing`.** `offered` may ring on another device. An offer that waited at the server while the runtime was off is told as `offered` only if it is still fresh.
+- **New values of `state` and `outcome` can come.** A client shows one that it does not know as `unknown`.
 - **The ID is that of the message** that the SDK makes up for some missed calls and group calls. A client that shows both must leave one out.
 
 ### In the app
@@ -38,20 +42,21 @@ The conversation of the desktop app shows each call of its person or group, as `
 
 ### What a stanza says
 
-| Stanza                                                                                   | What is taken from it                                                                        |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `offer`, `offer_notice`                                                                  | That the call began, when, and whether it is of a group or video. It can say that it is over |
-| `terminate` with `accepted_elsewhere`                                                    | `answered-elsewhere`                                                                         |
-| `terminate` with `rejected_elsewhere`                                                    | `declined-elsewhere`                                                                         |
-| `terminate` with `timeout`                                                               | `not-answered`, if the offer was seen                                                        |
-| `terminate` with no reason, or `group_call_ended`                                        | The same for a received call; `completed` after an answer to an own one; else `unknown`      |
-| `terminate` with any other reason, or of a received call with a `duration` and no reason | `unknown`                                                                                    |
-| `accept`, `reject` of the other side                                                     | `answered`, `declined`, for an own call. One member who declines does not end a group call   |
-| `accept`, `reject` of an own device                                                      | As the two `_elsewhere`, for a received call                                                 |
-| Any other                                                                                | Nothing                                                                                      |
+| Stanza                                                                                   | What is taken from it                                                                                                                                            |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `offer`, `offer_notice`                                                                  | That the call began, when, and whether it is of a group or video. It can say that it is over                                                                     |
+| `terminate` with `accepted_elsewhere`                                                    | `answered-elsewhere`                                                                                                                                             |
+| `terminate` with `rejected_elsewhere`                                                    | `declined-elsewhere`                                                                                                                                             |
+| `terminate` with `timeout`                                                               | `not-answered`, if the offer was seen                                                                                                                            |
+| `terminate` with no reason, or `group_call_ended`                                        | The same for a received call; `completed` after an answer to an own one; else `unknown`                                                                          |
+| `terminate` with any other reason, or of a received call with a `duration` and no reason | `unknown`                                                                                                                                                        |
+| `preaccept` of the other side                                                            | `ringing`, for a call that this runtime made                                                                                                                     |
+| `accept`, `reject` of the other side                                                     | `answered`, `declined`, for an own call. One member who declines does not end a group call, and a `reject` with a reason is of one device: the others still ring |
+| `accept`, `reject` of an own device                                                      | As the two `_elsewhere`, for a received call                                                                                                                     |
+| Any other                                                                                | Nothing                                                                                                                                                          |
 
 - **Neither order nor repetition matters.** What was seen is a set, and the outcome comes from the whole set. Each time is the earliest one seen.
-- **No end, no claim.** 120 s after the offer, which is more than WhatsApp lets a call ring, a call without an end becomes `unknown`. An own call that was answered becomes `unknown` when the runtime starts again. An end that comes later still counts.
+- **No end, no claim.** 120 s after the offer, which is more than WhatsApp lets a call ring, a call without an end becomes `unknown`. When the runtime starts again, an own call that was answered becomes `unknown`, and so does any that this runtime had: made, ringing or answered here. An end that comes later still counts.
 - **Who it is**: the caller is `call-creator`, without its device, and only when the stanza came from that person, from a device of the account, or from no person at all. WhatsApp says who sent a stanza, and the sender writes the creator: when they are two people, or a number and a LID not proven to be one, `caller`, `jid` and `direction` are `null`. `caller_pn` is kept as `callerPn` and is never an [identity mapping](../decisions.md#identity-and-lid). The direction is `null` when the account does not know its own JID of that kind. A stanza for a known ID that names another caller, or comes from somebody outside the call, is ignored. In a group call any member can end the ringing, but what one says of the account's devices counts as `unknown`.
 - **Not kept**: keys, servers, tokens, media settings, or the stanza.
 
@@ -103,12 +108,102 @@ It is a month old. So its version is exact, its update is never automatic, and o
 
 ### How it is loaded
 
-`createCallEngine(sock)`, in [call-engine.ts](../../src/call-engine.ts), loads both packages and gives back the manager of calls of that socket. Nothing else in `src/` may import them, and it does so only when it is called: `pnpm health` refuses anything else. The runtime does not call it yet, which is for pull request 3.
+`createCallEngine(sock, …)`, in [call-engine.ts](../../src/call-engine.ts), loads both packages and gives back the manager of calls of that socket, a function that takes a stanza, and one that closes it. Nothing else in `src/` may import them, and it does so only when it is called: `pnpm health` refuses anything else.
 
-- **The handler of `<call>` stanzas changes hands in it**: the engine takes the place of whoever had it. Wait for `destroy()` of one before making another on the same socket: one that ends later takes out the handler of the new one.
-- **It refuses before a call begins.** The engine looks for its native file only as it dials, so this module loads that first. When it or the WebAssembly does not load, the error is `PRECONDITION_FAILED` with `details.reason: "calls-unavailable"`, which goes to a client as any other refusal. No handler of the engine stays in the socket, so the SDK confirms the calls by itself.
-- **Its log is off**, and its errors come only by the `error` event of the manager: listen to it, and never pass its text on.
-- **Where it goes**: in a clone, in the [bundle](../operations/release.md#the-engine-of-calls) and in [the app](../../apps/desktop/docs/disk-image.md#what-it-asks-of-macos), whose native file is signed with it.
+**The engine gets a view of the socket, and not the socket.** In it:
+
+- **The handler of stanzas stays ours.** What the engine installs is kept apart, and gets only what we give it. So a manager that ends late takes nothing from the next one.
+- **An offer passes by us as it leaves.** The engine chooses the ID of a call and gives it back only after the offer, so the ID is committed there. If that fails, or nobody asked for this call, the offer does not leave.
+- **Once it is closed, nothing leaves.**
+- **It teaches the SDK no identity.** With each offer the engine would store its `caller_pn` as the number of that LID, and move the Signal session. The SDK does not do that by itself with a call, and uses that map to choose to whom it encrypts. The cost: a caller whose only session is still under the number cannot be answered here.
+- **Its log is off, and its errors go nowhere.** They can have a number, a JID or an address.
+- **The getters of the socket are as they were.** The engine uses none of them: its state comes from functions and objects that stay live.
+
+**It refuses before a call begins.** The engine looks for its native file only as it dials, so this module loads that first. When it or the WebAssembly does not load, the error is `PRECONDITION_FAILED` with `details.reason: "calls-unavailable"`. The next call tries again.
+
+**A dial takes 5 s at most**, and not the 10 s of the engine. Nothing stops one that is under way, and it also keeps the process alive: a runtime that stops then answers and frees its directory at once, and its process can take those 5 s to end.
+
+**Where it goes**: in a clone, in the [bundle](../operations/release.md#the-engine-of-calls) and in [the app](../../apps/desktop/docs/disk-image.md#what-it-asks-of-macos), whose native file is signed with it.
+
+## How a call is made and answered
+
+[runtime-call-control.ts](../../src/runtime-call-control.ts) has the one call of the account, and [call-start.ts](../../src/call-start.ts) what a call shares with a send. Only over the socket:
+
+| Request                           | What it does                                                                    | Answer                |
+| --------------------------------- | ------------------------------------------------------------------------------- | --------------------- |
+| `call-start`, `key` and `jid`     | Calls one person. The answer comes when the offer left                          | `{"request", "call"}` |
+| `call-answer`, `callId`           | Answers a call that is `ringing` here. Asked for again, it is the same call     | `{"call"}`            |
+| `call-reject`, `callId`           | Declines one, on every device of the account, also during another call          | `{"call"}`            |
+| `call-hangup`, `callId`           | Ends the call that this runtime is in, also before the answer                   | `{"call"}`            |
+| `events`, with `takesCalls: true` | The usual [wait](overview.md#hearing-of-a-change), of a client that takes calls | The usual one         |
+
+`call` is the row of [`calls`](#what-a-client-gets), and `callId` its `id`. `request` is the record of the key, as of any send, with the `callId`. Muting comes with the sound.
+
+### A client that takes calls
+
+It says so in the wait for events that it already does: `{"command": "events", "after": 812, "waitMs": 25000, "takesCalls": true}`. It is there while such a wait is open, and for 15 s after the last one ended or after a request of the table above. There is no other connection and nothing to undo: a client that dies closes its socket, and that ends its wait.
+
+- **Without one, all is as if the runtime had no calls.** The engine does not load, the SDK confirms the stanzas, and the other devices ring as before.
+- **When the last one leaves, the call ends**, 15 s later. Any client that takes calls counts, whoever began the call.
+- **A connection that is lost without being closed**, as through SSH, is noticed when its `waitMs` ends, and the 15 s come after it. Use a short one in a call.
+
+### Whose stanzas go to the engine
+
+Each connection has one handler, of the runtime, and one engine, which loads with the first call. The handler takes a received call when a client is here and its offer, as it was written down, is live, of one person, by voice, and of somebody with whom this runtime may speak (`--allow-jid`). That same stanza then wakes the engine. From there on the stanzas of this call go to the engine, which says who confirms each one. Those of any other call are of the SDK: of a group, by video, of another device, of an offer that waited at the server, or of one that came before the client.
+
+- **Written down first, always.** The SDK asks the handler before it tells who listens, in the same turn, so the handler waits for the turn to end.
+- **It always answers, in 5 s.** WhatsApp holds its next stanzas until then, and the SDK its events. An engine that takes longer is closed with its calls, and the SDK confirms the stanza.
+
+### What happens in a call
+
+| `state`      | A call made here                                     | A received call                     |
+| ------------ | ---------------------------------------------------- | ----------------------------------- |
+| `starting`   | Written down, and nothing says yet that it left      | –                                   |
+| `offered`    | The offer was written to the connection              | Offered to the account              |
+| `ringing`    | A device of the other side said that it rings        | It can be answered or declined here |
+| `connecting` | The other side answered, and media does not flow yet | Answered here, and the same         |
+| `active`     | Media flows. It is no proof that a person listens    | The same                            |
+| `ended`      | With an `outcome`                                    | With an `outcome`                   |
+
+- **The journal has the time of each**, and the row those of `ringing`, of the answer and of `active`.
+- **How it ended.** To [what stanzas say](#what-a-stanza-says) it adds `connection-lost`, and `failed`, when the media or the engine failed. `endedBy` tells who hung up: `this-device` or `other-side`. The first end counts.
+- **It is written down before it is done**: a call that was answered, declined or hung up here says so even if WhatsApp did not hear it.
+- **Nobody answers**: 90 s after the offer the runtime hangs up, as WhatsApp Web does, and it is `not-answered`.
+- **One at a time.** With a call in progress, `call-start` and `call-answer` are refused. Another that comes in rings here too, and can be declined.
+
+### The key
+
+- **A call is a send.** It has the checks of one: the exact JID, a conversation or a confirmed number, and `--allow-jid`. A number needs the LID that the server proves at that moment; without it nobody is called, where a message would go to the number.
+- **The key is committed before the engine is asked, and the ID before the offer leaves**, in one transaction with the row of the call. So a record without `callId` is proof that nobody was called, and `notSent: "call-failed"` says it.
+- **The same key gives the same record**, asked for together, later or after a restart, and never calls. With `attempt: "uncertain"` and a `callId`, the offer may have left.
+- **A call that is given up before its ID never leaves.** Its engine is closed, so a late offer does not pass for that of the next call.
+
+### When something fails
+
+- **The connection closes**: the call ends as `connection-lost`. One that rang here becomes `unknown`, because it may still ring on the phone. The new socket has a new engine, which loads with its first call.
+- **The runtime stops**: it hangs up, and waits 1 s at most for that to leave. Without a call it waits for nothing.
+- **The engine fails**: the call ends, and the connection and the messages go on. What is not contained is a fault inside its WebAssembly or its native file, which are in the process of the runtime.
+
+Refusals are `PRECONDITION_FAILED` with `details.reason`:
+
+| `reason`                       | When                                                                              |
+| ------------------------------ | --------------------------------------------------------------------------------- |
+| `calls-unavailable`            | The engine did not load. The key was not used                                     |
+| `call-in-progress`             | There is another call. The key was not used                                       |
+| `route-unproven`, `own-number` | Nobody was called, and the key was not used                                       |
+| `call-not-found`               | No call is known by this ID                                                       |
+| `call-not-supported`           | It is of a group or by video                                                      |
+| `call-not-ringing`             | It is over, or began before a client was here                                     |
+| `call-not-in-progress`         | The runtime is not in this call; decline one that rings                           |
+| `call-failed`                  | It could not be answered and ended, or WhatsApp may not know that it was declined |
+
+And those of any send, such as `connection-not-open` and `recipient-not-observed`.
+
+### Limits of what is built
+
+- **Proven only offline**, with two engines and a small UDP server in place of WhatsApp. No real call was made through the runtime.
+- **While it rings here, who calls is not told.** The engine sends `preaccept` only as it answers, where WhatsApp Web sends it with the offer. With the phone off, who calls may not hear it ring. It belongs with [connecting while it rings](#work).
+- **A call that began before the client came cannot be answered here**: its offer is not kept.
 
 ## Architecture
 
@@ -120,7 +215,7 @@ desktop app ──────┘   (control, audio)    ↓                  ↓
 ```
 
 - **The runtime owns the call, and the app its sound.** The microphone, the speaker and the cancelling of echo are in the app. The runtime passes the audio on and stores none.
-- **Without the app, a runtime is as today.** It [writes down the call](#how-the-calls-are-seen) and does nothing else. The engine loads only when a client that can take calls is connected and an offer comes, or when one calls. So a computer with agents alone pays nothing, and another device of the account rings as before.
+- **Without the app, a runtime is as today.** It [writes down the call](#how-the-calls-are-seen) and does nothing else. The engine loads only when a client [that takes calls](#a-client-that-takes-calls) is connected and an offer comes, or when one calls. So a computer with agents alone pays nothing, and another device of the account rings as before.
 - **Calls are in the protocol of the socket, without a command of the CLI**, as the [pairing QR and the unlinking](../decisions.md#output-contract) are. This is a contract and not a lock: any program of this user can use the socket.
 - **One call at a time for each account.** Another that comes in is shown and can be declined.
 - **One engine for each connection.** A new Baileys socket gets a new one. A call does not survive the loss of the connection: it ends, with that reason.
@@ -129,38 +224,31 @@ desktop app ──────┘   (control, audio)    ↓                  ↓
 
 ### Requests
 
-Names are final only in the pull request that adds them. `calls` and its entry in `events` are [built](#what-a-client-gets), and these are missing:
+Names are final only in the pull request that adds them. [Calling, answering, declining and hanging up](#how-a-call-is-made-and-answered) are built, and these are missing:
 
-| Who          | Request                                                  | What it does                                                          |
-| ------------ | -------------------------------------------------------- | --------------------------------------------------------------------- |
-| Only the app | `call-start`, with a `key`                               | Calls                                                                 |
-| Only the app | `call-answer`, `call-reject`, `call-hangup`, `call-mute` | For the ID of a call                                                  |
-| Only the app | `call-audio`                                             | The sound, both ways: PCM of 16 bits, one channel, 16 kHz, 60 ms each |
-
-### What is certain
-
-- **`call-start` is a send.** The key and the ID of the call are stored before the offer leaves. The same key gives the same record; an uncertain call is never made again by itself.
-- **States**: `starting`, `offered`, `ringing`, `connecting`, `active`, `ended`, each with its time. Of a call of another device of the account only [less is known](#what-a-client-gets). `ringing` is a device of the other side that said so. `active` is that media flows, not that a person listens.
-- **How it ended** is separate. To what is [told today](#what-a-stanza-says) it adds: hung up by whom, connection lost, and media failed.
+| Who          | Request      | What it does                                                          |
+| ------------ | ------------ | --------------------------------------------------------------------- |
+| Only the app | `call-mute`  | For the ID of a call                                                  |
+| Only the app | `call-audio` | The sound, both ways: PCM of 16 bits, one channel, 16 kHz, 60 ms each |
 
 ### Privacy and safety
 
 - **No call is recorded**, by the runtime or by the app.
 - **No audio, number, key or address of a server in logs, in the journal or in observability.** Only states, times and counts.
-- **A forgotten call ends.** When the app with the sound leaves and does not come back in 15 s, and when the runtime stops.
+- **A forgotten call ends.** When the [client that takes calls](#a-client-that-takes-calls) leaves and does not come back in 15 s, and when the runtime stops.
 
 ## Work
 
-| #   | Pull request                             | Needs | Done when                                                                                                     |
-| --- | ---------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------- |
-| 1   | CLI: see the calls                       | –     | Done: [how the calls are seen](#how-the-calls-are-seen)                                                       |
-| 2   | Runtime: the engine, and its packages    | A     | Done: [how it is loaded](#how-it-is-loaded)                                                                   |
-| 3   | Runtime: call, answer, decline, hang up  | 1, 2  | Two engines of the tests talk offline. Key, crash, lost connection and a client that leaves are proven        |
-| 4   | Runtime: the sound over the socket       | 3     | A test client hears and speaks; one that is slow harms no other request                                       |
-| 5   | Connect while it rings, another server   | 3     | A test where the first server is silent still connects in 3 s; the answer waits for no connection             |
-| 6   | App: the calls in the conversation       | 1     | Done: [in the app](#in-the-app)                                                                               |
-| 7   | App: a call rings, answer, mute, hang up | 4     | The owner approves the look in a sample first. Echo is cancelled, and the microphone is open only in the call |
-| 8   | App: call from a conversation            | 7     | One click calls the person of the conversation, once                                                          |
+| #   | Pull request                             | Needs | Done when                                                                                                                              |
+| --- | ---------------------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | CLI: see the calls                       | –     | Done: [how the calls are seen](#how-the-calls-are-seen)                                                                                |
+| 2   | Runtime: the engine, and its packages    | A     | Done: [how it is loaded](#how-it-is-loaded)                                                                                            |
+| 3   | Runtime: call, answer, decline, hang up  | 1, 2  | Done: [how a call is made and answered](#how-a-call-is-made-and-answered)                                                              |
+| 4   | Runtime: the sound over the socket, mute | 3     | A test client hears and speaks; one that is slow harms no other request. Mute reaches the other side                                   |
+| 5   | Connect while it rings, another server   | 3     | A test where the first server is silent still connects in 3 s; the answer waits for no connection, and who calls is told that it rings |
+| 6   | App: the calls in the conversation       | 1     | Done: [in the app](#in-the-app)                                                                                                        |
+| 7   | App: a call rings, answer, mute, hang up | 4     | The owner approves the look in a sample first. Echo is cancelled, and the microphone is open only in the call                          |
+| 8   | App: call from a conversation            | 7     | One click calls the person of the conversation, once                                                                                   |
 
 What can go together (owner, 2027-01-02: in parallel where it can):
 
@@ -173,7 +261,7 @@ Two that go together do not change the same file of the runtime at length: the c
 
 ## Gates
 
-- **A. Passed on 2027-01-02: real calls with `baileys-voip`.** Five, between a Business account of the owner with the engine and the WhatsApp Web of another: three answered, with sound both ways, one declined by the engine and one not answered. The sound takes about 215 ms one way, and none was lost. Two things are [still to solve](calls-reference.md#real-calls-with-the-engine): who called hears late when the engine answers (pull requests 3 to 5), and the engine says late that the other side rings (pull request 3).
+- **A. Passed on 2027-01-02: real calls with `baileys-voip`.** Five, between a Business account of the owner with the engine and the WhatsApp Web of another: three answered, with sound both ways, one declined by the engine and one not answered. The sound takes about 215 ms one way, and none was lost. One thing is [still to solve](calls-reference.md#real-calls-with-the-engine): who called hears late when the engine answers (pull request 5). The other, that the engine says late that the other side rings, is solved: the runtime hears it in the stanza.
 - **B. Real calls after 5 and after 7**, with a phone on a mobile network, against the table above.
 - **C. Before a version of the app with calls is given to others**: the authors of the engine say that MLow, the codec of WhatsApp, was written again without its code, and leave its use as a question of license and origin. The owner decides.
 

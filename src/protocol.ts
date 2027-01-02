@@ -6,6 +6,8 @@ import {
   readableJid,
   recipientJid,
 } from './identity.js';
+import { callCommand } from './call-request.js';
+import type { CallCommand } from './call-request.js';
 import type { ContactChange } from './saved-contacts.js';
 import type { ChatKind } from './identity.js';
 import { contactName } from './contact-card.js';
@@ -158,12 +160,15 @@ export type Command =
       kind?: string;
       /** Over the socket only: with nothing to answer yet, how long to wait for it. */
       waitMs?: number;
+      /** With `waitMs`: this client makes and answers calls while it waits. */
+      takesCalls?: true;
     }
   | { command: 'request'; key: string }
   | { command: 'backup'; path: string; withMedia?: boolean }
   | { command: 'media'; action: 'status' | 'on' | 'off' }
   | { command: 'media'; action: 'delete-all'; confirmFiles: number }
   | PairingCommand
+  | CallCommand
   | ({
       command: 'send';
       key: string;
@@ -547,6 +552,11 @@ export function parseCommand(value: Record<string, unknown>): Command {
     case 'unlink':
     case 'relink':
       return pairingCommand(value.command, value);
+    case 'call-start':
+    case 'call-answer':
+    case 'call-reject':
+    case 'call-hangup':
+      return callCommand(value.command, value);
     case 'send': {
       const jid = recipientJid(string(value.jid, 'jid'));
       return {

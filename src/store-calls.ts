@@ -16,15 +16,29 @@ export const RING_LIMIT_MS = 120_000;
 
 type CallDirection = 'incoming' | 'outgoing';
 /**
+ * - `starting`: the runtime is calling, and nothing says yet that the offer left.
  * - `offered`: it was offered to, or by, this account, and its end did not come.
- * - `answered`: the other side answered a call of this account.
+ * - `ringing`: a device of the other side rings or, of a received call, it can be answered here.
+ * - `connecting`: it was answered, by this runtime or to it, and its media does not flow yet.
+ * - `active`: its media flows through this runtime.
+ * - `answered`: the other side answered a call of another device of this account.
  * - `ended`: it is over for this device.
  * - `unknown`: its end was not seen in time.
  */
-type CallState = 'offered' | 'answered' | 'ended' | 'unknown';
-/** `declined` is by the other side of a call of this account. */
+type CallState =
+  | 'starting'
+  | 'offered'
+  | 'ringing'
+  | 'connecting'
+  | 'active'
+  | 'answered'
+  | 'ended'
+  | 'unknown';
+/** `declined` is by who was called; `connection-lost` and `failed` are only of calls of this runtime. */
 type CallOutcome =
   | 'completed'
+  | 'connection-lost'
+  | 'failed'
   | 'declined'
   | 'not-answered'
   | 'answered-elsewhere'
@@ -32,7 +46,7 @@ type CallOutcome =
   | 'unknown';
 
 /** What a client is told of a call. `null` is not known. Times are in milliseconds. */
-type CallView = {
+export type CallView = {
   id: string;
   /** The person, or the group when the offer named it. */
   jid: string | null;
@@ -45,12 +59,31 @@ type CallView = {
   callerPn: string | null;
   state: CallState;
   outcome: CallOutcome | null;
+  /** Who ended it; known only of a call made, answered or declined by this runtime. */
+  endedBy: 'this-device' | 'other-side' | null;
   startedAt: number | null;
+  ringingAt: number | null;
+  answeredAt: number | null;
+  /** When its media began to flow through this runtime. */
+  activeAt: number | null;
   endedAt: number | null;
 };
 
+/** What this runtime did with a call, or its engine told. `left` is the offer of `placed-here`. */
+type Fact =
+  | 'placed-here'
+  | 'left'
+  | 'ringing'
+  | 'answered-here'
+  | 'active'
+  | 'hung-up'
+  | 'declined-here'
+  | 'lost'
+  | 'failed';
+
 /** What the stanzas of a call said. `over` has no reason of its own, and `unclear` one not known here. */
 type Seen =
+  | Fact
   | 'offer'
   | 'answered'
   | 'declined'
@@ -60,7 +93,12 @@ type Seen =
   | 'timeout'
   | 'unclear';
 
-type CallRecord = Omit<CallView, 'jid' | 'state' | 'outcome'> & {
+/** The times came after the first calls that were stored. */
+type Times = Partial<Pick<CallView, 'ringingAt' | 'answeredAt' | 'activeAt'>>;
+type CallRecord = Omit<
+  CallView,
+  'jid' | 'state' | 'outcome' | 'endedBy' | keyof Times
+> & {
   groupJid: string | null;
   /** Who a call of this account was for. */
   peer: string | null;
@@ -69,7 +107,7 @@ type CallRecord = Omit<CallView, 'jid' | 'state' | 'outcome'> & {
   ringsUntil: number | null;
   /** Nothing more is expected. What still comes counts. */
   settled?: true;
-};
+} & Times;
 
 type Source = Pick<StoreRecords, 'statement' | 'transaction' | 'event'> &
   Pick<Contacts, 'halves'>;
@@ -110,11 +148,12 @@ function endOf(
   }
 }
 
-/** What one stanza says of its call; nothing for those of its media and of its ringing. */
+/** What one stanza says of its call; nothing for those of its media. */
 function seenIn(
   action: BinaryNode,
   direction: CallDirection | null,
   fromOwn: boolean,
+  isPlacedHere: boolean,
 ): Seen[] {
   const { tag, attrs } = action;
   switch (tag) {
@@ -128,8 +167,12 @@ function seenIn(
     }
     case 'terminate':
       return [endOf(attrs.reason, direction, attrs.duration)];
+    case 'preaccept':
+      return isPlacedHere && !fromOwn ? ['ringing'] : [];
     case 'accept':
     case 'reject': {
+      // With a reason, one device cannot take the call, and the others still ring.
+      if (tag === 'reject' && attrs.reason && !fromOwn) return [];
       const answer = tag === 'accept' ? 'answered' : 'declined';
       if (direction === 'outgoing' && !fromOwn) return [answer];
       return direction === 'incoming' && fromOwn ? [`${answer}-elsewhere`] : [];
@@ -139,26 +182,34 @@ function seenIn(
   }
 }
 
+type Known = Pick<CallRecord, 'seen' | 'group' | 'direction' | 'settled'>;
+
 function outcomeOf({
   seen,
   group,
   direction,
   settled,
-}: Pick<
-  CallRecord,
-  'seen' | 'group' | 'direction' | 'settled'
->): CallOutcome | null {
+}: Known): CallOutcome | null {
   const has = (one: Seen) => seen.includes(one);
+  if (has('lost')) return 'connection-lost';
+  if (has('failed')) return 'failed';
+  if (has('declined-here')) return 'declined';
   if (has('answered-elsewhere')) return 'answered-elsewhere';
   if (has('declined-elsewhere')) return 'declined-elsewhere';
   // One member of a group declines only for itself.
   if (has('declined') && !has('answered') && !group) return 'declined';
+  const isPlacedHere = has('placed-here');
+  const isOver = has('hung-up') || has('over') || has('timeout');
+  if (has('answered-here') || (isPlacedHere && has('answered')))
+    return isOver || has('unclear') ? 'completed' : settled ? 'unknown' : null;
+  if (has('hung-up')) return 'not-answered';
   if (has('unclear')) return 'unknown';
-  if (has('over') || has('timeout')) {
+  if (isOver) {
     if (has('answered')) return 'completed';
     // The answer to a call of another device of the account may not come here.
     const isWhole =
-      has('offer') && (direction !== 'outgoing' || has('timeout'));
+      has('offer') &&
+      (direction !== 'outgoing' || has('timeout') || isPlacedHere);
     return isWhole ? 'not-answered' : 'unknown';
   }
   return settled ? 'unknown' : null;
@@ -170,13 +221,43 @@ const ENDS: readonly Seen[] = [
   'unclear',
   'over',
   'timeout',
+  'hung-up',
+  'declined-here',
+  'lost',
+  'failed',
 ];
 
+function stateOf(call: Known): CallState {
+  const has = (one: Seen) => call.seen.includes(one);
+  if (outcomeOf(call) === 'declined' || ENDS.some(has)) return 'ended';
+  if (call.settled) return 'unknown';
+  if (has('active')) return 'active';
+  if (has('answered-here')) return 'connecting';
+  if (has('answered')) return has('placed-here') ? 'connecting' : 'answered';
+  if (has('ringing')) return 'ringing';
+  return has('placed-here') && !has('left') ? 'starting' : 'offered';
+}
+
+/** Nobody answered it, and nobody has to have given up. */
+const canRing = (call: Known): boolean =>
+  ['starting', 'offered', 'ringing'].includes(stateOf(call));
+
+/** It was made or answered here, or rang here. */
+const isOfThisRuntime = ({ seen }: Known): boolean =>
+  seen.some((one) => ['placed-here', 'ringing', 'answered-here'].includes(one));
+
+function endedBy({ seen }: Known): CallView['endedBy'] {
+  const has = (one: Seen) => seen.includes(one);
+  if (has('lost') || has('failed')) return null;
+  // Nothing of this runtime is written down once the other side ended it.
+  if (has('hung-up') || has('declined-here')) return 'this-device';
+  const isHere = has('placed-here') || has('answered-here');
+  return isHere && (has('over') || has('declined')) ? 'other-side' : null;
+}
+
 function viewOf(call: CallRecord): CallView {
-  const { direction, group, video, caller, callerPn, seen } = call;
-  const outcome = outcomeOf(call);
-  const ended =
-    outcome === 'declined' || ENDS.some((end) => seen.includes(end));
+  const { direction, group, video, caller, callerPn } = call;
+  const state = stateOf(call);
   return {
     id: call.id,
     jid: group
@@ -189,16 +270,14 @@ function viewOf(call: CallRecord): CallView {
     video,
     caller,
     callerPn,
-    state: ended
-      ? 'ended'
-      : call.settled
-        ? 'unknown'
-        : seen.includes('answered')
-          ? 'answered'
-          : 'offered',
-    outcome,
+    state,
+    outcome: outcomeOf(call),
+    endedBy: endedBy(call),
     startedAt: call.startedAt,
-    endedAt: ended ? call.endedAt : null,
+    ringingAt: call.ringingAt ?? null,
+    answeredAt: call.answeredAt ?? null,
+    activeAt: call.activeAt ?? null,
+    endedAt: state === 'ended' ? call.endedAt : null,
   };
 }
 
@@ -247,16 +326,22 @@ export class Calls {
     const direction = before?.direction ?? directionOf(caller, me);
     if (!isParty && !before.group) return false;
     // Other members of a group call speak for themselves, and not for the account's devices.
-    const seen = seenIn(action, direction, fromOwn).map((one) =>
-      !isParty && one.endsWith('-elsewhere') ? 'unclear' : one,
-    );
+    const isHandled = before !== undefined && isOfThisRuntime(before);
+    const seen = seenIn(
+      action,
+      direction,
+      fromOwn,
+      before?.seen.includes('placed-here') ?? false,
+    ).map((one) => (!isParty && one.endsWith('-elsewhere') ? 'unclear' : one));
     if (!seen.length) return false;
 
     const offered = seen.includes('offer');
     const sentAt = Number(node.attrs.t) * 1000;
     const isLive = !node.attrs.offline;
-    const at =
-      Number.isSafeInteger(sentAt) && sentAt > 0 ? sentAt : isLive ? now : null;
+    // One clock for all of a call of this runtime, or it could end before it began.
+    const isDated =
+      Number.isSafeInteger(sentAt) && sentAt > 0 && !(isHandled && isLive);
+    const at = isDated ? sentAt : isLive ? now : null;
     const groupJid = attrs['group-jid'];
     const info = getBinaryNodeChild(action, 'group_info');
     const isGroup =
@@ -276,11 +361,11 @@ export class Calls {
       before?.group ?? null,
       isGroup || (offered ? false : null),
     );
-    // Not the time of an answer, of an offer that tells of an end, or of one member who declines.
+    // Not the time of an offer that tells of an end, or of one member who declines.
     const isEnd =
       !offered &&
-      !seen.includes('answered') &&
-      !(group && seen.includes('declined'));
+      seen.some((one) => ENDS.includes(one) || (one === 'declined' && !group));
+    const since = (one: Seen) => (seen.includes(one) ? at : null);
     const call: CallRecord = {
       id,
       direction,
@@ -293,6 +378,9 @@ export class Calls {
       peer: before?.peer ?? (isParty && !fromOwn ? sender : null),
       seen: [...new Set([...(before?.seen ?? []), ...seen])].sort(),
       startedAt: earliest(before?.startedAt ?? null, offered ? at : null),
+      ringingAt: earliest(before?.ringingAt ?? null, since('ringing')),
+      answeredAt: earliest(before?.answeredAt ?? null, since('answered')),
+      activeAt: before?.activeAt ?? null,
       endedAt: earliest(before?.endedAt ?? null, isEnd ? at : null),
       // By this clock while live, as the server's can be another.
       ringsUntil: earliest(
@@ -307,6 +395,58 @@ export class Calls {
     return this.save(call, before, at ?? now);
   }
 
+  /** Writes down a call that this runtime is about to make: nothing of it left yet. */
+  place(id: string, peer: string, me: Account, now: number): void {
+    if (this.read(id)) throw new Error('This call is already known');
+    const call: CallRecord = {
+      id,
+      direction: 'outgoing',
+      caller: person(me?.lid ?? me?.id),
+      callerPn: null,
+      group: false,
+      video: false,
+      groupJid: null,
+      peer,
+      seen: ['offer', 'placed-here'],
+      startedAt: now,
+      endedAt: null,
+      ringsUntil: now + RING_LIMIT_MS,
+    };
+    this.store.transaction(() => this.save(call, undefined, now));
+  }
+
+  /** Adds what this runtime did or learned. The first end counts, and nothing comes after it. */
+  note(
+    id: string,
+    fact: Fact | 'answered' | 'declined' | 'over',
+    now: number,
+  ): void {
+    const before = this.read(id);
+    if (!before || stateOf(before) === 'ended' || before.seen.includes(fact))
+      return;
+    const call = { ...before, seen: [...before.seen, fact].sort() };
+    if (fact === 'ringing') call.ringingAt ??= now;
+    if (fact === 'answered-here' || fact === 'answered')
+      call.answeredAt ??= now;
+    if (fact === 'active') call.activeAt ??= now;
+    if (stateOf(call) === 'ended') call.endedAt ??= now;
+    this.store.transaction(() => this.save(call, before, now));
+  }
+
+  /** It rang here and no longer can: whether it still does elsewhere is not known. */
+  giveUp(id: string, now: number): void {
+    const before = this.read(id);
+    if (before && canRing(before))
+      this.store.transaction(() =>
+        this.save({ ...before, settled: true }, before, now),
+      );
+  }
+
+  view(id: string): CallView | undefined {
+    const call = this.read(id);
+    return call && viewOf(call);
+  }
+
   /**
    * Gives up on the calls that cannot ring any more and, after a restart, on those answered. How
    * long until the next one, or nothing when there is none.
@@ -319,10 +459,15 @@ export class Calls {
         .all()) {
         const before = decode<CallRecord>(String(json));
         const call = { ...before };
-        if (restarted && call.seen.includes('answered')) call.settled = true;
+        // What this runtime had in hand ended with its process.
+        if (
+          restarted &&
+          (call.seen.includes('answered') || isOfThisRuntime(call))
+        )
+          call.settled = true;
         this.expire(call, now);
         this.save(call, before, now);
-        if (!call.settled && !call.seen.includes('answered'))
+        if (canRing(call))
           next = Math.min(next ?? Infinity, call.ringsUntil! - now);
       }
       return next;
@@ -361,8 +506,7 @@ export class Calls {
   }
 
   private expire(call: CallRecord, now: number): void {
-    if (viewOf(call).state === 'offered' && (call.ringsUntil ?? 0) <= now)
-      call.settled = true;
+    if (canRing(call) && (call.ringsUntil ?? 0) <= now) call.settled = true;
   }
 
   /** The journal says which call changed, and not with whom it is. */
@@ -385,7 +529,7 @@ export class Calls {
         jid,
         at: call.startedAt ?? at,
         started: call.startedAt,
-        open: Number(state === 'offered' || state === 'answered'),
+        open: Number(state !== 'ended' && state !== 'unknown'),
         json,
       });
     if (!before || encode(viewOf(before)) !== encode(view))

@@ -132,12 +132,21 @@ export function queuedAnswer({ queued }: Record<string, unknown>): {
 
 /** Below the time after which the daemon disconnects a client that says nothing. */
 const MAX_WAIT_EVENTS_MS = 60000;
-export function eventsWait({ waitMs }: Record<string, unknown>): {
+export function eventsWait({ waitMs, takesCalls }: Record<string, unknown>): {
   waitMs?: number;
+  takesCalls?: true;
 } {
+  if (takesCalls !== undefined && (takesCalls !== true || waitMs === undefined))
+    throw new CommandError(
+      'INVALID_ARGUMENT',
+      'takesCalls must be true, in a request with waitMs',
+    );
   if (waitMs === undefined) return {};
   const message = `waitMs must be an integer from 1 to ${MAX_WAIT_EVENTS_MS}`;
-  return { waitMs: integer(waitMs, 1, MAX_WAIT_EVENTS_MS, message) };
+  return {
+    waitMs: integer(waitMs, 1, MAX_WAIT_EVENTS_MS, message),
+    ...(takesCalls ? { takesCalls } : {}),
+  };
 }
 
 /** Upper bound for the optional, response-only acceptance wait on sends. */

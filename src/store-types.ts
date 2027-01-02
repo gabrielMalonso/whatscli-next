@@ -150,6 +150,8 @@ export type Operation =
       jid?: string;
       target?: MessageSelector;
     }
+  /** A voice call; who it is for went to the engine under the LID. */
+  | { kind: 'call'; jid: string }
   /** A person put in the account's contacts, or changed there. */
   | ({ kind: 'save-contact' } & ContactChange)
   | ({ kind: 'archive'; jid: string; value: boolean } & IncomingGuard)
@@ -196,6 +198,8 @@ export type RequestRecord = {
   key: string;
   operation: Operation;
   messageId: string | null;
+  /** Only of a call, committed before its offer leaves: without it, no offer left. */
+  readonly callId?: string;
   readonly route?: SendRoute;
   readonly quote?: QuoteSnapshot;
   /** The message reacted to, edited, starred, pinned or deleted, as its key went to the SDK. */
@@ -213,7 +217,9 @@ export type RequestRecord = {
     | 'connection-lost'
     /** Only of a contact: somebody changed it meanwhile, or it could not be compared again. */
     | 'contact-changed'
-    | 'contacts-busy';
+    | 'contacts-busy'
+    /** Only of a call: the engine gave it up before its offer. */
+    | 'call-failed';
   appStateResponse?: {
     collection: 'regular_low' | 'regular_high' | 'critical_unblock_low';
     version: number;

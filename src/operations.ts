@@ -116,6 +116,8 @@ function sameOperation(prior: Operation, operation: Operation): boolean {
         prior.source.jid === operation.source.jid &&
         sameSelector(prior.source, operation.source)
       );
+    case 'call':
+      return operation.kind === 'call';
     case 'send-contact':
       return (
         operation.kind === 'send-contact' &&
@@ -197,7 +199,8 @@ export function saveIntent(
       store.event('operation-attempt', {
         key,
         kind: operation.kind,
-        jid: operation.jid,
+        // The journal does not say who is called (docs/internals/calls.md).
+        ...(operation.kind === 'call' ? {} : { jid: operation.jid }),
         messageId,
       });
     });

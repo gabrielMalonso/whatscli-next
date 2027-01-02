@@ -28,6 +28,7 @@ import { askPhone } from './phone-check.js';
 import { ReadReceiptsSetting } from './read-receipts-setting.js';
 import { appStateEvidence } from './runtime-app-state.js';
 import { recordChatEvents } from './runtime-chat-events.js';
+import type { createCallEngine } from './call-engine.js';
 import { callLog } from './runtime-calls.js';
 import { chatWrites } from './runtime-writes.js';
 import { ackWaits } from './runtime-ack-waits.js';
@@ -102,6 +103,7 @@ export function createRuntime(
     },
   },
   backupDatabase = createBackup,
+  createEngine?: typeof createCallEngine,
 ) {
   const allowedJid =
     options.allowedJid === undefined
@@ -333,7 +335,16 @@ export function createRuntime(
     interrupted: () => stopped || connection !== 'open',
   });
   const journal = eventWaits({ store, clock });
-  const calls = callLog({ store, clock, fatal });
+  const calls = callLog({
+    store,
+    clock,
+    fatal,
+    connected,
+    me: () => auth.state.creds.me,
+    allowedJid,
+    requireAllowedJid: options.requireAllowedJid,
+    createEngine,
+  });
   repair('calls-settle-failed', calls.resume);
   const { issues, issue, issueActive, issueDetail } = issueHistory({
     store,
@@ -592,6 +603,7 @@ export function createRuntime(
     fatal,
     media,
     savedContacts,
+    calls,
   });
   const relink = new Relink({
     clock,
@@ -729,11 +741,7 @@ export function createRuntime(
         }
         armOfflineWatch();
       });
-      calls.follow(
-        current.ws,
-        (write) => persistAs(token, write),
-        () => auth.state.creds.me,
-      );
+      calls.follow(current, (write) => persistAs(token, write));
       readReceipts.follow(current, () => owner === token);
       watchLoggedOut(current.ws, () => (saidOut ||= owner === token));
       watchSilence(current, clock, () => owner === token);
@@ -991,6 +999,10 @@ export function createRuntime(
         );
       case 'calls':
         return store.calls.list(command.limit, command.offset, command.jid);
+      case 'call-answer':
+      case 'call-reject':
+      case 'call-hangup':
+        return calls.run(command);
       case 'starred':
         return store.messageViews(
           store.stars.list(command.limit, command.offset, command.jid),
@@ -1010,7 +1022,9 @@ export function createRuntime(
       case 'profile-pictures':
         return media.pictures.ask(command.jids);
       case 'events':
-        return journal.answer(command, state);
+        return calls.attend(command.takesCalls, () =>
+          journal.answer(command, state),
+        );
       case 'request':
         return store.request(command.key) ?? null;
       case 'pair-qr':
@@ -1047,6 +1061,7 @@ export function createRuntime(
       case 'media':
         return media.command(command);
       case 'send':
+      case 'call-start':
       case 'react':
       case 'delete':
       case 'edit':
@@ -1131,7 +1146,7 @@ export function createRuntime(
     media.stop();
     changes.stop();
     journal.stop();
-    calls.stop();
+    const callEnds = calls.stop();
     processObservation.stop();
     cancelRecoveryTimers();
     enterRecovery({
@@ -1151,6 +1166,7 @@ export function createRuntime(
     socketClosed = undefined;
     owner = undefined;
     ending = (async () => {
+      if (callEnds) await callEnds;
       const sdkEnd = current?.end(new Error('Runtime stopped'));
       await Promise.all([
         sdkEnd,

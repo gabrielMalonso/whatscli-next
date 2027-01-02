@@ -100,7 +100,11 @@ test('a received call tells who, when, its kind and how it ended, and no more', 
     callerPn: pn,
     state: 'offered',
     outcome: null,
+    endedBy: null,
     startedAt: now,
+    ringingAt: null,
+    answeredAt: null,
+    activeAt: null,
     endedAt: null,
   };
   assert.deepEqual(list(), [offered]);
@@ -176,6 +180,12 @@ test('a call of the account itself is outgoing, and says what the other side did
   const ended = (outcome: string) => ['outgoing', 'ended', outcome];
   assert.deepEqual(outgoing(['accept'], ['terminate']), ended('completed'));
   assert.deepEqual(outgoing(['reject'], ['terminate']), ended('declined'));
+  // One device cannot take it, and the others still ring.
+  assert.deepEqual(outgoing(['reject', { reason: 'busy' }]), [
+    'outgoing',
+    'offered',
+    null,
+  ]);
   assert.deepEqual(
     outgoing(['terminate', { reason: 'timeout' }]),
     ended('not-answered'),
@@ -321,6 +331,11 @@ test('a call whose end never comes stops ringing as unknown, and a late end stil
   const calls = callLog({
     store,
     fatal: () => assert.fail('No fatal failure'),
+    me: () => me,
+    connected: () => assert.fail('Nobody calls'),
+    allowedJid: undefined,
+    requireAllowedJid: undefined,
+    createEngine: () => assert.fail('No engine is asked for'),
     clock: {
       now: () => time,
       schedule(callback, wait) {
@@ -335,10 +350,13 @@ test('a call whose end never comes stops ringing as unknown, and a late end stil
   let receive!: (node: BinaryNode) => void;
   calls.follow(
     {
-      on: (_name: string, listener: typeof receive) => (receive = listener),
+      ws: {
+        on: (_name: string, listener: typeof receive) => (receive = listener),
+      },
+      ev: { on: () => {} },
+      setCallStanzaHandler: () => {},
     } as never,
     (write) => write(),
-    () => me,
   );
   const waiting = () => timer?.wait;
   const states = () =>
@@ -372,7 +390,7 @@ test('a call whose end never comes stops ringing as unknown, and a late end stil
   receive(call('offer', {}, { ...mine, id: 'OWN', from: myLid }));
   receive(call('accept', {}, { ...mine, id: 'OWN' }));
   receive(call('offer', {}, { id: 'RINGS' }));
-  calls.stop();
+  assert.equal(calls.stop(), undefined);
   assert.ok(!timer);
   calls.resume();
   const after = new Map(states().map(([id, state]) => [id, state]));
