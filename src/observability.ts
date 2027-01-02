@@ -57,6 +57,8 @@ const ACTIONS = new Set([
   'call-answer',
   'call-reject',
   'call-hangup',
+  'call-mute',
+  'call-audio',
   'starred',
   'pinned-messages',
   'profile-pictures',

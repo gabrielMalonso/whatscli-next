@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
+import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -10,6 +12,7 @@ import type { BinaryNode, WASocket } from 'baileys';
 import type { Call, CallManager, IncomingCall } from 'baileys-voip';
 import { createCallEngine } from '../src/call-engine.js';
 import type { CallEngine } from '../src/call-engine.js';
+import { CallAudio } from '../src/call-sound.js';
 import { CommandError } from '../src/errors.js';
 import { configureObservability } from '../src/observability.js';
 import type { Command } from '../src/protocol.js';
@@ -558,6 +561,72 @@ test('a call ends 15 s after its client leaves, unless it comes back', async (t)
     [over!.id, over!.outcome, over!.endedBy],
     [call!.id, 'completed', 'this-device'],
   );
+});
+
+/** A client with the sound of a call, and whether the runtime ended it. */
+async function listen(t: TestContext, run: (c: object) => Promise<unknown>) {
+  const server = createServer({ pauseOnConnect: true });
+  const path = join(temporary(), 's');
+  server.listen(path);
+  await once(server, 'listening');
+  return async (callId: string) => {
+    const accepted = once(server, 'connection') as Promise<[Socket]>;
+    const own = connect(path).resume();
+    const [theirs] = await accepted;
+    t.after(() => {
+      own.destroy();
+      theirs.destroy();
+      server.close();
+    });
+    const audio = await run({ command: 'call-audio', callId });
+    assert.ok(audio instanceof CallAudio);
+    let isOver = false;
+    void audio.open(theirs, Buffer.alloc(0)).then(() => (isOver = true));
+    return { own, isOver: () => isOver };
+  };
+}
+
+test('the sound is a sign of its client, and ends with a call however it ends', async (t) => {
+  const f = await open(t, 'answerer');
+  const others = f.time.waiting(CLIENT_GONE_MS);
+  const leave = f.client();
+  const me = f.person.replace('0101', '0102');
+  const sound = await listen(t, f.run);
+  const stateOf = async (id: string) =>
+    (await f.list()).find((call) => call.id === id)?.state;
+  const ring = async () => {
+    const call = await f.phone.place(me);
+    await eventually(async () => (await stateOf(call.id)) === 'ringing');
+    return call;
+  };
+  await assert.rejects(sound('NONE'), refused('call-not-found'));
+
+  // It rings, and who calls gives up.
+  const given = await ring();
+  const rings = await sound(given.id);
+  await given.hangup();
+  await eventually(rings.isOver);
+
+  // The client leaves, and only its sound is here. Then that stops too, without an end.
+  const theirs = await ring();
+  const { id } = theirs;
+  const talk = await sound(id);
+  await f.on('call-answer', id);
+  await eventually(async () => (await stateOf(id)) === 'active');
+  await leave();
+  f.time.pass(CLIENT_GONE_MS + 1);
+  talk.own.write(Buffer.alloc(1920));
+  assert.equal(f.time.waiting(CLIENT_GONE_MS), others + 1);
+  assert.equal(talk.isOver(), false);
+  f.time.pass(CLIENT_GONE_MS);
+  await eventually(() => `${theirs.status}` === 'ended');
+  assert.equal(talk.isOver(), true);
+
+  // A connection that is lost takes what rings with it.
+  f.client();
+  const last = await sound((await ring()).id);
+  await f.runtime.execute({ command: 'reconnect' });
+  await eventually(last.isOver);
 });
 
 test('nobody answers, and the call ends as in WhatsApp Web', async (t) => {

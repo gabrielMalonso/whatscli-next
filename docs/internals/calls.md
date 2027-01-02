@@ -1,6 +1,6 @@
 # Calls: how they work, end state and plan
 
-Status: approved (owner, 2027-01-02). Built so far: [the calls are seen](#how-the-calls-are-seen), also [in the app](#in-the-app), and a client of the socket [makes, answers, declines and ends them](#how-a-call-is-made-and-answered), still without sound and without a screen. The rest of this page says what calls must do when they are done, how they are built, and the order of the work. Each pull request replaces its part of the plan with how it works, and adds its decisions to [decisions.md](../decisions.md).
+Status: approved (owner, 2027-01-02). Built so far: [the calls are seen](#how-the-calls-are-seen), also [in the app](#in-the-app), and a client of the socket [makes, answers, declines and ends them](#how-a-call-is-made-and-answered), with [its sound](#the-sound), still without a screen. The rest of this page says what calls must do when they are done, how they are built, and the order of the work. Each pull request replaces its part of the plan with how it works, and adds its decisions to [decisions.md](../decisions.md).
 
 ## How the calls are seen
 
@@ -135,13 +135,15 @@ It is a month old. So its version is exact, its update is never automatic, and o
 | `call-answer`, `callId`           | Answers a call that is `ringing` here. Asked for again, it is the same call     | `{"call"}`            |
 | `call-reject`, `callId`           | Declines one, on every device of the account, also during another call          | `{"call"}`            |
 | `call-hangup`, `callId`           | Ends the call that this runtime is in, also before the answer                   | `{"call"}`            |
+| `call-mute`, `callId` and `value` | [Mutes](#muting) this side, or gives it its voice back                          | `{"call", "muted"}`   |
+| `call-audio`, `callId`            | Makes of its connection [the sound of the call](#the-sound)                     | `{"call", "muted"}`   |
 | `events`, with `takesCalls: true` | The usual [wait](overview.md#hearing-of-a-change), of a client that takes calls | The usual one         |
 
-`call` is the row of [`calls`](#what-a-client-gets), and `callId` its `id`. `request` is the record of the key, as of any send, with the `callId`. Muting comes with the sound.
+`call` is the row of [`calls`](#what-a-client-gets), and `callId` its `id`. `request` is the record of the key, as of any send, with the `callId`.
 
 ### A client that takes calls
 
-It says so in the wait for events that it already does: `{"command": "events", "after": 812, "waitMs": 25000, "takesCalls": true}`. It is there while such a wait is open, and for 15 s after the last one ended or after a request of the table above. There is no other connection and nothing to undo: a client that dies closes its socket, and that ends its wait.
+It says so in the wait for events that it already does: `{"command": "events", "after": 812, "waitMs": 25000, "takesCalls": true}`. It is there while such a wait is open, and for 15 s after the last one ended, after a request of the table above, or after the last [sound](#the-sound) that it sent. There is nothing to undo: a client that dies closes its socket, and that ends its wait.
 
 - **Without one, all is as if the runtime had no calls.** The engine does not load, the SDK confirms the stanzas, and the other devices ring as before.
 - **When the last one leaves, the call ends**, 15 s later. Any client that takes calls counts, whoever began the call.
@@ -178,6 +180,30 @@ Each connection has one handler, of the runtime, and one engine, which loads wit
 - **The same key gives the same record**, asked for together, later or after a restart, and never calls. Asked for while the call is being made, it answers when it is known whether the offer left. With `attempt: "uncertain"` and a `callId`, the offer may have left.
 - **A call that is given up before its ID never leaves.** Its engine is closed, so a late offer does not pass for that of the next call.
 
+### The sound
+
+`call-audio` is the one request whose connection goes on after its answer. [call-sound.ts](../../src/call-sound.ts) passes the sound between it and the engine, and keeps none.
+
+1. The client sends one line, `{"id": "1", "command": "call-audio", "callId": "FICTIONAL-CALL-1"}`. It can send sound right behind it.
+2. The runtime answers one line, as to any request: `data` is `{"call", "muted"}`, or it is a refusal, and then the connection ends. The first sound can come in the same read as the line.
+3. From there on, both ways, there are only blocks of 1,920 bytes: 960 samples of 16 bits with sign, little-endian, one channel, 16 kHz, 60 ms. They have no header, and a read can bring half a block or three.
+
+- **Open it while the call is `offered`, `ringing` or `starting`**, so that nobody answers without sound. What the client sends before the call is `active` is thrown away, and until then nothing comes.
+- **While it is `active`, blocks come without a pause**, with silence when the other side says nothing. A gap is a fault of the way, and not silence.
+- **What the client sends goes to the engine as it comes**, and not by a clock of the runtime, which would add up to 60 ms. 180 ms after the last block that came on time, silence goes in its place until sound is back, because the engine stops sending when its source stops. A client that is muted or has no microphone sends silence, or nothing.
+- **A delay does not stay.** The engine sends each block at once, and the other side plays them in a row, so one that goes ahead of time is a delay until the end of the call. At most three (180 ms) can be ahead. Of what comes in one read beyond that, the newest goes and the rest is thrown away, always whole blocks. So send each block as it is captured: three together, each time, lose some. When the sound stayed a block or more ahead for a second, one is left out, until less than one is.
+- **A client that reads slowly** has at most three blocks waiting in the runtime, and the oldest are thrown away. The system holds more, which the runtime can neither see nor take back: on Linux about 50 blocks, 3 s. So a client reads all that there is at once, and keeps only the newest. One that sends too much is read more slowly.
+- **One connection for each call.** A new one takes the place of the old one, which ends. So an app that comes back needs to undo nothing, and `muted` tells it how the call is.
+- **The sound is a sign of its client**, each time that some comes from it. A connection that is open and sends nothing is not: one that was lost without being closed would hold the call for ever.
+- **The runtime ends it when the call is over**, however it ended, also when one that rang is answered elsewhere. Why is in `calls` and in the journal. What is still on its way is lost.
+- **It has none of the limits of other requests**: not the 150 s of a silent client, nor a size. It changes none of them either.
+
+### Muting
+
+`{"command": "call-mute", "callId", "value": true}` mutes, and `false` unmutes. From the next block on, silence goes whatever the client sends, and the other side is told. Asked for before the call is `active`, it holds from its first block, and the other side is told then. It is of the call and not of the connection. It is not in `calls` or in the journal.
+
+`mute-failed` means that the change was made here, and that the engine did not confirm it: muted, nobody hears this side, who may look as if it were not. Unmuted, it may still not be heard. Ask again.
+
 ### When something fails
 
 - **The connection closes**: the call ends as `connection-lost`. One that rang here becomes `unknown`, because it may still ring on the phone. The new socket has a new engine, which loads with its first call.
@@ -195,6 +221,7 @@ Refusals are `PRECONDITION_FAILED` with `details.reason`:
 | `call-not-supported`           | It is of a group or by video                                                      |
 | `call-not-ringing`             | It is over, or began before a client was here                                     |
 | `call-not-in-progress`         | The runtime is not in this call; decline one that rings                           |
+| `mute-failed`                  | See [muting](#muting)                                                             |
 | `call-failed`                  | It could not be answered and ended, or WhatsApp may not know that it was declined |
 
 And those of any send, such as `connection-not-open` and `recipient-not-observed`.
@@ -206,6 +233,7 @@ And those of any send, such as `connection-not-open` and `recipient-not-observed
 - **An answer that is still connecting is not taken back at once.** The engine gives the call only after it dialed, in up to 5 s, and the other side hears a hang-up then. If the runtime stops before, the other side is not told, and notices by itself.
 - **Giving up a call before it has an ID** closes the engine, and another that rings here at that moment becomes `unknown`.
 - **A call that began before the client came cannot be answered here**: its offer is not kept.
+- **The join of the pieces of the engine, of 20 ms, into blocks of 60 ms costs 40 ms** to what the client hears. Shorter blocks that way would save them, if the goal of 0.4 s is not met.
 
 ## Architecture
 
@@ -226,12 +254,7 @@ desktop app ──────┘   (control, audio)    ↓                  ↓
 
 ### Requests
 
-Names are final only in the pull request that adds them. [Calling, answering, declining and hanging up](#how-a-call-is-made-and-answered) are built, and these are missing:
-
-| Who          | Request      | What it does                                                          |
-| ------------ | ------------ | --------------------------------------------------------------------- |
-| Only the app | `call-mute`  | For the ID of a call                                                  |
-| Only the app | `call-audio` | The sound, both ways: PCM of 16 bits, one channel, 16 kHz, 60 ms each |
+All [are built](#how-a-call-is-made-and-answered), and only the app uses them.
 
 ### Privacy and safety
 
@@ -246,7 +269,7 @@ Names are final only in the pull request that adds them. [Calling, answering, de
 | 1   | CLI: see the calls                       | –     | Done: [how the calls are seen](#how-the-calls-are-seen)                                                                                |
 | 2   | Runtime: the engine, and its packages    | A     | Done: [how it is loaded](#how-it-is-loaded)                                                                                            |
 | 3   | Runtime: call, answer, decline, hang up  | 1, 2  | Done: [how a call is made and answered](#how-a-call-is-made-and-answered)                                                              |
-| 4   | Runtime: the sound over the socket, mute | 3     | A test client hears and speaks; one that is slow harms no other request. Mute reaches the other side                                   |
+| 4   | Runtime: the sound over the socket, mute | 3     | Done: [the sound](#the-sound) and [muting](#muting)                                                                                    |
 | 5   | Connect while it rings, another server   | 3     | A test where the first server is silent still connects in 3 s; the answer waits for no connection, and who calls is told that it rings |
 | 6   | App: the calls in the conversation       | 1     | Done: [in the app](#in-the-app)                                                                                                        |
 | 7   | App: a call rings, answer, mute, hang up | 4     | The owner approves the look in a sample first. Echo is cancelled, and the microphone is open only in the call                          |

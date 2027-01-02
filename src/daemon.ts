@@ -9,6 +9,7 @@ import { dispatchRequest } from './dispatch.js';
 import { writeMedia } from './media.js';
 import { MediaUpload } from './media-upload.js';
 import type { MediaStream } from './media.js';
+import type { CallAudio } from './call-sound.js';
 import { dataDirectory, socketPath } from './paths.js';
 import { isMissing } from './private-paths.js';
 import { createRuntime } from './runtime.js';
@@ -173,6 +174,17 @@ export async function runDaemon(
         error === undefined ? { ok: true } : errorResponse(error),
       );
     };
+    const respondAudio = (
+      outcome: Awaited<ReturnType<typeof dispatchRequest>>,
+      audio: CallAudio,
+      early: Buffer,
+    ): Promise<void> => {
+      const line = JSON.stringify(outcome.response) + '\n';
+      client.write(line);
+      // Like any other request: nothing is recorded of the sound.
+      record(outcome, Buffer.byteLength(line), { ok: true });
+      return audio.open(client, early);
+    };
     const last = async (data: Buffer | string) => {
       if (!client.destroyed) client.write(data);
     };
@@ -208,11 +220,15 @@ export async function runDaemon(
                   details: { reason: 'runtime-stopping' },
                 },
               );
+            // Its sound can come right behind it, and must wait for who takes it.
+            if (command.command === 'call-audio') client.pause();
           },
           streamUntil: left.signal,
           transfer: (id, file) => new MediaUpload(client, id, file, early),
         });
         if (outcome.stream) await respondStream(outcome, outcome.stream);
+        else if (outcome.audio)
+          await respondAudio(outcome, outcome.audio, early);
         else respond(outcome.response, outcome);
         if (outcome.command?.command === 'stop' && outcome.response.ok === true)
           void shutdown('stop-command');

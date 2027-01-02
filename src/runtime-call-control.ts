@@ -2,6 +2,7 @@ import type { BinaryNode, CallStanzaDecision, WASocket } from 'baileys';
 import type { Call, CallState, IncomingCall } from 'baileys-voip';
 import type { CallEngine, createCallEngine } from './call-engine.js';
 import type { CallCommand } from './call-request.js';
+import { CallAudio, callSounds } from './call-sound.js';
 import { refuse } from './errors.js';
 import type { RecoveryClock } from './health.js';
 import type { Account } from './own-jids.js';
@@ -89,6 +90,13 @@ export function callControl({
       fatal();
     }
   }
+  const sounds = callSounds({ clock, sign: () => sign() });
+  const isDone = ({ state }: CallView) =>
+    state === 'ended' || state === 'unknown';
+  // However it is over, also by a stanza or because nobody knows.
+  store.calls.onChange = (call) => {
+    if (isDone(call)) sounds.close(call.id);
+  };
   const viewOf = (id: string): CallView => store.calls.view(id)!;
   function within<T>(work: Promise<T>, limit: number): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -106,7 +114,10 @@ export function callControl({
     mine.isOver = true;
     mine.stopRinging?.();
     if (live === mine) live = undefined;
-    if (mine.id !== undefined) return note(mine.id, fact);
+    if (mine.id !== undefined) {
+      sounds.close(mine.id);
+      return note(mine.id, fact);
+    }
     // The engine may still try to send its offer, which must not pass for that of the next call.
     release(mine.on, fact);
   }
@@ -155,6 +166,10 @@ export function callControl({
     call.on('stateChange', (_before: CallState, now: CallState) =>
       heard(mine, now),
     );
+    sounds.of(mine.id!).attach(call, () => {
+      end(mine, 'failed');
+      void hangUp(mine);
+    });
     if (mine.commit) note(mine.id!, 'left');
     heard(mine, call.state);
   }
@@ -171,6 +186,7 @@ export function callControl({
         fatal();
       }
     from.ringing.clear();
+    for (const id of from.taken) sounds.close(id);
     from.taken.clear();
     void engine?.then(({ close }) => close(), ignore);
   }
@@ -379,10 +395,8 @@ export function callControl({
           : cause;
       }
     },
-    async run({
-      command,
-      callId,
-    }: Exclude<CallCommand, { command: 'call-start' }>) {
+    async run(request: Exclude<CallCommand, { command: 'call-start' }>) {
+      const { command, callId } = request;
       sign();
       const call = store.calls.view(callId);
       if (!call)
@@ -390,6 +404,25 @@ export function callControl({
           'call-not-found',
           'No call is known by this ID; nothing was done',
         );
+      if (command === 'call-mute' || command === 'call-audio') {
+        // From the offer on, so that who answers has the sound ready.
+        if (isDone(call) || !line?.taken.has(callId))
+          refuse(
+            'call-not-in-progress',
+            'This runtime is not in this call, and it does not ring here; nothing was done',
+          );
+        const sound = sounds.of(callId);
+        const answer = () => ({ call: viewOf(callId), muted: sound.isMuted });
+        if (command === 'call-audio')
+          return new CallAudio(answer(), (...client) => sound.join(...client));
+        await within(sound.mute(request.value), STANZA_MS).catch(() =>
+          refuse(
+            'mute-failed',
+            'The change was made here, but WhatsApp may not know it; ask again',
+          ),
+        );
+        return answer();
+      }
       // The other side can offer it again as one of these, and it must still end.
       if (command !== 'call-hangup' && (call.group || call.video))
         refuse(
@@ -397,7 +430,6 @@ export function callControl({
           'Only voice calls between two people can be used here; nothing was done',
         );
       const isMine = live?.id === callId;
-      const isDone = call.state === 'ended' || call.state === 'unknown';
       switch (command) {
         case 'call-answer':
           // Asked for again, it is the same call.
@@ -408,7 +440,7 @@ export function callControl({
           break;
         case 'call-hangup':
           if (isMine) await hangUp(live!);
-          else if (!isDone)
+          else if (!isDone(call))
             refuse(
               'call-not-in-progress',
               'This runtime is not in this call; nothing was done',

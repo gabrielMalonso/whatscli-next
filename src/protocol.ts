@@ -556,6 +556,8 @@ export function parseCommand(value: Record<string, unknown>): Command {
     case 'call-answer':
     case 'call-reject':
     case 'call-hangup':
+    case 'call-mute':
+    case 'call-audio':
       return callCommand(value.command, value);
     case 'send': {
       const jid = recipientJid(string(value.jid, 'jid'));
