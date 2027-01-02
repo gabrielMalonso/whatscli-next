@@ -53,7 +53,7 @@ let reading: AbortController | undefined;
  * A click on the messages leaves the keyboard with the text box. The first key would be too late
  * for an accent: the system composes it only when a box has the keyboard before it. Until
  * something is written, the keys that scroll still scroll the messages. Selected text stays
- * selected, to be copied, and a video keeps its keys.
+ * selected, to be copied.
  */
 export function clickedAround(
   box: RefObject<HTMLTextAreaElement | null>,

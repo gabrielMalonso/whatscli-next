@@ -212,7 +212,7 @@ export class Player extends Listeners {
     }
   }
 
-  /** A video started, in its own row, or a recording. An audio waits where it is for another click. */
+  /** A video started, or a recording. An audio waits where it is for another click. */
   give(video: Pick<HTMLVideoElement, 'pause'>): void {
     if (this.video !== video) this.video?.pause();
     this.video = video;

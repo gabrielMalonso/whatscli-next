@@ -388,7 +388,7 @@ scenario(
 );
 
 scenario(
-  'after a click a video obeys the space bar and the arrows, an audio the space bar, and the text box gets nothing',
+  'the space bar is of the video that a click opened, and then of an audio, and the text box gets nothing',
   async (world) => {
     const page = await world.open();
     // Room for the video and the audio below it at once.
@@ -408,63 +408,28 @@ scenario(
     await toMessages();
     await page.clickOn(start);
     // Looked for each time: the app takes it away when the player refuses it.
-    const video = () =>
-      until('the video', () => page.run(() => document.querySelector('video')));
-    const now = async () =>
-      page.run(
-        (video) => {
-          const { paused, currentTime } = video as HTMLVideoElement;
-          return { paused, currentTime };
-        },
-        await video(),
-      );
     const paused = (wanted: boolean) =>
-      until(wanted ? 'the pause' : 'it playing', async () => {
-        const { paused, currentTime } = await now();
-        return paused === wanted && currentTime > 0;
-      });
+      until(wanted ? 'the pause' : 'it playing', () =>
+        page.run((wanted) => {
+          const video =
+            document.querySelector<HTMLVideoElement>('.viewer video');
+          return video?.paused === wanted && video.currentTime > 0;
+        }, wanted),
+      );
     const press = (key: string) => page.type(key).then(() => page.drawn());
     await paused(false);
     await press(' ');
     await paused(true);
-
-    await toMessages();
-    await page.clickOn(await video());
-    await paused(false);
     await press(' ');
-    await paused(true);
-    const { currentTime } = await now();
-    await page.press('ArrowRight');
-    await until(
-      '5 seconds more',
-      async () => Math.abs((await now()).currentTime - currentTime - 5) < 0.01,
-    );
-    await page.press('ArrowLeft');
-    await until(
-      '5 seconds less',
-      async () => Math.abs((await now()).currentTime - currentTime) < 0.01,
-    );
+    await paused(false);
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
 
     await toMessages();
     await page.click('button', 'Tocar');
     await page.find('button', 'Pausar');
     await press(' ');
     await page.gone('button', 'Pausar');
-    assert.equal((await now()).paused, true);
-
-    // Reached with Tab, a control has its own keys: nothing stops them on their way.
-    await page.clickOn(await video());
-    await paused(false);
-    await press(' ');
-    await paused(true);
-    await page.run(() =>
-      addEventListener('keydown', ({ key }) => {
-        if (key === ' ') document.body.dataset.passed = 'yes';
-      }),
-    );
-    await page.press('Tab');
-    await press(' ');
-    assert.equal(await page.run(() => document.body.dataset.passed), 'yes');
     assert.equal(await draft(page), '');
   },
 );
@@ -474,7 +439,7 @@ const rowOf = (page: Page, inside: Element): Promise<Element> =>
   page.run((inside) => inside.closest('[data-key]')!, inside);
 
 scenario(
-  'a video that does not say its size takes that of its file, whole, and what is read below stays',
+  'a video that does not say its size takes that of its file where it opens, and its message keeps its own',
   async (world) => {
     const page = await world.open();
     await page.resize(960, 700);
@@ -483,36 +448,80 @@ scenario(
     // The same one as above, a video message.
     const start = (await page.all('button', 'Tocar o vídeo')).at(-2)!;
     const row = await rowOf(page, start);
-    // Its upper edge is out of the screen, so what is read is below it.
-    await page.run((row) => {
-      const area = document.querySelector(
-        '[role=region][aria-label="Mensagens"]',
-      )!;
-      area.scrollTop +=
-        row.getBoundingClientRect().top - area.getBoundingClientRect().top + 40;
-    }, row);
-    await page.drawn();
-    const below = await page.run((row) => row.nextElementSibling!, row);
-    const place = await placeOf(page, below);
-    const shape = () =>
-      page.run((row) => {
-        const box = row.querySelector('.video')!;
-        const video = box.querySelector('video');
-        return {
-          box: box.clientWidth / box.clientHeight,
-          file: video?.videoWidth ? video.videoWidth / video.videoHeight : null,
-          fit: video && getComputedStyle(video).objectFit,
-        };
-      }, row);
-    assert.equal(Math.round((await shape()).box * 100), 100);
+    const shape = (of: string) =>
+      page.run((of) => {
+        const { clientWidth, clientHeight } = document.querySelector(of)!;
+        return clientWidth / clientHeight;
+      }, of);
+    const key = await page.run((row) => CSS.escape(row.dataset.key!), row);
+    const small = `.area [data-key="${key}"] .video`;
+    const before = await shape(small);
+    assert.equal(Math.round(before * 100), 100);
     await page.clickOn(start);
-    const shown = await until('its size', async () => {
-      const now = await shape();
-      return now.file !== null && now.box > 1.1 && now;
-    });
-    assert.ok(Math.abs(shown.box - shown.file!) < 0.05, JSON.stringify(shown));
-    assert.equal(shown.fit, 'contain');
+    // The click brought it whole on screen: from here on nothing moves.
+    const place = await placeOf(page, row);
+    const file = await until('its size', () =>
+      page.run(() => {
+        const video = document.querySelector<HTMLVideoElement>('.viewer video');
+        return !!video?.videoWidth && video.videoWidth / video.videoHeight;
+      }),
+    );
+    await page.drawn();
+    const large = await shape('.viewer .frame');
+    assert.ok(Math.abs(large - file) < 0.05, `${large} and ${file}`);
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
+    assert.equal(await shape(small), before);
     await staysAt(page, place);
+  },
+);
+
+scenario(
+  'a second click on play neither pauses the video that it opened nor closes it',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1200, 900);
+    await openChat(page, chat);
+    await page.find('button', 'Tocar o vídeo');
+    // The same one as above.
+    const start = (await page.all('button', 'Tocar o vídeo')).at(-2)!;
+    const time = () =>
+      page.run(() => {
+        const video = document.querySelector<HTMLVideoElement>('.viewer video');
+        return video && !video.paused ? video.currentTime : 0;
+      });
+    // Below where the video opens, a click closes it.
+    const [x, y] = await page.run((start) => {
+      const middle = () => {
+        const { left, top, width, height } = start.getBoundingClientRect();
+        return [left + width / 2, top + height / 2] as const;
+      };
+      document.querySelector('.area')!.scrollTop += middle()[1] - 745;
+      return middle();
+    }, start);
+    await page.drawn();
+    await page.clickAt(Math.round(x), Math.round(y), 2);
+    await until('the video to play', async () => (await time()) > 1);
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
+    // One that comes once it plays. By hand: the two of the driver are faster than that, and one
+    // after a wait can be too late to be the second of two.
+    await page.clickOn(start);
+    await until('the video to play again', async () => (await time()) > 0);
+    await page.run(() =>
+      document
+        .querySelector('.viewer video')!
+        .dispatchEvent(new MouseEvent('click', { detail: 2, bubbles: true })),
+    );
+    await until('the video to go on', async () => (await time()) > 2);
+
+    // Each click of its own still pauses it, or plays it.
+    await page.clickAt(600, 400);
+    await until('the pause', async () => (await time()) === 0);
+    await page.clickAt(600, 400);
+    await until('the video again', async () => (await time()) > 0);
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
   },
 );
 
@@ -540,18 +549,15 @@ scenario(
       }, times);
     // The last one is broken, and this one plays also without a decoder of H.264.
     const start = videos.at(-2)!;
-    const row = await rowOf(page, start);
     await refuse(3);
     await page.clickOn(start);
-    await page.see('O vídeo não abriu', row);
-    await page.find('button', 'Baixar o vídeo', row);
+    const viewer = await page.find('dialog', 'Vídeo');
+    await page.see('O vídeo não abriu', viewer);
+    await page.find('button', 'Baixar o vídeo', viewer);
     await refuse(2);
-    await page.click('button', 'Tentar de novo', row);
+    await page.click('button', 'Tentar de novo', viewer);
     await until('it playing', () =>
-      page.run(
-        (row) => (row.querySelector('video')?.currentTime ?? 0) > 0.1,
-        row,
-      ),
+      page.run(() => (document.querySelector('video')?.currentTime ?? 0) > 0.1),
     );
 
     const brought = account.commands
