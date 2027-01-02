@@ -45,9 +45,10 @@ export const isPerson = (jid: string): boolean => isPn(jid) || isLid(jid);
  */
 export function peopleOf(jid: string, rows: readonly Item[]): string[] {
   const group = jid.endsWith('@g.us');
-  const people = rows.toReversed().flatMap(({ message, pin }) => {
+  const people = rows.toReversed().flatMap(({ message, pin, call }) => {
     const { participant, fromMe } = message ?? pin ?? {};
     return [
+      ...(group && call?.caller ? [call.caller] : []),
       ...(group && participant && !fromMe ? [participant] : []),
       ...(message?.quote?.participant ? [message.quote.participant] : []),
       ...(message?.mentions ?? []),

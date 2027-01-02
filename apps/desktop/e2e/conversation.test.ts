@@ -68,6 +68,40 @@ scenario(
 );
 
 scenario(
+  'a call shows while it rings and changes where it is, without moving what is read',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    const calls = () =>
+      page.run(() =>
+        [...document.querySelectorAll('.conversation .call span')].map(
+          ({ textContent }) => textContent,
+        ),
+      );
+    const shows = (...expected: string[]) =>
+      until('the calls', async () => `${await calls()}` === `${expected}`);
+    // Of another chat, so it is not in this one.
+    await account.order('call Clube incoming voice offered');
+    await openChat(page, 'Capitão Cenoura');
+    await account.order('call Capitão incoming voice offered');
+    await shows('Ligação de voz · Chamando…');
+    await account.order('call Capitão incoming voice not-answered missed');
+    await shows('Ligação de voz · Não atendida');
+
+    await scrollUp(page);
+    const place = (await position(page))!;
+    await account.order('call Capitão outgoing video completed');
+    await page.find('button', 'Novas mensagens');
+    await staysAt(page, place);
+    await page.click('button', 'Novas mensagens');
+    await shows(
+      'Ligação de voz · Não atendida',
+      'Ligação de vídeo · Terminada',
+    );
+  },
+);
+
+scenario(
   'a quote goes to its message, also far back, and says when there is none',
   async (world) => {
     const page = await world.open();

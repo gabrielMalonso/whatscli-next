@@ -132,7 +132,10 @@ async function play(steps: readonly Step[], start: number) {
       await turn();
     }
   };
-  const quiet = () => answer(Infinity);
+  const quiet = async () => {
+    await answer(Infinity);
+    await turn();
+  };
 
   const check = () => {
     const { messages, recent, hasNewer } = history.snapshot();

@@ -95,6 +95,8 @@ export type ReadCommand =
   /** The newest message first. An older runtime refuses it as wrong. */
   | { command: 'starred'; limit: number; offset: number }
   | { command: 'events'; after: number; tail?: number; kind: string }
+  /** Of one person or group, the last one first. An older runtime refuses it as wrong. */
+  | { command: 'calls'; jid: string; limit: number; offset: number }
   /** The newest message first. An older runtime refuses it as wrong. */
   | { command: 'pinned-messages'; jid: string }
   /** At once what the runtime has; it asks WhatsApp for the others. An older one refuses it. */

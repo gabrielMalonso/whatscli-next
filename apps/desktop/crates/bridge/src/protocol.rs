@@ -106,6 +106,12 @@ pub enum ReadCommand {
         limit: u32,
         offset: u64,
     },
+    /// Those of a person or a group, the last one first. An older runtime refuses it as wrong.
+    Calls {
+        jid: String,
+        limit: u32,
+        offset: u64,
+    },
     /// Those pinned in a chat for everyone in it, the newest message first.
     #[serde(rename = "pinned-messages")]
     PinnedMessages {

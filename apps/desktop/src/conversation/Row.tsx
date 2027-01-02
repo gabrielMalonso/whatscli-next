@@ -17,6 +17,7 @@ import { goOn } from '../sending/landing.ts';
 import { ShipmentBody } from '../sending/Shipment.tsx';
 import type { Look } from '../stickers/favoring.ts';
 import { Heart } from '../stickers/Heart.tsx';
+import { CallLine } from './CallLine.tsx';
 import { MessageCard } from './Card.tsx';
 import { Contacts } from './Contacts.tsx';
 import { parseInline } from './format.ts';
@@ -229,6 +230,9 @@ type RowProps = {
   /** Names the row for the scroller. */
   id: string;
   message: Item['message'];
+  call: Item['call'];
+  /** Who started it, in a group. */
+  caller: string | null;
   /** What a notice says. */
   notice: string;
   day: Item['day'];
@@ -444,6 +448,8 @@ export const Row = memo(function Row(props: RowProps) {
             />
           )}
         </div>
+      ) : props.call ? (
+        <CallLine call={props.call} caller={props.caller} />
       ) : (
         <p className="event" dir="auto">
           {safeText(props.notice)}

@@ -412,6 +412,32 @@ export function dayTitle(date: Date, now: Date): string {
 export const whenLabel = (milliseconds: number, now: Date): string =>
   `${dayLabel(new Date(milliseconds), now)} às ${clock(milliseconds / 1000)}`;
 
+/** A call of the chat, reduced to what the interface uses. */
+export type ChatCall = {
+  /** Of its row. */
+  key: string;
+  /** Also that of the message that the SDK makes up for some of them. */
+  id: string;
+  /** Whether the account called. Null is unknown. */
+  outgoing: boolean | null;
+  /** Null is unknown too. */
+  video: boolean | null;
+  /** Who started it. */
+  caller: string | null;
+  /** How it ended; `offered` and `answered` are before that. */
+  end:
+    | 'offered'
+    | 'answered'
+    | 'not-answered'
+    | 'answered-elsewhere'
+    | 'declined-elsewhere'
+    | 'declined'
+    | 'completed'
+    | 'unknown';
+  /** The second when it began, or null when nobody knows. */
+  at: number | null;
+};
+
 /** A row of the conversation. System events in a row become one. */
 export type Item = {
   key: string;
@@ -419,34 +445,54 @@ export type Item = {
   day: string | null;
   /** Follows a message of the same person. */
   joined: boolean;
-  /** Null for a system notice. */
+  /** Null for a system notice, and for a call. */
   message: Message | null;
   /** The notice that someone pinned a message, which says who. */
   pin?: Message;
+  call?: ChatCall;
 };
 export type Sender = 'other' | 'own' | 'agent';
 
-/** The rows to show, oldest first, from messages newest first. */
+/**
+ * The rows to show, oldest first, from messages and calls newest first. A message made up for a
+ * call that is among these has no row of its own.
+ */
 export function itemsOf(
   messages: readonly Message[],
   sender: (message: Message) => Sender,
   now: Date,
+  calls: readonly ChatCall[] = [],
 ): Item[] {
   const items: Item[] = [];
+  const called = new Set(calls.map(({ id }) => id));
+  const waiting = [...calls];
   let day = -1;
   let run = '';
+  /** The title of the day that starts at this second. */
+  const startOf = (second: number | null): string | null => {
+    const date = second ? new Date(second * 1000) : null;
+    if (!date || dayNumber(date) === day) return null;
+    day = dayNumber(date);
+    run = '';
+    return dayTitle(date, now);
+  };
+  /** The calls up to a second, before what was written in it. */
+  const putCalls = (until: number): void => {
+    while (waiting.length && (waiting.at(-1)!.at ?? 0) <= until) {
+      const call = waiting.pop()!;
+      const label = startOf(call.at);
+      const next = `call ${call.outgoing}`;
+      const joined = next === run;
+      run = next;
+      items.push({ key: call.key, day: label, joined, message: null, call });
+    }
+  };
   for (const message of messages.toReversed()) {
     const kind = kindOf(message);
-    if (kind === 'hidden') continue;
-    let label: string | null = null;
-    if (message.timestamp) {
-      const date = new Date(message.timestamp * 1000);
-      if (dayNumber(date) !== day) {
-        day = dayNumber(date);
-        label = dayTitle(date, now);
-        run = '';
-      }
-    }
+    if (kind === 'hidden' || (message.id !== null && called.has(message.id)))
+      continue;
+    if (message.timestamp) putCalls(message.timestamp);
+    const label = startOf(message.timestamp);
     const pin = kind === 'system' && message.pins === true;
     const next = pin
       ? message.key
@@ -466,5 +512,6 @@ export function itemsOf(
         ...(pin && { pin: message }),
       });
   }
+  putCalls(Infinity);
   return items;
 }

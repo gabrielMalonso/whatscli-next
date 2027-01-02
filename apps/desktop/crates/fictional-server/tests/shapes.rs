@@ -48,6 +48,9 @@ fn answers_have_the_shapes_of_the_cli() {
     assert_eq!(shapes["commit"].as_str().unwrap().len(), 40);
     for mut world in World::pair() {
         world.receive(None);
+        assert!(world.call("Clube incoming voice offered"));
+        assert!(world.call("Clube incoming voice not-answered"));
+        assert!(world.call("Clube outgoing video offered"));
         let ask = |mut request: Value| {
             request["id"] = json!("x");
             let name = request["command"].as_str().unwrap().to_owned();
@@ -87,6 +90,10 @@ fn answers_have_the_shapes_of_the_cli() {
                 "command": "messages", "jid": chat["jid"], "limit": 100, "include": ["receipt-people"],
             }));
         }
+        let club = chats.iter().find(|chat| chat["name"] == "Clube do Balão");
+        let calls = ask(json!({ "command": "calls", "jid": club.unwrap()["jid"], "limit": 100 }));
+        assert_eq!(calls[0]["outcome"], Value::Null);
+        assert_eq!(calls[1]["outcome"], "not-answered");
         let found = ask(json!({ "command": "search", "query": "OBRIGADO", "limit": 100 }));
         assert!(!found.as_array().unwrap().is_empty());
         let attempts = ask(json!({ "command": "events", "after": 0, "kind": "operation-attempt" }));

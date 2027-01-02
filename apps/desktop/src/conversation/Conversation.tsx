@@ -379,7 +379,7 @@ function Open({
         };
   const loadedById = useMemo(() => originals(messages), [messages]);
   const row = (item: Item) => {
-    const { message } = item;
+    const { message, call } = item;
     /** Who wrote it, on the first of the messages of each person in a group. */
     const author =
       group && message && !message.fromMe && !item.joined
@@ -392,6 +392,12 @@ function Open({
         key={item.key}
         id={item.key}
         message={message}
+        call={call}
+        caller={
+          group && call?.caller && !call.outgoing
+            ? people.name(call.caller)
+            : null
+        }
         notice={noticeText(item.pin, group ? null : title, people.mentioned)}
         day={item.day}
         joined={item.joined}

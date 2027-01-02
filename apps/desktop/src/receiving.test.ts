@@ -131,11 +131,12 @@ test('after a change the journal is asked first, then the open chat, then counts
   asked.length = 0;
   change(shop);
   const now = asked.map(({ command }) => command);
-  assert.deepEqual(now.slice(0, 5), [
+  assert.deepEqual(now.slice(0, 6), [
     'events',
     'messages',
     'chat',
     'pinned-messages',
+    'calls',
     'chats',
   ]);
   // Those of the counts and of the lists.

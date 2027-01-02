@@ -8,6 +8,7 @@ import {
   throughOf,
 } from '../list/rows.ts';
 import { Listeners } from '../listeners.ts';
+import { Calls, callsAmong, callsQuery } from './calls.ts';
 import {
   kindOf,
   messagesQuery,
@@ -17,7 +18,7 @@ import {
   reuse,
   rows,
 } from './message.ts';
-import type { Fields, Message, Quote } from './message.ts';
+import type { ChatCall, Fields, Message, Quote } from './message.ts';
 import type { People } from './people.ts';
 import type { Window } from './window.ts';
 
@@ -86,6 +87,8 @@ export type HistoryView = {
   dated: boolean;
   /** The pinned ones, also newest first. Not all need to be among `messages`. */
   pinned: readonly Message[];
+  /** Those that were read, newest first. Some can be from before `messages`. */
+  calls: readonly ChatCall[];
   /** Null until read; also when the runtime knows no such chat. */
   chat: Chat | null;
   /** Whether the newest messages were read at least once. */
@@ -110,6 +113,7 @@ export class History extends Listeners {
     hasNewer: false,
     dated: false,
     pinned: [],
+    calls: [],
     chat: null,
     loaded: false,
     hasOlder: false,
@@ -136,6 +140,9 @@ export class History extends Listeners {
   /** Whether the runtime has others before `list`. */
   hasOlder = false;
   past: Far | null = null;
+  private readonly calls = new Calls((offset) =>
+    this.call(this.account, callsQuery(this.jid, offset)),
+  );
   /** Messages that something was done to, to be read again. */
   private readonly changed = new Set<string>();
   private sought: Way | null = null;
@@ -249,11 +256,19 @@ export class History extends Listeners {
     this.take(async () => {
       const { past } = this;
       const isIt = (message: Message) => message.id === id;
+      const isCall = (call: ChatCall) => call.id === id;
       const far = past?.list.find(isIt);
       const found = far ?? this.list.find(isIt);
       const from = quoted && past ? past : this;
       let notice = gone;
       if (found) {
+        // It shows as the call that it was made up for.
+        await this.calls.reach(found.timestamp ?? 0);
+        const call = this.calls.list.find(isCall);
+        if (call) {
+          if (!far) this.past = null;
+          return { key: call.key, glides };
+        }
         const kind = kindOf(found);
         if (kind !== 'hidden' && kind !== 'system') {
           if (!far) this.past = null;
@@ -293,6 +308,27 @@ export class History extends Listeners {
     this.tell();
   }
 
+  /** The calls among the messages on screen, newest first. */
+  callsNow(): readonly ChatCall[] {
+    const { list, hasOlder } = this.past ?? this;
+    return callsAmong(this.calls.list, list, hasOlder, !!this.past);
+  }
+
+  /** Reads the calls from when the messages on screen are. */
+  async reachCalls(): Promise<void> {
+    const { list, hasOlder } = this.past ?? this;
+    await this.calls.reach(hasOlder ? (list.at(-1)?.timestamp ?? 0) : 0);
+  }
+
+  /** Whether there is a call from a second on, and before the messages on screen. */
+  async beginsWithCall(from: number): Promise<boolean> {
+    await this.calls.reach(from);
+    const oldest = (this.past ?? this).list.at(-1)?.timestamp ?? 0;
+    return this.calls.list.some(
+      ({ at }) => at !== null && at >= from && at < oldest,
+    );
+  }
+
   private put(change?: Partial<HistoryView>): void {
     const { past } = this;
     const { list, hasOlder } = past ?? this;
@@ -301,6 +337,7 @@ export class History extends Listeners {
       recent: this.list,
       hasOlder,
       hasNewer: !!past,
+      calls: this.calls.list,
       ...change,
     });
   }
@@ -332,6 +369,7 @@ export class History extends Listeners {
         else if (this.sought) {
           const { sought } = this;
           const target = await sought();
+          await this.reachCalls();
           if (target !== undefined && this.sought === sought) {
             this.sought = null;
             this.put({ target, reading: null });
@@ -340,6 +378,7 @@ export class History extends Listeners {
           const { reading } = this.view;
           if (!reading || reading === 'message') break;
           await (this.past ?? this).more(reading);
+          await this.reachCalls();
           this.put({ reading: null });
         }
       }
@@ -364,6 +403,7 @@ export class History extends Listeners {
       this.chat(this.jid),
       this.readPins(),
       this.view.dated || this.canDate(),
+      this.calls.refresh(),
     ]);
     let page: readonly Message[] = first;
     let full = page.length >= pageSize;
@@ -402,6 +442,7 @@ export class History extends Listeners {
         await throughOf(this.chat, this.jid, chat),
       );
     this.pins = pins;
+    await this.reachCalls();
     this.put({
       dated,
       pinned: this.pinnedNow(),

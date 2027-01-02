@@ -2,6 +2,7 @@
 //! here belongs to anyone: the numbers are reserved for fiction (+1 202 555 01xx).
 
 mod agents;
+mod calls;
 mod contacts;
 mod dated;
 mod forwarding;
@@ -106,6 +107,8 @@ pub struct World {
     /// What became of the contacts that were saved here, by their numbers.
     saved: Vec<(String, Value)>,
     stickers: stickers::Kept,
+    /// The last one first.
+    calls: Vec<Value>,
 }
 
 struct Chat {
@@ -187,6 +190,7 @@ impl World {
             confirmed: Vec::new(),
             saved: Vec::new(),
             stickers: stickers::Kept::of(base == 100),
+            calls: Vec::new(),
         };
         for (index, person) in NAMES.iter().enumerate() {
             let jid = pn(base + 1 + index as u32);
@@ -829,6 +833,7 @@ impl World {
                     }
                 }
             }
+            "calls" if self.mood != Mood::Older => page(self.calls_of(text("jid"))),
             "pinned-messages" => self.pinned_messages(text("jid")),
             "profile-pictures" if self.mood != Mood::Older => self.pictures(&request["jids"]),
             "stickers" if self.mood != Mood::Older => self.stickers(&request),

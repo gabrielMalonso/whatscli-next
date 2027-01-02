@@ -6,7 +6,7 @@ import {
   place,
   readMessages,
 } from '../conversation/message.ts';
-import type { Message } from '../conversation/message.ts';
+import type { ChatCall, Message } from '../conversation/message.ts';
 import type { Far, History, Side, Target } from '../conversation/history.ts';
 import { record } from '../json.ts';
 import { text } from '../list/rows.ts';
@@ -15,8 +15,8 @@ type Messages = readonly Message[];
 /** One past the end of either side is null: nothing more is there. */
 type Page = { messages: Message[]; next: string | null; before: string | null };
 
-const rowsOf = (messages: Messages) =>
-  itemsOf(messages, () => 'other', new Date());
+const rowsOf = (messages: Messages, calls: readonly ChatCall[]) =>
+  itemsOf(messages, () => 'other', new Date(), calls);
 const secondOf = (message: Message | undefined) => message?.timestamp ?? 0;
 
 /** Those of a page that are not known. */
@@ -182,12 +182,21 @@ export function goSince(history: History, from: number): void {
     }
     const now = () => (history.past ?? history).list;
     const first = () =>
-      rowsOf(now().filter((message) => secondOf(message) >= from))[0];
+      rowsOf(
+        now().filter((message) => secondOf(message) >= from),
+        history.callsNow().filter(({ at }) => at! >= from),
+      )[0];
+    // The day can begin with one, which shows once what is before it is here too.
+    if (await history.beginsWithCall(from)) {
+      if (!isWanted()) return undefined;
+      await (history.past ?? history).more('hasOlder');
+    }
+    if (!isWanted()) return undefined;
     while (!first() && history.past) {
       await history.past.more('hasNewer');
       if (!isWanted()) return undefined;
     }
-    const row = first() ?? rowsOf(now()).at(-1);
+    const row = first() ?? rowsOf(now(), history.callsNow()).at(-1);
     return row
       ? {
           key: row.key,

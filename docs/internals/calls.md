@@ -1,6 +1,6 @@
 # Calls: how they work, end state and plan
 
-Status: approved (owner, 2027-01-02). Built so far: [the calls are seen](#how-the-calls-are-seen), and [the engine can be loaded](#how-it-is-loaded). No call can be made or answered yet. The rest of this page says what calls must do when they are done, how they are built, and the order of the work. Each pull request replaces its part of the plan with how it works, and adds its decisions to [decisions.md](../decisions.md).
+Status: approved (owner, 2027-01-02). Built so far: [the calls are seen](#how-the-calls-are-seen), also [in the app](#in-the-app), and [the engine can be loaded](#how-it-is-loaded). No call can be made or answered yet. The rest of this page says what calls must do when they are done, how they are built, and the order of the work. Each pull request replaces its part of the plan with how it works, and adds its decisions to [decisions.md](../decisions.md).
 
 ## How the calls are seen
 
@@ -31,6 +31,10 @@ The journal has one entry of kind `calls` for each change of a row, which `event
 - **`offered` is the only state that can be ringing.** An offer that waited at the server while the runtime was off is told as `offered` only if it is still fresh.
 - **New values of `state` and `outcome` come** with the calls that the runtime makes. A client shows one that it does not know as `unknown`.
 - **The ID is that of the message** that the SDK makes up for some missed calls and group calls. A client that shows both must leave one out.
+
+### In the app
+
+The conversation of the desktop app shows each call of its person or group, as `calls --jid` gives it, [among the messages](../../apps/desktop/docs/conversation.md#calls). It asks again at each change of the journal, so a call comes and ends on screen without a command of its own. It leaves out the message made up for a call that it shows, and a call without a `jid`, which is of no conversation.
 
 ### What a stanza says
 
@@ -154,7 +158,7 @@ Names are final only in the pull request that adds them. `calls` and its entry i
 | 3   | Runtime: call, answer, decline, hang up  | 1, 2  | Two engines of the tests talk offline. Key, crash, lost connection and a client that leaves are proven        |
 | 4   | Runtime: the sound over the socket       | 3     | A test client hears and speaks; one that is slow harms no other request                                       |
 | 5   | Connect while it rings, another server   | 3     | A test where the first server is silent still connects in 3 s; the answer waits for no connection             |
-| 6   | App: the calls in the conversation       | 1     | Each call is in its place, with how it ended. The owner approves the look in a sample first                   |
+| 6   | App: the calls in the conversation       | 1     | Done: [in the app](#in-the-app)                                                                               |
 | 7   | App: a call rings, answer, mute, hang up | 4     | The owner approves the look in a sample first. Echo is cancelled, and the microphone is open only in the call |
 | 8   | App: call from a conversation            | 7     | One click calls the person of the conversation, once                                                          |
 

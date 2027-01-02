@@ -1,0 +1,30 @@
+/* One line with no bubble, on the side of who called. */
+.conversation .call {
+  display: flex;
+  gap: var(--space);
+  width: fit-content;
+  max-width: min(86% - var(--faces), var(--bubble-width));
+  margin: 0 auto;
+  color: var(--text-soft);
+  font-size: var(--font-size-small);
+  overflow-wrap: anywhere;
+  user-select: none;
+
+  &.received {
+    margin-left: var(--faces);
+  }
+
+  &.made {
+    margin-right: 0;
+  }
+
+  > .icon {
+    flex: none;
+    height: calc(1em * var(--line-height));
+  }
+
+  > time {
+    font-size: var(--font-size-time);
+    line-height: calc(var(--font-size-small) * var(--line-height));
+  }
+}
