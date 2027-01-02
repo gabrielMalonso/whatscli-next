@@ -186,8 +186,12 @@ export function goSince(history: History, from: number): void {
         now().filter((message) => secondOf(message) >= from),
         history.callsNow().filter(({ at }) => at! >= from),
       )[0];
-    // The day can begin with one.
-    await history.reachCalls();
+    // The day can begin with one, which shows once what is before it is here too.
+    if (await history.beginsWithCall(from)) {
+      if (!isWanted()) return undefined;
+      await history.past?.more('hasOlder');
+    }
+    if (!isWanted()) return undefined;
     while (!first() && history.past) {
       await history.past.more('hasNewer');
       if (!isWanted()) return undefined;

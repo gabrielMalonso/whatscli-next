@@ -26,6 +26,5 @@
   > time {
     font-size: var(--font-size-time);
     line-height: calc(var(--font-size-small) * var(--line-height));
-    font-variant-numeric: tabular-nums;
   }
 }

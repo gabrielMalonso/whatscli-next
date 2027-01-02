@@ -320,6 +320,15 @@ export class History extends Listeners {
     await this.calls.reach(hasOlder ? (list.at(-1)?.timestamp ?? 0) : 0);
   }
 
+  /** Whether there is a call from a second on, and before the messages on screen. */
+  async beginsWithCall(from: number): Promise<boolean> {
+    await this.calls.reach(from);
+    const oldest = (this.past ?? this).list.at(-1)?.timestamp ?? 0;
+    return this.calls.list.some(
+      ({ at }) => at !== null && at >= from && at < oldest,
+    );
+  }
+
   private put(change?: Partial<HistoryView>): void {
     const { past } = this;
     const { list, hasOlder } = past ?? this;

@@ -236,7 +236,7 @@ test('more calls than a page that came meanwhile leave no gap', async () => {
   assert.equal(new Set(shown()).size, 401);
 });
 
-test('a day of the past has its calls, and not the newer ones', async () => {
+test('a day of the past can begin with a call, and has none of the newer ones', async () => {
   const { history, shown } = runtime(1000, [
     callRow('recent', 990 * 60 + 1),
     callRow('there', 300 * 60 + 1),
@@ -247,9 +247,7 @@ test('a day of the past has its calls, and not the newer ones', async () => {
   goSince(history, base + 300 * 60 + 1);
   await settle();
   assert.equal(history.snapshot().hasNewer, true);
-  // The page begins after the call: what is before it, and the call, come with the older ones.
-  history.ask('hasOlder');
-  await settle();
+  assert.equal(history.snapshot().target?.key, 'call there');
   const rows = shown();
   assert.equal(rows[rows.indexOf('there') - 1], 'm300');
   assert.equal(rows[rows.indexOf('there') + 1], 'm301');
