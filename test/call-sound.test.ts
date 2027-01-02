@@ -252,6 +252,16 @@ test('a new connection takes the sound, and the end of the call closes it', asyn
   await once(late.own, 'end');
 });
 
+test('a call that becomes active after it was given up gets no sound', async (t) => {
+  const f = await invented(t, 'connecting');
+  await f.sound.mute(true);
+  f.sounds.close('CALL');
+  f.engine.status = 'active';
+  f.call.emit('active');
+  f.pass(1000);
+  assert.deepEqual([f.given, f.told], [[], []]);
+});
+
 test('a fault of the engine with the sound ends the call, and is not thrown', async (t) => {
   const f = await invented(t);
   f.engine.isBroken = true;

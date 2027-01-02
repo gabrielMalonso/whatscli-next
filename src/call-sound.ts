@@ -89,6 +89,8 @@ class CallSound {
     });
     this.#failed = failed;
     const begin = () => {
+      // The engine can still become active while it hangs up.
+      if (this.#isOver) return;
       this.#give();
       if (this.#isMuted) this.#tell().catch(ignore);
     };
@@ -114,7 +116,7 @@ class CallSound {
   #give(block?: Buffer): void {
     this.#cancelSilence?.();
     this.#cancelSilence = undefined;
-    if (!this.#sink?.ready()) return;
+    if (this.#isOver || !this.#sink?.ready()) return;
     const now = this.options.now();
     this.#due = Math.max(this.#due, now) + BLOCK_MS;
     try {
