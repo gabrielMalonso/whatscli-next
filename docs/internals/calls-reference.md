@@ -1,0 +1,88 @@
+# Calls: what is known
+
+For who builds a part of the [plan](calls.md). It says what was seen, where, and what is only read in code. Seen in WhatsApp Web 2.3000.1061382295, Baileys 7.3.1 (the pinned fork) and `baileys-voip` 0.1.4, on 2027-01-02. All of it can change: look again before you depend on a detail.
+
+## How it was measured
+
+Four real calls between two accounts of the owner, both in Chrome on one Mac: one each way, one declined, one not answered. Generated tones took the place of the microphone, and the time came from the clock of that Mac. Mobile networks, phones and a call with `baileys-voip` were not measured.
+
+| Measure                                                 | Each call               |
+| ------------------------------------------------------- | ----------------------- |
+| From the click to ringing on the other side             | 880, 838 ms             |
+| From the answer to sound, for who called                | 293, 264 ms             |
+| From the answer to sound, for who answered              | 176, 169 ms             |
+| Delay of the sound, one way                             | 282 to 315 ms           |
+| WhatsApp confirms an offer, and the rest of the stanzas | 222, 279 ms; 151–197 ms |
+| A media server opens, by WebTransport or by SCTP        | 50 to 130 ms            |
+
+## A call in WhatsApp Web
+
+Who calls, in milliseconds after the click, in the first call:
+
+| When | What                                                                                                  |
+| ---- | ----------------------------------------------------------------------------------------------------- |
+| 20   | Opens the microphone and warms up WebRTC, with no server yet                                          |
+| 432  | Sends `offer` to the LID of the person, with the key of the call encrypted for each device            |
+| 657  | The confirmation of the offer brings the list of servers: three, each with its address, token and key |
+| 677  | Connects to the three by WebTransport, and to the first also by SCTP                                  |
+| 801  | The servers are open. At the first packet by WebTransport it closes SCTP                              |
+| 834  | Sends one `relaylatency` for each server                                                              |
+| 1177 | `preaccept` came: the other side rings                                                                |
+| 3483 | `accept` came: the call is active. The sound of the other side follows in 0.2 s                       |
+
+Who answers does the same as soon as the offer comes: it connects to the three servers, sends `preaccept` and `relaylatency`, and tries the path to the other side **while it rings**. In the recording that choice was made 0.1 s after the offer, by the shortest way. The answer then sends `accept` and `mute_v2`, and starts the sound.
+
+- **Ends.** Declining sends `reject`, and who called answers with `terminate`. Giving up sends `terminate` with no reason. `terminate` can have the reason `timeout`, `accepted_elsewhere`, `rejected_elsewhere` or `group_call_ended` (read in code). Who ends an answered call also sends `duration`.
+- **Limits of ringing**: 60 s for who is called, 90 s for who calls.
+- **Every device of the account rings**, and gets the offer with its own key.
+- **The record.** WhatsApp Web stores one message of type `call_log` in the chat, and changes its outcome: `Ongoing`, `Rejected`, `Missed`, `AcceptedElsewhere`.
+
+## Media
+
+- **Transport by SCTP**, which `baileys-voip` uses: UDP, ICE, DTLS and one data channel agreed before, with `id: 0`, not ordered and with no retransmission. The user of ICE is the `auth_token` of the server and the password its key. Some servers answer on port 3480 only, others on the one they announce, usually 3478: try both.
+- **Transport by WebTransport**, which `baileys-voip` does not have: only for servers that come with a domain. WhatsApp Web waits 500 ms for a first packet before it gives it up. The largest packet was of 1211 bytes. It was not faster than SCTP here, so it is not in the plan.
+- **Codec**: MLow, 16 kHz, one channel, frames of 60 ms, variable rate, silence not sent, with correction of errors. The log shows 11 to 25 kbit/s. RTP types 120 and 122 are MLow, and 121 is MLow with redundancy.
+- **Losses**: the receiver holds up to 500 ms of sound, and asks again for a lost packet.
+- **Microphone**: 16 kHz, one channel, with the echo, noise and volume treatment of the browser turned on. The engine then turns its own off. Our engine has none, so **the app must treat the echo**.
+- **Sound between threads** goes in shared memory in frames of 20 ms. That serves the many threads of its engine, and is no reason to do the same.
+
+## Baileys
+
+- `sock.ev.on('call')` gives `offer`, `ringing`, `preaccept`, `transport`, `relaylatency`, `accept`, `reject`, `timeout` and `terminate`, with `callerPn` and `offline`. Each stanza is an event, and the same call has several.
+- **The event hides why a call ended.** Only the reason `timeout` has a status of its own. `accepted_elsewhere` and `rejected_elsewhere` both come as `terminate`, the same as somebody who gave up. The reason is in the stanza: read it with `ws.on('CB:call')`, which takes nothing from the SDK.
+- **`from` is the creator of the call**, not always who sent the stanza. `chatId` is who sent it, and can be a device.
+- For a `timeout`, and for the offer of a group call, Baileys also makes a message up, with the ID of the call. The unread rules already know it ([unread count](../user/chat-state.md)).
+- `sock.rejectCall(callId, callFrom)` declines without the engine.
+- `call-log.sync`, with the calls that the phone keeps, came in 7.4.0. The pinned fork does not have it. It could tell of calls made on the phone or while the runtime was off.
+- **`sock.setCallStanzaHandler` is one place only**: a second handler takes the first one out. It sees each `<call>` before the SDK and says who confirms it. WhatsApp holds the next stanzas until that confirmation, so the handler must always end.
+
+## `baileys-voip`
+
+The [design](https://github.com/WhiskeySockets/Baileys/blob/master/packages/voip/DESIGN.md) is the first thing to read.
+
+- **Creating the manager loads the engine**, 14 ms and about 13 MB, and takes the place of the handler. To load it only when an offer comes, the runtime must keep the handler and pass on the first stanza, or the offer is lost. One way to try: give `createCallManager` a view of the socket whose `setCallStanzaHandler` is ours.
+- **One manager for each socket.** Call `destroy()` before the next one.
+- **Who answers connects after the answer.** In a test with no network, with an answer after 2.5 s, who called dialed at 65 ms and who answered only at 2,588 ms.
+- **One server only.** Of three offered, each side dialed one. If it does not answer, the call fails after up to 20 s ([report](https://github.com/WhiskeySockets/Baileys/issues/3212)).
+- **`dialRelay` can be ours**: it gets an address and its credentials, and gives back a channel. A dialer that opens early while it rings, and hands over what is already open, fits there. The choice of the server does not: that is in the engine.
+- **`resolvePeer` asks the cache of the SDK** when it gets a number. Give it the proven LID.
+- **`Active` comes with the media**, and `Ended` has `by`: `local`, `peer` with a reason, `media` or `connection`. An `error` with no listener only goes to the log.
+- **`missed` and `endedElsewhere`** are events of the manager, with a reason.
+- **Sound** is PCM of 16 bits, one channel, 16 kHz, in frames of 960 samples. `call.receiver.subscribe()` gives it, and an `AudioPlayer` with `StreamType.Raw` sends it. A player that gets no sound sends nothing, so a live source must not stop.
+- **Native file**: `node-datachannel` 0.33 has one package for each system, 8.7 MB on Linux, and no install script. The engine is 4.7 MB of WebAssembly.
+- **Group calls have open defects** in 0.1.4, and are out of this series.
+- **Never pass its log on**: at its lowest levels it has numbers and stanzas.
+
+## Testing with no WhatsApp
+
+The repository of the engine has what is needed in `packages/voip/test`: `loopback.ts` joins two real engines through a small UDP server of the test, and `wasm-smoke.test.ts` checks the stanzas against an invented host. Both ran with the pinned fork: 14 and 21 tests passed, and a 440 Hz tone came out at the other end as 440 Hz. Measure a tone and its frequency, not only that bytes came. The servers of the loopback speak plain UDP, so the real path, DTLS and SCTP, is proven only by a real call.
+
+## Measuring again in WhatsApp Web
+
+Only the coordinator does it, with the owner, and between accounts of the owner. An account that serves patients or clients is used only with their word, for some minutes, and its page is reloaded at the end.
+
+- The page gives its modules by `require(name)`. Useful: `WAWebVoipGatingUtils` (what is on), `WAWebCallCollection` (`activeCall` and its state), `WAWebVoipStackInterface` (accept, reject, end), `WAWebVoipStartCall`.
+- **All the trace comes from one place**: wrapping `LOG`, `WARN` and `ERROR` of `WALogger`, and keeping the lines of calls. They are functions of templates: pass all the arguments on. Mask long numbers and long tokens before keeping anything.
+- **Put a generated tone in the place of `getUserMedia`**, and a meter with the volume at zero before the speaker. Then no room is heard, and turning the tone on and off gives the delay.
+- **Act only on a call from the other account of the test**, and stop if any other comes.
+- Calls on the Web depend on `enable_web_calling`, which WhatsApp turns on for each account. Do not force it.

@@ -1,0 +1,115 @@
+# Calls: end state and plan
+
+Status: proposed. Nothing here is built yet. This page says what calls must do when they are done, how they are built, and the order of the work. Each pull request replaces its part of the plan with how it works, and adds its decisions to [decisions.md](../decisions.md).
+
+## End state
+
+A person makes and answers one-to-one voice calls in the desktop app, with no browser. An agent sees that a call happened.
+
+- **The person**, in the app: a call that rings, answer, decline, mute, hang up, call from a conversation, and the calls in that conversation.
+- **The agent**, in the CLI: who called or was called, when, and how it ended. It neither makes, answers nor declines a call, and the CLI has no command for it (owner, 2027-01-02, for answering; making and declining follow the same rule until the owner says otherwise).
+- **Nobody is called or answered by itself**, by the app or by the runtime.
+
+Out of this series: video, group calls, call links, screen sharing, recording, transcription and telephone numbers outside WhatsApp. A group call is listed as such and does not ring.
+
+What was learned from WhatsApp Web and from the code of the engine, for who builds each part, is in [calls: what is known](calls-reference.md).
+
+### Done means
+
+| Measure, both ends on a good network          | WhatsApp Web | Goal here                      |
+| --------------------------------------------- | ------------ | ------------------------------ |
+| From the command to ringing on the other side | 0.84–0.88 s  | 1.5 s at most                  |
+| From the answer to sound, for who called      | 0.26–0.29 s  | 0.5 s at most                  |
+| Delay of the sound, one way                   | 0.28–0.32 s  | 0.4 s at most                  |
+| Memory of a runtime that never had a call     | –            | no more than now               |
+| Memory added by the engine in a call          | –            | 50 MB at most                  |
+| First server of the media does not answer     | opens three  | uses another, in 3 s at most   |
+| The same key used twice, a crash or a restart | –            | one call at most, never redial |
+
+## The engine
+
+[`baileys-voip`](https://github.com/WhiskeySockets/Baileys/tree/master/packages/voip) (MIT), from the maintainers of Baileys. It uses the socket that the runtime has and opens no other connection. Signaling, encryption and codecs are whatsapp-rust compiled to WebAssembly; `node-datachannel` (native, MPL-2.0) carries the media.
+
+Tried offline on 2027-01-02, version 0.1.4 with the pinned fork:
+
+- The engine loads in 14 ms. Its own 14 smoke tests and 21 host tests passed, and a 10 s tone crossed from one engine to another.
+- Both ends together added 46 MB of memory and used a tenth of a processor core.
+- **It is behind WhatsApp Web in two things.** Who answers connects only after the answer, and each side used one of the three servers offered.
+- **Not proven yet**: a real call with it. That is the [first gate](#gates).
+
+It is a month old. So its version is exact, its update is never automatic, and only one module of the CLI imports it.
+
+## Architecture
+
+```text
+agent → CLI ──────┐
+                  ├→ private socket → runtime → calls → baileys-voip → the same Baileys socket
+desktop app ──────┘   (control, audio)    ↓                  ↓
+  microphone, speaker                  SQLite       media servers of WhatsApp
+```
+
+- **The runtime owns the call, and the app its sound.** The microphone, the speaker and the cancelling of echo are in the app. The runtime passes the audio on and stores none.
+- **Without the app, a runtime is as today.** It writes down the call and does nothing else. The engine loads only when a client that can take calls is connected and an offer comes, or when one calls. So a computer with agents alone pays nothing, and another device of the account rings as before.
+- **Calls are in the protocol of the socket, without a command of the CLI**, as the [pairing QR and the unlinking](../decisions.md#output-contract) are. This is a contract and not a lock: any program of this user can use the socket.
+- **One call at a time for each account.** Another that comes in is shown and can be declined.
+- **One engine for each connection.** A new Baileys socket gets a new one. A call does not survive the loss of the connection: it ends, with that reason.
+- **The route is that of a send.** A number goes to the LID that the server proved ([sending](../decisions.md#sending-and-idempotency)). The historical cache of the SDK, which the engine would use, proves nothing. Without a proven route the call is refused.
+- **Nothing of a call blocks messages.** An error of the engine ends the call and leaves the connection as it is.
+
+### Requests
+
+Names are final only in the pull request that adds them.
+
+| Who          | Request                                                  | What it does                                                          |
+| ------------ | -------------------------------------------------------- | --------------------------------------------------------------------- |
+| CLI and app  | `calls`                                                  | The calls of the account: who, when, direction, how each ended        |
+| CLI and app  | `events`, with a `calls` entry                           | Says that one rings, and each change, as for messages                 |
+| Only the app | `call-start`, with a `key`                               | Calls                                                                 |
+| Only the app | `call-answer`, `call-reject`, `call-hangup`, `call-mute` | For the ID of a call                                                  |
+| Only the app | `call-audio`                                             | The sound, both ways: PCM of 16 bits, one channel, 16 kHz, 60 ms each |
+
+### What is certain
+
+- **`call-start` is a send.** The key and the ID of the call are stored before the offer leaves. The same key gives the same record; an uncertain call is never made again by itself.
+- **States**: `starting`, `offered`, `ringing`, `connecting`, `active`, `ended`, each with its time. `ringing` is a device of the other side that said so. `active` is that media flows, not that a person listens.
+- **How it ended** is separate: declined, not answered, hung up by whom, answered or declined on another device, connection lost, media failed, or unknown.
+- **A call that the runtime did not see whole is `unknown`**, never `missed`.
+
+### Privacy and safety
+
+- **No call is recorded**, by the runtime or by the app.
+- **No audio, number, key or address of a server in logs, in the journal or in observability.** Only states, times and counts.
+- **A forgotten call ends.** When the app with the sound leaves and does not come back in 15 s, and when the runtime stops.
+
+## Work
+
+| #   | Pull request                             | Needs | Done when                                                                                                                                     |
+| --- | ---------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | CLI: see the calls                       | –     | `calls` and the journal tell who, when and how it ended, with Baileys alone. What is not known is `unknown`                                   |
+| 2   | Runtime: the engine, and its packages    | A     | It loads only as said above, in a clone, in the bundle and in the app. Where its native file is missing, calls are refused and all else works |
+| 3   | Runtime: call, answer, decline, hang up  | 1, 2  | Two engines of the tests talk offline. Key, crash, lost connection and a client that leaves are proven                                        |
+| 4   | Runtime: the sound over the socket       | 3     | A test client hears and speaks; one that is slow harms no other request                                                                       |
+| 5   | Connect while it rings, another server   | 3     | A test where the first server is silent still connects in 3 s; the answer waits for no connection                                             |
+| 6   | App: the calls in the conversation       | 1     | Each call is in its place, with how it ended. The owner approves the look in a sample first                                                   |
+| 7   | App: a call rings, answer, mute, hang up | 4     | The owner approves the look in a sample first. Echo is cancelled, and the microphone is open only in the call                                 |
+| 8   | App: call from a conversation            | 7     | One click calls the person of the conversation, once                                                                                          |
+
+What can go together (owner, 2027-01-02: in parallel where it can):
+
+1. 1 and, once gate A passes, 2.
+2. 3 and 6.
+3. 4 and 5.
+4. 7, then 8.
+
+Two that go together do not change the same file of the runtime at length: the calls live in modules of their own, and `runtime.ts` only connects them.
+
+## Gates
+
+- **A. One real call with `baileys-voip`, before pull request 2.** The coordinator does it with the owner, between two accounts of the owner, in both directions, and writes the numbers here. If the engine cannot talk to WhatsApp Web, the plan stops and is thought again.
+- **B. Real calls after 5 and after 7**, with a phone on a mobile network, against the table above.
+- **C. Before a version of the app with calls is given to others**: the authors of the engine say that MLow, the codec of WhatsApp, was written again without its code, and leave its use as a question of license and origin. The owner decides.
+
+## Questions open
+
+- Whether WhatsApp limits or blocks an account that calls from here. No report was found, which proves nothing. The first weeks are with the accounts of the owner, by hand.
+- Whether an account without calls in WhatsApp Web can call from here.

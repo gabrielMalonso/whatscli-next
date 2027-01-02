@@ -32,3 +32,5 @@ Read [CONTRIBUTING.md](../CONTRIBUTING.md) and [AGENTS.md](../AGENTS.md).
 - [WhatsApp Web parity](internals/web-parity.md): how to compare the CLI with WhatsApp Web and decide each difference with the owner.
 - [Observability architecture](internals/observability-architecture.md): lean JSONL logger design.
 - [Baileys dependency](internals/baileys.md): pinned owned SDK releases and update workflow.
+- [Calls](internals/calls.md): what voice calls must do when they are done, and the order of the work. Not built yet.
+- [Calls: what is known](internals/calls-reference.md): what WhatsApp Web, Baileys and the call engine do, for who builds calls.
