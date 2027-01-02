@@ -111,6 +111,101 @@ scenario(
 );
 
 scenario(
+  'what is read grows from its card only once, and a PDF is not drawn until it is almost there',
+  async (world) => {
+    slowly(world);
+    world.accounts[0].fileIs(book(3));
+    const page = await world.open();
+    await page.resize(1200, 900);
+    await goTo(page, chat, 'Só o celular ainda tem este');
+    const card = await messageWith(page, 'relatorio-ficticio');
+    // The paper is held on its way, so it still is there when the pages come, on any machine.
+    const held = await page.run(async (row) => {
+      const grown: string[] = [];
+      document.addEventListener('animationstart', (event) => {
+        if (event.animationName === 'media-grow')
+          grown.push((event.target as HTMLElement).className);
+      });
+      const frames = async (count: number) => {
+        for (let frame = 0; frame < count; frame++)
+          await new Promise((done) => requestAnimationFrame(done));
+      };
+      row.querySelector<HTMLElement>('.opens')!.click();
+      const blank = document.querySelector<HTMLElement>('.viewer > .blank')!;
+      const moves = blank.getAnimations();
+      const holdAt = (time: number) => {
+        for (const move of moves) {
+          move.pause();
+          move.currentTime = time;
+        }
+      };
+      const look = () => ({
+        opacity: [blank, document.querySelector('.pages')!].map((one) =>
+          Number(getComputedStyle(one).opacity),
+        ),
+        canvases: document.querySelectorAll('.pages canvas').length,
+        small: document.querySelectorAll('.leaves canvas').length,
+      });
+      holdAt(100);
+      while (!document.querySelector('.pages .paper-sheet')) await frames(1);
+      await frames(30);
+      const early = look();
+      // Of 360 ms.
+      holdAt(300);
+      while (!document.querySelector('.pages canvas')) await frames(1);
+      await frames(10);
+      const late = look();
+      for (const move of moves) move.play();
+      while (!document.querySelector('.leaves canvas')) await frames(1);
+      await frames(2);
+      return { early, late, end: look().opacity[1], grown };
+    }, card);
+    assert.deepEqual(held.early, { opacity: [1, 0], canvases: 0, small: 0 });
+    assert.deepEqual(held.late.opacity, [1, 0]);
+    assert.equal(held.late.small, 0);
+    assert.equal(held.end, 1);
+    assert.deepEqual(
+      held.grown.map((name) => name.split(' ')[0]),
+      ['blank'],
+    );
+    await page.press('Escape');
+    await isAlone(page);
+
+    // A text goes on from where its paper was.
+    await chooseDocuments(page, [
+      { name: 'curto.txt', type: 'text/plain', bytes: 'Uma linha inventada.' },
+    ]);
+    await page.find('button', 'Ver curto.txt');
+    const times = await page.run(async () => {
+      const came = new Promise<HTMLElement>((done) => {
+        new MutationObserver((_, observer) => {
+          const desk = document.querySelector<HTMLElement>('.viewer .desk');
+          if (!desk) return;
+          observer.disconnect();
+          done(desk);
+        }).observe(document, { childList: true, subtree: true });
+      });
+      document
+        .querySelector<HTMLElement>('button[aria-label^="Ver curto.txt"]')!
+        .click();
+      for (const move of document
+        .querySelector('.viewer > .blank')!
+        .getAnimations()) {
+        move.pause();
+        move.currentTime = 100;
+      }
+      return (await came)
+        .getAnimations()
+        .map(({ currentTime }) => Number(currentTime));
+    });
+    assert.ok(times.length > 0);
+    for (const time of times) assert.ok(time >= 100, `${time}`);
+    await page.press('Escape');
+    await isAlone(page);
+  },
+);
+
+scenario(
   'the pages of a PDF glide to another size around their middle, and every key that scrolls counts',
   async (world) => {
     slowly(world);

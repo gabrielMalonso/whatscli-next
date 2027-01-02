@@ -38,6 +38,12 @@
     display: none;
   }
 
+  /* The blank paper grows in its place. The keys and the scroll are already of the pages. */
+  &[data-waits='true'] {
+    opacity: 0;
+    animation: none;
+  }
+
   > div {
     position: relative;
   }

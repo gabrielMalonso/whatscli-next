@@ -108,20 +108,65 @@ export function growFrom(viewer: HTMLElement, small: HTMLElement | null): void {
   else photo.addEventListener('load', () => grow(photo, small), { once: true });
 }
 
+const blankOf = (sheet: HTMLElement) =>
+  sheet.closest('dialog')!.querySelector<HTMLElement>('.blank:not(.gone)');
+
+/** The blank paper on its way from the small one, if it is. */
+const growthOf = (blank: HTMLElement | null) =>
+  blank?.classList.contains('grows') ? blank.getAnimations()[0] : undefined;
+
+/** What can only wait, what may be drawn but not shown yet, and what is in its place. */
+export type Stage = 'grows' | 'nears' | 'landed';
+
+/** From this part of its time on, the paper is almost in its place, whatever the pace. */
+const nearly = 0.5;
+
+/**
+ * For what takes the page a while to draw. The blank paper alone makes the whole movement, with
+ * nothing drawn in the part of it that is seen most, and what is read is there as it ends. At
+ * once, when the paper does not move.
+ */
+export function whenLanded(
+  sheet: HTMLElement,
+  onStage: (stage: Stage) => void,
+): void {
+  const blank = blankOf(sheet);
+  const move = growthOf(blank);
+  if (!blank || !move) {
+    blank?.classList.add('gone');
+    onStage('landed');
+    return;
+  }
+  const end = Number(move.effect!.getComputedTiming().endTime);
+  const look = () => {
+    if (move.playState !== 'running' && move.playState !== 'paused') return;
+    if (Number(move.currentTime) < nearly * end) requestAnimationFrame(look);
+    else onStage('nears');
+  };
+  look();
+  move.finished.then(
+    () => {
+      blank.classList.add('gone', 'landed');
+      onStage('landed');
+    },
+    // It closed.
+    () => {},
+  );
+}
+
 /**
  * What is read is here, in place of its blank paper. It goes on with the movement of that one, and
  * once that ended it only shows.
  */
 export function takePlace(sheet: HTMLElement): void {
-  const blank = sheet
-    .closest('dialog')!
-    .querySelector<HTMLElement>('.blank:not(.gone)');
+  const blank = blankOf(sheet);
   if (!blank) return;
-  const [move] = blank.classList.contains('grows') ? blank.getAnimations() : [];
+  const move = growthOf(blank);
+  // None yet, when nothing of it was drawn. Read before the paper goes: its movement ends with it,
+  // and would begin again.
+  const currentTime = move?.currentTime ?? 0;
   blank.classList.add('gone');
   if (!move || !origin?.isConnected) return;
-  // None yet, when nothing of it was drawn.
-  const currentTime = move.currentTime ?? 0;
   blank.style.transition = 'none';
   grow(sheet, origin);
   for (const one of sheet.getAnimations()) one.currentTime = currentTime;
