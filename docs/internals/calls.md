@@ -56,6 +56,7 @@ The journal has one entry of kind `calls` for each change of a row, which `event
 - Not proven with a real call on the runtime. In WhatsApp Web, real calls showed an offer, its end with no reason, and a decline. [The reference](calls-reference.md) says what of the rest was only read in code.
 - Whether WhatsApp tells this device of calls made on another device of the account was not observed.
 - `call-log.sync`, with the calls that the phone keeps, needs Baileys 7.4.0. Without it, calls from when this device was not linked, and what WhatsApp does not deliver later, are not known.
+- If somebody who is not proven to be the caller is heard first, as by a member's end that comes before the offer, what the caller sends later may be ignored. The call then says `unknown` or leaves `caller` as `null`, and claims nothing false.
 - The group that an offer names is what its sender said, as is the end of a group call.
 - A voice chat that a group opens without ringing may look like a group call.
 
