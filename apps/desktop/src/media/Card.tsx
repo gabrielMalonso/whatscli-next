@@ -2,10 +2,9 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { size } from '../conversation/message.ts';
 import type { MediaInfo } from '../conversation/message.ts';
-import { Icon } from '../list/icons.tsx';
-import type { IconName } from '../list/icons.tsx';
 import { fileNameOf, paperOf } from './look.ts';
 import type { PaperKind } from './look.ts';
+import type { Going } from './Line.tsx';
 import { Thumbnail } from './scene.tsx';
 import './paper.css';
 
@@ -51,9 +50,12 @@ export function Card({
   media,
   about,
   act,
+  going,
   children,
 }: {
   media: MediaInfo;
+  /** How it goes, which is under the mouse with its name. */
+  going?: Going | null;
   /** What else to say after its size. */
   about?: string | undefined;
   act?: {
@@ -85,7 +87,7 @@ export function Card({
     </>
   );
   return (
-    <div className="document" title={whole}>
+    <div className="document" title={going ? `${whole}\n${going.said}` : whole}>
       {act ? (
         <button
           type="button"
@@ -105,72 +107,5 @@ export function Card({
       )}
       {children}
     </div>
-  );
-}
-
-/**
- * One button, and over it how what it started goes: a ring that fills, or only turns without a
- * `part`, and then a tick. The button stays the same, so the keyboard stays on it.
- */
-export function End({
-  going,
-  done,
-  button,
-}: {
-  going?: { label: string; part: number | null } | null;
-  done?: boolean;
-  button?: {
-    /** Its name says of which file; its title only what it does. */
-    name: string;
-    title: string;
-    icon: IconName | null;
-    act: (event: Press) => void;
-    disabled?: boolean;
-  };
-}) {
-  const turns = going?.part === null;
-  const part = going?.part ?? 0.25;
-  return (
-    <span className="end">
-      {button && (
-        <button
-          type="button"
-          className="only-icon"
-          aria-label={button.name}
-          title={button.title}
-          disabled={button.disabled}
-          onClick={button.act}
-        >
-          {button.icon && <Icon name={button.icon} />}
-        </button>
-      )}
-      {going && (
-        <span
-          className={turns ? 'ring turning' : 'ring'}
-          role="progressbar"
-          aria-label={going.label}
-          aria-valuenow={turns ? undefined : Math.round(part * 100)}
-        >
-          <svg viewBox="0 0 26 26" aria-hidden>
-            <circle cx="13" cy="13" r="11" />
-            {part > 0 && (
-              <circle
-                className="so-far"
-                cx="13"
-                cy="13"
-                r="11"
-                pathLength="1"
-                strokeDasharray={`${Math.min(1, part)} 1`}
-              />
-            )}
-          </svg>
-        </span>
-      )}
-      {done && (
-        <span className="done" role="status" aria-label="Baixado">
-          <Icon name="sent" />
-        </span>
-      )}
-    </span>
   );
 }

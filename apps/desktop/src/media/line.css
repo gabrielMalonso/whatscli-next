@@ -1,0 +1,136 @@
+/* What is on its way, in the conversation, in the list of what was sent and over what is open:
+   over all of a photo or a page, as the photo that was sent until its own is drawn, and the line in
+   all of a box, whose corners cut it. */
+.arriving,
+.going,
+.photo > .just-sent {
+  position: absolute;
+  inset: 0;
+}
+
+.going {
+  --track: var(--selected);
+
+  overflow: clip;
+  border-radius: var(--radius-medium);
+  background: linear-gradient(var(--track), var(--track)) bottom / 100%
+    var(--thin) no-repeat;
+  color: var(--text);
+  pointer-events: none;
+
+  > i,
+  &::after {
+    position: absolute;
+    inset: auto 0 0;
+    height: var(--thin);
+  }
+
+  /* It comes in bursts, so it glides from one to the next. */
+  > i {
+    background: currentcolor;
+    transform-origin: 0;
+    transition:
+      transform var(--time-photo) ease-out,
+      opacity var(--time-photo);
+  }
+
+  &.waits > i {
+    opacity: 0.35;
+  }
+
+  &.waits[data-seen]::after {
+    background: linear-gradient(90deg, transparent, currentcolor, transparent);
+    content: '';
+    animation: going-runs 1.3s linear infinite;
+  }
+
+  &.leaving {
+    animation: motion-gone var(--time-photo-back) forwards;
+  }
+}
+
+/* Over any picture, so it brings what is behind it. */
+:is(.arriving, .photo, .frame) > .going {
+  --track: var(--over-track);
+
+  /* On the line of the hour, when that is over the photo too. */
+  inset: auto calc(1.5 * var(--space)) calc(1.75 * var(--space));
+  height: calc(var(--thin) + 2 * var(--separator));
+  padding: var(--separator);
+  border-radius: var(--radius-mark);
+  background:
+    linear-gradient(var(--track), var(--track)) content-box,
+    var(--over-bed);
+  color: var(--over-line);
+
+  > i,
+  &::after {
+    inset: var(--separator);
+  }
+}
+
+.photo-only .going.going {
+  right: calc(5 * var(--icon));
+}
+
+/* What can be done with it. Its line is along the edge of what it stands in. */
+.end {
+  display: grid;
+  flex: none;
+  width: var(--chip);
+  height: var(--chip);
+
+  > :not(.going) {
+    grid-area: 1 / 1;
+    display: grid;
+    place-items: center;
+  }
+
+  > .only-icon {
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-small);
+  }
+
+  > .done {
+    color: var(--main-text);
+    pointer-events: none;
+  }
+}
+
+/* There, that would be all of the window. */
+.viewer .end {
+  position: relative;
+}
+
+.arriving {
+  display: grid;
+  place-items: center;
+
+  > .end {
+    --plate: var(--over-photo);
+    --resting: var(--text);
+
+    position: absolute;
+    top: var(--space);
+    right: var(--space);
+  }
+}
+
+@keyframes going-runs {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* No light: the whole line only breathes. */
+@media (prefers-reduced-motion: reduce) {
+  .going.waits[data-seen]::after {
+    background: currentcolor;
+    animation: motion-show 1.3s infinite alternate;
+  }
+}

@@ -58,6 +58,8 @@ export const asMessage = (item: Outgoing, account: string): Message => ({
   pins: null,
 });
 const drawn = new WeakMap<Outgoing, Message>();
+/** The key of what each listed message was on its way, for its row to go on from that one. */
+export const wereSent = new Map<string, string>();
 
 /**
  * The messages of a chat with those on their way, newest first. One without a known end, or
@@ -74,7 +76,11 @@ export function withOutgoing(
   const known = sentNames(messages, keyOf);
   const result = [...messages];
   for (const item of outgoing) {
-    if (isListed(item, known)) continue;
+    if (isListed(item, known)) {
+      const { key } = (known.get(item.key) ?? known.get(item.messageId!))!;
+      if (item.file) wereSent.set(key, item.key);
+      continue;
+    }
     let message = drawn.get(item);
     if (!message) drawn.set(item, (message = asMessage(item, account)));
     const at =

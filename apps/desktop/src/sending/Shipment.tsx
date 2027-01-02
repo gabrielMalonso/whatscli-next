@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useLayoutEffect,
   useMemo,
   useSyncExternalStore,
 } from 'react';
@@ -8,10 +9,13 @@ import type { CSSProperties } from 'react';
 import { size } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
-import { Card, End } from '../media/Card.tsx';
+import { Card } from '../media/Card.tsx';
+import { End, Line, Over } from '../media/Line.tsx';
+import type { Going } from '../media/Line.tsx';
 import { duration, levelsOf, ratioOf } from '../media/look.ts';
 import { Ribbon } from '../media/Ribbon.tsx';
 import { Speaker } from '../stickers/Speaker.tsx';
+import { leaveRow } from './landing.ts';
 import type { Shipment, Shipping } from './shipping.ts';
 import './sending.css';
 
@@ -44,58 +48,23 @@ const Refused = ({ item: { key, refusal, again }, shipping }: Of) => (
   </span>
 );
 
-/** Over a photo or a video, and under a voice message. */
-function Leaving({ item, shipping }: Of) {
-  const { key, step, left, file } = item;
+/** How it goes, or null when it does not any more. */
+function goingOf({ refusal, step, left, file }: Shipment): Going | null {
+  if (refusal !== null || step === 'done') return null;
+  if (step === 'queued') return { label: 'Na fila', said: 'Na fila', part: 0 };
   const total = file.blob.size;
-  return (
-    <span className="arriving">
-      <progress
-        aria-label="Enviando"
-        max={total}
-        // Without a value it only says that something is on its way.
-        value={step === 'whole' ? undefined : left}
-      />
-      <span className="size">
-        {step === 'queued'
-          ? 'Na fila'
-          : step === 'whole'
-            ? 'Enviando ao WhatsApp…'
-            : `${size(left)} de ${size(total)}`}
-      </span>
-      {step !== 'whole' && (
-        <button
-          type="button"
-          className="only-icon"
-          aria-label="Cancelar"
-          onClick={() => shipping.cancel(key)}
-        >
-          <Icon name="close" />
-        </button>
-      )}
-    </span>
-  );
-}
-
-/** At the end of the card of any other file. */
-function Ring({ item: { key, step, left, file }, shipping }: Of) {
-  if (step === 'whole')
-    return <End going={{ label: 'Enviando ao WhatsApp', part: null }} />;
-  const queued = step === 'queued';
-  return (
-    <End
-      going={{
-        label: queued ? 'Na fila' : 'Enviando',
-        part: queued ? 0 : left / file.blob.size,
-      }}
-      button={{
-        name: `Cancelar ${file.name}`,
-        title: queued ? 'Na fila. Cancelar' : 'Cancelar',
-        icon: 'close',
-        act: () => shipping.cancel(key),
-      }}
-    />
-  );
+  return step === 'whole'
+    ? {
+        label: 'Enviando ao WhatsApp',
+        said: 'Enviando ao WhatsApp…',
+        part: 1,
+        waits: true,
+      }
+    : {
+        label: 'Enviando',
+        said: `${size(left)} de ${size(total)}`,
+        part: left / total,
+      };
 }
 
 /** A file on its way, in its place in the conversation. */
@@ -106,13 +75,16 @@ export function ShipmentBody({ message }: { message: Message }) {
   );
   const spoken = item?.file.voice ?? null;
   const levels = useMemo(() => levelsOf(spoken), [spoken]);
+  useLayoutEffect(() => leaveRow(message.key), [message.key]);
   if (!item) return null;
-  const { kind, picture, voice, seconds } = item.file;
-  const { step, refusal } = item;
-  const refused = refusal !== null && (
+  const { kind, name, picture, voice, seconds } = item.file;
+  const refused = item.refusal !== null && (
     <Refused item={item} shipping={shipping} />
   );
-  const going = refusal === null && step !== 'done';
+  const going = goingOf(item);
+  // What is whole there can no longer be given up.
+  const cancel =
+    going && !going.waits ? () => shipping.cancel(item.key) : undefined;
   if (kind === 'sticker')
     return (
       <>
@@ -124,12 +96,21 @@ export function ShipmentBody({ message }: { message: Message }) {
         {refused}
       </>
     );
-  if (voice !== null)
+  if (kind === 'audio')
     return (
       <>
-        <div className="audio">
+        <div
+          className="audio"
+          title={[voice === null && name, going?.said]
+            .filter(Boolean)
+            .join('\n')}
+        >
           <span className="kind">
-            <Icon name="audio" label="Mensagem de voz" />
+            {voice === null ? (
+              <Icon name="song" label="Áudio" />
+            ) : (
+              <Icon name="audio" label="Mensagem de voz" />
+            )}
           </span>
           <div className="track">
             <Ribbon levels={levels} />
@@ -137,9 +118,20 @@ export function ShipmentBody({ message }: { message: Message }) {
           <span className="clock">
             <span className="length">{duration(seconds ?? 0)}</span>
           </span>
+          {cancel && (
+            <button
+              type="button"
+              className="only-icon"
+              aria-label={voice === null ? `Cancelar ${name}` : 'Cancelar'}
+              title="Cancelar"
+              onClick={cancel}
+            >
+              <Icon name="close" />
+            </button>
+          )}
         </div>
         {refused}
-        {going && <Leaving item={item} shipping={shipping} />}
+        {going && <Line going={going} />}
       </>
     );
   return picture ? (
@@ -152,15 +144,23 @@ export function ShipmentBody({ message }: { message: Message }) {
         alt={kind === 'video' ? 'Vídeo' : 'Foto'}
         draggable={false}
       />
-      <div className="over">
-        {refused}
-        {going && <Leaving item={item} shipping={shipping} />}
-      </div>
+      {refused && <div className="arriving">{refused}</div>}
+      {going && <Over going={going} onCancel={cancel} />}
     </div>
   ) : (
-    <Card media={message.media!}>
+    <Card media={message.media!} going={going}>
       {/* Empty, it keeps the place of the arrow, so the name does not move. */}
-      {going ? <Ring item={item} shipping={shipping} /> : <End />}
+      <End
+        going={going}
+        {...(cancel && {
+          button: {
+            name: `Cancelar ${name}`,
+            title: 'Cancelar',
+            icon: 'close',
+            act: cancel,
+          },
+        })}
+      />
       {refused}
     </Card>
   );

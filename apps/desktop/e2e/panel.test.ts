@@ -503,7 +503,7 @@ scenario(
     const answer = account.holdAnswersTo('download');
     await page.click('button', /^Recado de vídeo de/, panel);
     const viewer = await page.find('dialog', 'Vídeo');
-    await page.see('Carregando…', viewer);
+    await page.find('progressbar', 'Carregando', viewer);
     await until('the request', () => account.pending.length === 1);
     answer();
     const plays = (paused: boolean) =>

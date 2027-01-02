@@ -6,6 +6,7 @@ import {
   delivered,
   goTo,
   openChat,
+  watchNewest,
   wordsOf,
 } from './support/conversation.ts';
 import { giveMicrophone } from './support/microphone.ts';
@@ -133,8 +134,11 @@ scenario(
     await world.pressClose();
     await page.see('Áudio por enviar. Feche de novo');
 
+    const seen = await watchNewest(page);
     await page.click('button', 'Enviar');
     await delivered(page);
+    // What says how it goes never made it taller, nor does the message that takes its place.
+    assert.equal((await seen()).heights.length, 1);
     await page.find('textbox', 'Mensagem');
     const [voice, ...more] = sent();
     assert.deepEqual(more, []);

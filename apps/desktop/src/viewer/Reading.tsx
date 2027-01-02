@@ -53,6 +53,9 @@ export function Reading({
   );
 }
 
+/** How wide the small pages are. */
+const leaves = 'var(--leaves-width)';
+
 /** Where the small pages fit beside the others: a window that shows the list and a chat. */
 const wide = matchMedia('(min-width: 761px)');
 const onWide = (listener: () => void): (() => void) => {
@@ -69,8 +72,15 @@ export function Book({ message }: { message: Message }) {
   const isWide = useSyncExternalStore(onWide, () => wide.matches);
   /** The room of the small pages, so that the page comes where the blank one is. */
   const beside = isWide && message.media!.pages !== 1 && (
-    <div className="leaves" style={{ width: 'var(--leaves-width)' }} />
+    <div className="leaves" style={{ width: leaves }} />
   );
+  const place = beside
+    ? {
+        left: leaves,
+        // Between the arrows, where there are other files.
+        maxWidth: `calc(100% - ${leaves} - 2 * ${takeOut && messages().length > 1 ? '(var(--chip) + 3 * var(--space-large))' : 'var(--space-large)'})`,
+      }
+    : {};
   useEffect(() => {
     load().then(setPdf, () => setTrouble('broken'));
   }, []);
@@ -86,18 +96,7 @@ export function Book({ message }: { message: Message }) {
     </div>
   ) : (
     <>
-      <div
-        className="blank"
-        style={
-          beside
-            ? {
-                left: 'var(--leaves-width)',
-                // Between the arrows, where there are other files.
-                maxWidth: `calc(100% - var(--leaves-width) - 2 * ${takeOut && messages().length > 1 ? '(var(--chip) + 3 * var(--space-large))' : 'var(--space-large)'})`,
-              }
-            : {}
-        }
-      />
+      <div className="blank" style={place} />
       {pdf && file?.state === 'held' ? (
         <pdf.Pages
           blob={file.blob}
@@ -111,6 +110,7 @@ export function Book({ message }: { message: Message }) {
           <Arriving
             arrived={file?.state === 'waiting' ? file.arrived : 0}
             message={message}
+            style={place}
             onCancel={closeOver}
           />
         </>

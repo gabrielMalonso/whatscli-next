@@ -203,6 +203,11 @@
   );
   /* Behind words over a photo. */
   --over-photo: light-dark(rgb(255 255 255 / 88%), rgb(22 23 23 / 80%));
+  /* What is on its way, as a line over a photo: what is done, what is left, and what sets both
+     apart from any photo. */
+  --over-line: #ffffff;
+  --over-track: rgb(255 255 255 / 20%);
+  --over-bed: rgb(0 0 0 / 60%);
   /* A file as a small page: its paper, what is drawn on it, and the band with its type. */
   --paper: light-dark(#ffffff, #f4f4f1);
   --paper-line: #c4c7c1;
@@ -307,6 +312,8 @@
   --ring: 2px;
   --stripe: 4px;
   --outline: 1.5px;
+  /* What is on its way. */
+  --thin: 3px;
 
   /* A scroll bar: how thick, and with the mouse on it; how far from the edge; how short. */
   --scroll-width: 5px;
@@ -384,7 +391,6 @@
   --audio-width: 340px;
   --audio-least: 188px;
   --paper-width: 40px;
-  --progress-width: 220px;
   --seek-width: 330px;
   --dialog-height: 640px;
   /* A window that asks something. */

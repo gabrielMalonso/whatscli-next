@@ -139,12 +139,13 @@
     color: var(--message-soft);
   }
 
-  /* On its way: in the place of the play button, and with room for that of the words. */
+  /* On its way: in the place of the play button. */
   .audio .kind:first-child {
     width: var(--start);
   }
 
-  .audio .kind:first-child ~ .clock {
+  /* The X is gone: the room of the button of the words stays. */
+  .audio .kind:first-child ~ .clock:last-child {
     margin-right: calc(var(--slot) + var(--space));
   }
 
@@ -250,8 +251,7 @@
     margin-top: calc(var(--space) / 2);
   }
 
-  /* How it goes, of one on its way, is under that line. */
-  .audio-in > :is(.arriving, .trouble) {
+  .audio-in > .trouble {
     order: 1;
     margin-top: var(--space);
   }

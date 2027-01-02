@@ -5,8 +5,6 @@
 .peeked {
   /* A page, what it is, and what saves it. Under them, why it could not. */
   .document {
-    position: relative;
-    isolation: isolate;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
@@ -16,36 +14,33 @@
     user-select: none;
   }
 
+  /* All of the card, so a click anywhere on it counts, but on what stands at its end. */
   .document .opens {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
+    grid-area: 1 / 1 / auto / -1;
     gap: calc(var(--space) * 1.5);
     align-items: center;
     padding: var(--space);
     border: 0;
-    outline: none;
+    border-radius: inherit;
+    outline-offset: 0;
     background: none;
     color: inherit;
     font: inherit;
     text-align: start;
   }
 
-  /* A click anywhere on the card, but on what else stands in it. */
-  .document button.opens::before {
-    position: absolute;
-    z-index: -1;
-    inset: 0;
-    border-radius: var(--radius-inside);
-    content: '';
+  .document .opens:has(+ *) {
+    padding-right: calc(var(--chip) + 2 * var(--space));
+  }
+
+  .document button.opens:enabled {
     cursor: pointer;
   }
 
-  .document button.opens:enabled:hover::before {
+  .document button.opens:enabled:hover {
     background: var(--shade);
-  }
-
-  .document button.opens:focus-visible::before {
-    outline: var(--ring) solid var(--focus);
   }
 
   .document .named {
@@ -68,6 +63,7 @@
   }
 
   .document .end {
+    grid-area: 1 / 2;
     margin-right: var(--space);
   }
 
@@ -161,50 +157,5 @@
 
   .paper-other {
     --kind: var(--kind-other);
-  }
-
-  .end {
-    position: relative;
-    display: grid;
-    flex: none;
-    width: var(--chip);
-    height: var(--chip);
-  }
-
-  .end > * {
-    grid-area: 1 / 1;
-    display: grid;
-    place-items: center;
-  }
-
-  .end button {
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-small);
-  }
-
-  .ring,
-  .done {
-    color: var(--main-text);
-    pointer-events: none;
-  }
-
-  .ring svg {
-    width: 100%;
-    height: 100%;
-    padding: calc(var(--separator) * 2);
-    transform: rotate(-90deg);
-    fill: none;
-    stroke: var(--selected);
-    stroke-width: 2px;
-  }
-
-  .ring .so-far {
-    stroke: currentcolor;
-    stroke-linecap: round;
-  }
-
-  .ring.turning {
-    animation: media-loading 1s linear infinite;
   }
 }

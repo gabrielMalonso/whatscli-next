@@ -14,7 +14,7 @@
 - **Documents** are [a card](#the-card-of-a-file). A click opens a PDF, or [a text or a CSV](#an-open-text), over the window, and [downloads](#a-saved-file) anything else. A photo and a video that are documents open there too. The arrow at its end always downloads. Neither happens by itself, and the app never opens a saved file.
 - **View-once messages** say "Visualização única · abra no celular" (owner, 2026-12-30), after the icon of what they are, and their file is never asked for. One whose content did not come, which the runtime marks with `viewOnce`, says the same without an icon; any other without content still says "Aguardando esta mensagem". Their caption belongs on the phone, so the app does not show it; only an answer to one that is not loaded here still brings it in its quote, because the runtime does not say there that it was to be seen once. The list of chats, the look at a chat and the notifications say the same.
 
-Photos, stickers with their sounds, and voice messages come by themselves when they are on screen or less than a screen away. An audio file, which can be large, waits for a click. What leaves the screen before it came is cancelled, except a GIF, which the person asked for: that one goes on until a few hundred messages away. A video that is closed before it came is cancelled too. Videos and documents show how much of them is here, can be cancelled, and come one at a time, so photos never wait for them.
+Photos, stickers with their sounds, and voice messages come by themselves when they are on screen or less than a screen away. An audio file, which can be large, waits for a click. What leaves the screen before it came is cancelled, except a GIF, which the person asked for: that one goes on until a few hundred messages away. A video that is closed before it came is cancelled too. Videos and documents show how much of them is here with [a line](#what-is-on-its-way), can be cancelled, and come one at a time, so photos never wait for them.
 
 ## An audio out of its conversation
 
@@ -156,8 +156,17 @@ Asked for by the owner on 2026-12-29, and its buttons on 2026-12-30; the owner h
 - **The name**, in up to two lines, and whole under the mouse. The band says how the name ends, because a saved file opens as that, not as the type that the sender declared. The name leaves its end out only when the app knows it, the declared type agrees, and what is left does not end as another file: `conta.pdf.exe` stays whole. A PDF with its first page has no band; anything else with a thumbnail keeps it, because a picture proves nothing about a file.
 - **Pages and size**, and nothing else.
 - **A click on it** opens a PDF, [a photo](#an-open-photo), [a video](#an-open-video) or [a text](#an-open-text), and downloads the rest.
-- **At its end**, the arrow, and in its place a ring while the file comes or goes. A click on the ring cancels. A tick stays for two seconds.
+- **At its end**, the arrow, and in its place an X that cancels while the file comes or goes, with [the line](#what-is-on-its-way). A tick stays for two seconds.
 - **Two buttons**, side by side, never one inside the other: the card and the arrow. Their names have the whole name of the file. When both save, Tab stops only at the arrow.
+
+## What is on its way
+
+One look for what is sent and what comes: a thin line, which the owner chose in a sample on 2027-01-02; the owner has not reviewed this text yet. `Line.tsx` and `line.css` have it.
+
+- **In a bubble**, it is along the lower edge, cut by the corners: a voice message, an audio and a card. In the list of what was sent it is along the row, and in the viewer, for "Baixar", under the button.
+- **Over a photo, a video, a GIF or the blank paper of what is read**, it is inside, near the lower edge, and the X is in the upper right corner. It is white on a dark bed, so it is seen over any photo. Where the hour is over the photo, the line ends before it, on the same height.
+- **It fills** with the bytes. With a light that runs along it, nobody knows how much is left: before the first bytes of what comes (only the bed), while a file is written, and until WhatsApp answers for one that is sent (the whole line).
+- **No words on screen** for that. How much of it, "Na fila" and "Enviando ao WhatsApp" are under the mouse, and the line is a `progressbar` with them. What is not progress is still said: "Aguardando a conexão da conta", and why something failed.
 
 ## When a file does not come
 

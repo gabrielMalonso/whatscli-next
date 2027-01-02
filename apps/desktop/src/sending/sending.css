@@ -9,13 +9,6 @@
 .conversation {
   position: relative;
 
-  .photo .over {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-  }
-
   .add {
     display: grid;
     place-items: center;

@@ -1,11 +1,15 @@
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import type { Message } from '../conversation/message.ts';
-import { Card, End } from './Card.tsx';
+import { size } from '../conversation/message.ts';
+import type { MediaInfo, Message } from '../conversation/message.ts';
+import { Card } from './Card.tsx';
 import type { Press } from './Card.tsx';
 import { canRetry } from './files.ts';
+import { End } from './Line.tsx';
+import type { Going } from './Line.tsx';
 import { fileNameOf, inPlace, opensHere } from './look.ts';
 import { downloads, saves } from './downloading.ts';
+import type { Save } from './saves.ts';
 import { useScene } from './scene.tsx';
 
 function useSave(message: Message) {
@@ -24,7 +28,24 @@ function useSave(message: Message) {
   };
 }
 
-/** The arrow that downloads, and in its place how that goes. A toast says how it ended. */
+/** How a download goes, or null when there is none. */
+function goingOf(save: Save | null, { bytes }: MediaInfo): Going | null {
+  if (save?.state === 'writing')
+    return { label: 'Gravando', said: 'Gravando', part: 1, waits: true };
+  if (save?.state !== 'saving') return null;
+  const { arrived } = save;
+  const label = 'Baixando';
+  // The size is said by the sender: it can be wrong, or missing.
+  return arrived && bytes
+    ? {
+        label,
+        said: `${size(arrived)} de ${size(Math.max(bytes, arrived))}`,
+        part: Math.min(1, arrived / bytes),
+      }
+    : { label, said: label, part: 0, waits: true };
+}
+
+/** The arrow that downloads, and the line of how that goes. A toast says how it ended. */
 export function SaveFile({ message }: { message: Message }) {
   const { save, onClick, cancel, able } = useSave(message);
   const media = message.media!;
@@ -37,20 +58,7 @@ export function SaveFile({ message }: { message: Message }) {
         : fileNameOf(media);
   return (
     <End
-      going={
-        save?.state === 'saving'
-          ? {
-              label: 'Baixando',
-              // The size is said by the sender: it can be wrong, or missing.
-              part:
-                save.arrived && media.bytes
-                  ? Math.min(1, save.arrived / media.bytes)
-                  : null,
-            }
-          : save?.state === 'writing'
-            ? { label: 'Gravando', part: null }
-            : null
-      }
+      going={goingOf(save, media)}
       done={save?.state === 'saved'}
       button={
         save?.state === 'saving'
@@ -85,12 +93,13 @@ export function Document({
   about?: string;
 }) {
   const { open } = useScene();
-  const { onClick, able } = useSave(message);
+  const { save, onClick, able } = useSave(message);
   const media = message.media!;
   return (
     <Card
       media={media}
       about={about}
+      going={goingOf(save, media)}
       act={
         opensHere(media)
           ? // Now, so that a video has its player while the click lasts.

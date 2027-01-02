@@ -782,19 +782,21 @@ export const outcomeOf = (
 export type KeyOf = (messageId: string) => string | undefined;
 
 /**
- * The IDs of the own messages the runtime lists, and the keys they were sent under. It can
+ * The own messages the runtime lists, by their IDs and by the keys they were sent under. It can
  * list a message before it answers the send, and only the key tells that it is the same.
  */
 export const sentNames = (
   messages: readonly Message[],
   keyOf: KeyOf,
-): ReadonlySet<string> =>
-  new Set(
-    messages.flatMap(({ id, fromMe }) =>
-      fromMe && id !== null ? [id, keyOf(id) ?? id] : [],
-    ),
+): ReadonlyMap<string, Message> =>
+  new Map(
+    messages.flatMap((message) => {
+      const { id, fromMe } = message;
+      if (!fromMe || id === null) return [];
+      return [id, keyOf(id) ?? id].map((name) => [name, message] as const);
+    }),
   );
 export const isListed = (
   { key, messageId }: Outgoing,
-  known: ReadonlySet<string>,
+  known: ReadonlyMap<string, Message>,
 ): boolean => known.has(key) || (messageId !== null && known.has(messageId));

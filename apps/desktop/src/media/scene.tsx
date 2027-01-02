@@ -6,15 +6,15 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { MouseEvent, RefObject } from 'react';
+import type { CSSProperties, MouseEvent, RefObject } from 'react';
 import { bringMedia, cancelMedia } from '../bridge.ts';
 import { size } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
-import { Icon } from '../list/icons.tsx';
 import { sentStickers } from '../stickers/files.ts';
 import { OpenFiles, canRetry, isExpired, reasonOf } from './files.ts';
 import type { Failed, File, Files, Show } from './files.ts';
 import { Heard } from './heard.ts';
+import { Over } from './Line.tsx';
 import { Player } from './player.ts';
 import { Sights } from './sights.ts';
 import type { Chat } from './sights.ts';
@@ -122,41 +122,35 @@ export function Pending({
 export function Arriving({
   arrived,
   message,
+  style,
   onCancel,
 }: {
   arrived: number;
   message: Message;
+  /** Where the page is that it stands over. */
+  style?: CSSProperties;
   onCancel: (event: MouseEvent<HTMLElement>) => void;
 }) {
   const { connected } = useScene();
   // Said by the sender, so it can be wrong.
   const total = Math.max(message.media!.bytes ?? 0, arrived);
   return (
-    <span className="arriving">
-      {connected ? (
-        <>
-          <progress
-            aria-label="Carregando"
-            max={total || 1}
-            // Without a value it only says that something is on its way.
-            value={arrived || undefined}
-          />
-          <span className="size">
-            {arrived ? `${size(arrived)} de ${size(total)}` : 'Carregando…'}
-          </span>
-        </>
-      ) : (
-        <span className="size">Aguardando a conexão da conta</span>
-      )}
-      <button
-        type="button"
-        className="only-icon"
-        aria-label="Cancelar"
-        onClick={onCancel}
-      >
-        <Icon name="close" />
-      </button>
-    </span>
+    <Over
+      going={
+        connected
+          ? {
+              label: 'Carregando',
+              said: arrived
+                ? `${size(arrived)} de ${size(total)}`
+                : 'Carregando…',
+              part: arrived && arrived / total,
+              waits: !arrived,
+            }
+          : null
+      }
+      style={style}
+      onCancel={onCancel}
+    />
   );
 }
 

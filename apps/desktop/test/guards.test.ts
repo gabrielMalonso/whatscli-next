@@ -541,8 +541,13 @@ test('every text can be read on what is behind it, in both themes, in each color
       [text],
     ]),
   ];
-  // A drawing, and not a text: the part of an audio that was not played yet.
+  // Drawings, and not texts: the part of an audio that was not played yet, and how much of a file
+  // is here, or left, over any photo and in a bubble.
   pairs.push(
+    ...['#ffffff', '#000000'].map((photo): [string[], string[]] => [
+      [photo, 'over-bed', 'over-track'],
+      ['over-line'],
+    ]),
     ...bubbles.map(([bubble]): [string[], string[]] => [[bubble!], ['wave']]),
   );
   const looks = themes.flatMap((theme) =>
@@ -564,7 +569,7 @@ test('every text can be read on what is behind it, in both themes, in each color
           ].sort((one, other) => one - other);
           const contrast = (high! + 0.05) / (low! + 0.05);
           // WCAG AA for text of a normal size, and for what is drawn.
-          return contrast < (text === 'wave' ? 3 : 4.5)
+          return contrast < (['wave', 'over-line'].includes(text) ? 3 : 4.5)
             ? [
                 `${theme}, ${main} on ${background.name}: --${text} on ${behind.join(' + ')}: ${contrast.toFixed(2)}`,
               ]

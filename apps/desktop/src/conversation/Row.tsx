@@ -13,6 +13,7 @@ import { Media } from '../media/Media.tsx';
 import { Thumbnail } from '../media/scene.tsx';
 import type { Chosen } from '../select/choosing.ts';
 import { Choice } from '../select/Select.tsx';
+import { goOn } from '../sending/landing.ts';
 import { ShipmentBody } from '../sending/Shipment.tsx';
 import type { Look } from '../stickers/favoring.ts';
 import { Heart } from '../stickers/Heart.tsx';
@@ -214,16 +215,8 @@ function largeOf(message: Message): string {
 
 /** The bubble around a photo, sticker or audio, or none around some emoji. */
 function bubbleOf(message: Message): string {
-  const kind = onItsWay(message)
-    ? message.contentType === 'imageMessage' ||
-      message.contentType === 'videoMessage'
-      ? 'photo'
-      : message.contentType === 'stickerMessage'
-        ? 'sticker'
-        : message.media!.voice
-          ? 'audio'
-          : 'document'
-    : inPlace(message);
+  // One on its way is as the runtime will list it, so nothing changes its size then.
+  const kind = inPlace(onItsWay(message) ? { ...message, id: '' } : message);
   if (!kind) return `bubble ${largeOf(message)}`.trimEnd();
   const alone = kind === 'photo' && !message.text;
   return `bubble ${kind}-in ${alone ? 'photo-only' : ''}`;
@@ -350,6 +343,7 @@ export const Row = memo(function Row(props: RowProps) {
   ];
   return (
     <li
+      ref={goOn}
       className={classes.filter(Boolean).join(' ')}
       data-key={props.id}
       onAnimationEnd={

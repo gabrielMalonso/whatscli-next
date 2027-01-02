@@ -56,7 +56,7 @@ scenario(
     // The click brought it whole on screen: from here on nothing moves.
     const place = await placeOf(page, row);
     const viewer = await page.find('dialog', 'Vídeo');
-    await page.see('Carregando…', viewer);
+    await page.find('progressbar', 'Carregando', viewer);
     const coming = () => downloads(page, row, account.pending);
     // Its answer is held, so only the app can end it.
     const letGo = () =>

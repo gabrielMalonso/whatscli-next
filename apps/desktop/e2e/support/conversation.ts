@@ -26,6 +26,43 @@ export const findChat = (page: Page, name: RegExp): Promise<Element> =>
     return undefined;
   });
 
+/**
+ * Looks at the newest message sent from here in every frame, from now on. What it returns gives all
+ * the heights that its bubble had, and whether its photo was ever gone.
+ */
+export async function watchNewest(
+  page: Page,
+): Promise<() => Promise<{ heights: number[]; bare: boolean }>> {
+  await page.run(() => {
+    const seen = { heights: [] as number[], bare: false };
+    Object.assign(window, { seen });
+    const first = [...document.querySelectorAll('.entry')].at(-1);
+    const look = () => {
+      const row = [...document.querySelectorAll('.entry')].at(-1)!;
+      const bubble = row.querySelector<HTMLElement>('.bubble');
+      if (bubble && row !== first) {
+        if (!seen.heights.includes(bubble.offsetHeight))
+          seen.heights.push(bubble.offsetHeight);
+        const photo = row.querySelector('.photo');
+        seen.bare ||=
+          !!photo &&
+          ![...photo.querySelectorAll('img:not(.thumbnail)')].some(
+            (one) =>
+              one.checkVisibility() && (one as HTMLImageElement).complete,
+          );
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  return () =>
+    page.run(
+      () =>
+        (window as unknown as { seen: { heights: number[]; bare: boolean } })
+          .seen,
+    );
+}
+
 /** Clicks the row of a chat. What comes meanwhile can take it out of what the list draws. */
 const clickChat = (page: Page, name: RegExp): Promise<true> =>
   until(
