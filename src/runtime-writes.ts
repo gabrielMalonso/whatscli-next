@@ -6,6 +6,7 @@ import {
   USyncUser,
 } from 'baileys';
 import type { Contact, WAPatchCreate, WASocket } from 'baileys';
+import { callStart } from './call-start.js';
 import { chatChangeQueue } from './chat-change-queue.js';
 import type { ChangeRequest } from './chat-change-queue.js';
 import type { Change, ChangeOperation } from './chat-changes.js';
@@ -46,6 +47,7 @@ type WriteCommand =
       {
         command:
           | 'send'
+          | 'call-start'
           | 'pin'
           | 'send-contact'
           | 'save-contact'
@@ -85,6 +87,7 @@ type Source = {
   /** Brings and sends a file, and knows the favorite stickers. */
   media: Pick<MediaService, 'send' | 'learnSounds'>;
   savedContacts: Pick<SavedContacts, 'prepare' | 'write'>;
+  calls: Parameters<typeof callStart>[0]['calls'];
 };
 
 /** The commands that send or mark something in a chat: each saves its intent before the SDK does it. */
@@ -104,6 +107,7 @@ export function chatWrites({
   fatal,
   media,
   savedContacts,
+  calls,
 }: Source) {
   function perform(
     state: Execution,
@@ -150,7 +154,8 @@ export function chatWrites({
     peerRecipientAttributes(record.operation.jid, record.route);
   const sendPreparation = {
     pending: new Map<string, Promise<void>>(),
-    async route(jid: string): Promise<SendRoute> {
+    /** `isSecret`: the journal does not tell of it. */
+    async route(jid: string, isSecret = false): Promise<SendRoute> {
       const current = connected();
       let result: Awaited<ReturnType<WASocket['executeUSyncQuery']>>;
       try {
@@ -185,11 +190,12 @@ export function chatWrites({
             'baileys.executeUSyncQuery/lid',
             observedAt,
           );
-          store.event('route-mapping', {
-            pn: jid,
-            lid: entry.lid,
-            source: 'baileys.executeUSyncQuery/lid',
-          });
+          if (!isSecret)
+            store.event('route-mapping', {
+              pn: jid,
+              lid: entry.lid,
+              source: 'baileys.executeUSyncQuery/lid',
+            });
         });
       } catch (cause) {
         throw new CommandError(
@@ -308,6 +314,14 @@ export function chatWrites({
     sendPreparation,
     validateTarget,
   });
+  const startCall = callStart({
+    store,
+    me,
+    perform,
+    sendPreparation,
+    validateTarget,
+    calls,
+  });
   /** What WhatsApp gets for a change, from what is stored right now. */
   function changePatch({ key, operation }: Change, half: string) {
     const { kind, value } = operation;
@@ -416,6 +430,8 @@ export function chatWrites({
           { ...sendPreparation, ...preparation(command, operation) },
         );
       }
+      case 'call-start':
+        return startCall(command, state);
       case 'react':
       case 'star':
       case 'favorite-sticker':

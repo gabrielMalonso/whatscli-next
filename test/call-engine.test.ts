@@ -24,15 +24,18 @@ for (const [what, file] of [
   test(`without its ${what}, calls are refused for a reason that a client reads`, async (t) => {
     without(t, file);
     const { sock, hasHandler } = callSocket('0101');
-    await assert.rejects(createCallEngine(sock), (error) => {
-      assert.deepEqual(errorResponse(error), {
-        ok: false,
-        error: 'Calls are unavailable here: their engine did not load',
-        code: 'PRECONDITION_FAILED',
-        details: { reason: 'calls-unavailable' },
-      });
-      return true;
-    });
+    await assert.rejects(
+      createCallEngine(sock, { beforeOffer: () => {} }),
+      (error) => {
+        assert.deepEqual(errorResponse(error), {
+          ok: false,
+          error: 'Calls are unavailable here: their engine did not load',
+          code: 'PRECONDITION_FAILED',
+          details: { reason: 'calls-unavailable' },
+        });
+        return true;
+      },
+    );
     // The SDK confirms the calls by itself, as before.
     assert.equal(hasHandler(), false);
   });

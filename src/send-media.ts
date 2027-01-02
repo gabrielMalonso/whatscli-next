@@ -38,7 +38,7 @@ export type SendMediaCommand = Extract<Command, { command: 'send-media' }>;
  */
 export class NotSentError extends Error {
   constructor(
-    readonly reason: 'upload-failed' | 'contact-changed' | 'contacts-busy',
+    readonly reason: NonNullable<RequestRecord['notSent']>,
     cause: unknown,
   ) {
     super('The message was not sent', { cause });

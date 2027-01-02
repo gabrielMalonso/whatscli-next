@@ -92,10 +92,13 @@ test('a copy of the bundle alone starts, answers and stops, offline', async (t) 
   // Without its native file, all but calls is as always.
   rmSync(join(copy, 'calls/node_datachannel.node'));
   const broken = await engineOf(copy);
-  await assert.rejects(broken(callSocket('0101').sock), {
-    code: 'PRECONDITION_FAILED',
-    details: { reason: 'calls-unavailable' },
-  });
+  await assert.rejects(
+    broken(callSocket('0101').sock, { beforeOffer: () => {} }),
+    {
+      code: 'PRECONDITION_FAILED',
+      details: { reason: 'calls-unavailable' },
+    },
+  );
   for (let above = copy; above !== dirname(above); above = dirname(above))
     assert.equal(existsSync(join(above, 'node_modules')), false, above);
   for (const name of scripts)

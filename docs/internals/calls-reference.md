@@ -61,7 +61,7 @@ Who answers does the same as soon as the offer comes: it connects to the three s
 
 The [design](https://github.com/WhiskeySockets/Baileys/blob/master/packages/voip/DESIGN.md) is the first thing to read.
 
-- **Creating the manager loads the engine**, 14 ms and about 13 MB, and takes the place of the handler. To load it only when an offer comes, the runtime must keep the handler and pass on the first stanza, or the offer is lost. One way to try: give `createCallManager` a view of the socket whose `setCallStanzaHandler` is ours.
+- **Creating the manager loads the engine**, 14 ms and about 13 MB, and takes the place of the handler. To load it only when an offer comes, the runtime keeps the handler and passes on the first stanza, by [a view of the socket](calls.md#how-it-is-loaded).
 - **One manager for each socket.** Call `destroy()` before the next one.
 - **Who answers connects after the answer.** In a test with no network, with an answer after 2.5 s, who called dialed at 65 ms and who answered only at 2,588 ms.
 - **One server only.** Of three offered, each side dialed one. If it does not answer, the call fails after up to 20 s ([report](https://github.com/WhiskeySockets/Baileys/issues/3212)).
@@ -74,7 +74,15 @@ The [design](https://github.com/WhiskeySockets/Baileys/blob/master/packages/voip
 - **Group calls have open defects** in 0.1.4, and are out of this series.
 - **Never pass its log on**: at its lowest levels it has numbers and stanzas.
 
-- **A dial that is under way cannot be given up.** `destroy()` does not stop it, and its timer, of 10 s, keeps the process alive. `createNodeDatachannelDialer({ timeoutMs })` makes it shorter.
+- **A dial that is under way cannot be given up.** `destroy()` does not stop it, and its timer, of 10 s, keeps the process alive. `createNodeDatachannelDialer({ timeoutMs })` makes it shorter. The `cleanup()` of `node-datachannel` does not stop it either.
+- **`place()` gives the call back after its offer left**, and not before its confirmation. The ID is first seen in the `sendNode` of that offer.
+- **An offer that comes gets a `receipt` and no `preaccept`**, which goes out only with the answer. WhatsApp Web sends it at once.
+- **`learnIdentity` stores the `caller_pn` of each offer** in the map of the SDK, and moves the Signal session to that LID.
+- **It never gives up by itself** on a call that nobody answers.
+
+### Memory
+
+Measured on 2027-01-02 on Linux, offline, with the other end in another process and the media over plain UDP. A runtime that had no call: 127 MB, the same as before calls could be made. In a call that receives sound: 32 to 37 MB more, in four runs. It stays with the process after the call, because WebAssembly and the native file do not leave it.
 
 ### Real calls with the engine
 
@@ -89,8 +97,8 @@ Five calls on 2027-01-02, between version 0.1.4 with the pinned fork, on a Busin
 | The same, when the engine called                                | 0.43 s                  |
 | Packets lost, and frames made up to hide a loss                 | none, by its own counts |
 
-- **To solve in pull requests 3 to 5: when the engine answers, who called hears late.** The first packet arrives 0.1 s after the call is active, but the sound is firm only after 1.1 to 1.6 s. The goal is 0.5 s. The cause was not looked for.
-- **`ringing` comes late.** When the engine calls, its state stays in `offering` while the other side rings, and goes through `ringing` only as they answer. The real sign is the `preaccept`, in the stanza or in the `call` event of the SDK.
+- **To solve in pull request 5: when the engine answers, who called hears late.** The first packet arrives 0.1 s after the call is active, but the sound is firm only after 1.1 to 1.6 s. The goal is 0.5 s. The cause was not looked for.
+- **`ringing` comes late.** When the engine calls, its state stays in `offering` while the other side rings, and goes through `ringing` only as they answer. The real sign is the `preaccept`, in the stanza, where the runtime reads it, or in the `call` event of the SDK.
 - **`enable_web_calling` does not matter here.** That Business account has it off in WhatsApp Web, and it made and received calls with the engine.
 
 ## Testing with no WhatsApp

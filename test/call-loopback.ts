@@ -34,7 +34,7 @@ import type {
   IncomingCall,
   RelayDialer,
 } from 'baileys-voip';
-import type { createCallEngine } from '../src/call-engine.js';
+import { createCallEngine } from '../src/call-engine.js';
 
 /** One frame of the engine: 60 ms of 16-bit sound, one channel, 16 kHz. */
 const SAMPLES = 960;
@@ -45,27 +45,40 @@ const childrenOf = ({ content }: BinaryNode) =>
 const childOf = (node: BinaryNode | undefined, tag: string) =>
   node && childrenOf(node).find((child) => child.tag === tag);
 
-type Side = {
+export type Side = {
   lid: string;
+  pn: string;
   sock: WASocket;
   /** What WhatsApp would hand to this side. */
   receive: (node: BinaryNode) => void;
   hasHandler: () => boolean;
+  /** Who confirmed each stanza of a call, by its tag. */
+  confirmed: [string, string][];
+  /** What the SDK was told of whose a number is. */
+  learned: unknown[];
 };
 
 /** An invented socket: no connection, no storage, and the keys of the call go as they are. */
 export function callSocket(
   user: string,
-  sent: (node: BinaryNode) => void = () => undefined,
+  sent: (node: BinaryNode) => unknown = () => undefined,
 ): Side {
-  const lid = `${user}:1@lid`;
-  const ws = Object.assign(new EventEmitter(), { isOpen: true });
+  const lid = `90000000000${user}:1@lid`;
+  const pn = `1202555${user}@s.whatsapp.net`;
+  const ws = Object.assign(new EventEmitter(), {
+    isOpen: true,
+    isClosed: true,
+  });
+  const ev = new EventEmitter();
+  const confirmed: Side['confirmed'] = [];
   let handler: CallStanzaHandler | undefined;
   let requests = 0;
   const unused = () => assert.fail('The log of the engine must stay unused');
+  const learned: unknown[] = [];
+  const learn = async (...pair: unknown[]) => void learned.push(pair);
   const sock = {
     ws,
-    ev: new EventEmitter(),
+    ev,
     logger: {
       level: 'trace',
       child: unused,
@@ -73,15 +86,16 @@ export function callSocket(
       ...{ warn: unused, error: unused },
     },
     authState: {
-      creds: { me: { id: `1202555${user}:1@s.whatsapp.net`, lid } },
+      creds: { me: { id: pn.replace('@', ':1@'), lid } },
       keys: { get: async () => ({}) },
     },
     signalRepository: {
       lidMapping: {
         getPNForLID: async () => null,
         getLIDForPN: async () => null,
-        storeLIDPNMappings: async () => undefined,
+        storeLIDPNMappings: learn,
       },
+      migrateSession: learn,
       encryptMessage: async ({ data }: { data: Uint8Array }) => ({
         type: 'msg',
         ciphertext: Uint8Array.from(data),
@@ -97,14 +111,25 @@ export function callSocket(
     onUnexpectedError: (error: Error) => assert.fail(error),
     setCallStanzaHandler: (next?: CallStanzaHandler) => (handler = next),
     sendNode: async (node: BinaryNode) => sent(node),
+    end: () => {
+      ws.isOpen = false;
+      ev.emit('connection.update', { connection: 'close' });
+    },
   };
   return {
     lid,
+    pn,
     sock: sock as unknown as WASocket,
+    // As the SDK: the handler first, then who listens, and the confirmation when the handler says.
     receive: (node) => {
-      if (node.tag === 'ack') ws.emit(`TAG:${node.attrs.id}`, node);
-      else void handler?.(node);
+      if (node.tag === 'ack') return void ws.emit(`TAG:${node.attrs.id}`, node);
+      const decided = Promise.resolve(handler?.(node));
+      const tag = childrenOf(node)[0]!.tag;
+      void decided.then((by) => confirmed.push([tag, by?.ack ?? 'baileys']));
+      ws.emit('CB:call', node);
     },
+    confirmed,
+    learned,
     hasHandler: () => handler !== undefined,
   };
 }
@@ -163,7 +188,7 @@ const relayNode = (port: number): BinaryNode => ({
 });
 
 /** Plain UDP in place of ICE, DTLS and SCTP, which only a server of WhatsApp can answer. */
-const plainDialer: RelayDialer = async (
+export const plainDialer: RelayDialer = async (
   { ip, port },
   { onPacket, onClose },
 ) => {
@@ -184,78 +209,114 @@ const plainDialer: RelayDialer = async (
   };
 };
 
-type Create = typeof createCallEngine;
+/** What WhatsApp would do between two sockets, which can be changed for new ones. */
+export async function callNetwork() {
+  const server = await mediaServer();
+  const relay = relayNode(server.port);
+  const sides = {} as { caller: Side; answerer: Side };
+  /** Every stanza of a call, by who sent it. */
+  const stanzas: { from: string; tag: string }[] = [];
+  function side(user: string, other: () => Side, hook?: Hook): Side {
+    const own: Side = callSocket(user, async (node) => {
+      const [action] = childrenOf(node);
+      if (node.tag !== 'call' || !action) return;
+      await hook?.(action);
+      stanzas.push({ from: user, tag: action.tag });
+      const offer = childOf(node, 'offer');
+      own.receive({
+        tag: 'ack',
+        attrs: {
+          id: node.attrs.id!,
+          class: 'call',
+          ...(offer && { type: 'offer' }),
+        },
+        ...(offer && { content: [relay] }),
+      });
+      const attrs = {
+        from: own.lid,
+        id: node.attrs.id!,
+        t: String(Math.floor(Date.now() / 1000)),
+      };
+      if (!offer) return other().receive({ ...node, attrs });
+      // Each device gets only its own key.
+      const mine = childOf(childOf(offer, 'destination'), 'to');
+      const content = [
+        ...childrenOf(offer).filter(({ tag }) => tag !== 'destination'),
+        ...(mine ? childrenOf(mine) : []),
+      ];
+      const told = { ...offer.attrs, caller_pn: own.pn };
+      other().receive({
+        ...node,
+        attrs,
+        content: [{ ...offer, attrs: told, content }, relay],
+      });
+    });
+    return own;
+  }
+  const network = {
+    sides,
+    stanzas,
+    /** Every packet that the media server got. */
+    packets: server.received,
+    close: () => server.close(),
+    /** A new connection of one side; `hook` sees what it sends before WhatsApp does. */
+    connect(who: keyof typeof sides, hook?: Hook): Side {
+      const [user, other] =
+        who === 'caller'
+          ? ['0101', () => sides.answerer]
+          : ['0102', () => sides.caller];
+      return (sides[who] = side(user as string, other as () => Side, hook));
+    },
+  };
+  network.connect('caller');
+  network.connect('answerer');
+  return network;
+}
+type Hook = (action: BinaryNode) => unknown;
+
+/** An engine alone on a side, as the phone of the other person. */
+export async function engineOn(
+  { sock }: Side,
+  dialing: 'plain' | 'as in real use' = 'plain',
+  create = createCallEngine,
+): Promise<CallManager> {
+  const { manager, receive } = await create(sock, {
+    beforeOffer: () => {},
+    ...(dialing === 'plain' ? { dialRelay: plainDialer } : {}),
+  });
+  sock.setCallStanzaHandler(receive);
+  return manager;
+}
 
 /** Two engines made by `create`, each on its socket. */
 export async function callPair(
-  create: Create,
+  create: typeof createCallEngine,
   dialing: 'plain' | 'as in real use' = 'plain',
 ) {
-  const server = await mediaServer();
-  const relay = relayNode(server.port);
-  const to = (side: () => Side, node: BinaryNode, from: string) =>
-    side().receive({
-      ...node,
-      attrs: { from, id: node.attrs.id!, t: '1767225600' },
-    });
-  const confirm = (side: Side, node: BinaryNode) => {
-    const offer = childOf(node, 'offer');
-    side.receive({
-      tag: 'ack',
-      attrs: {
-        id: node.attrs.id!,
-        class: 'call',
-        ...(offer && { type: 'offer' }),
-      },
-      ...(offer && { content: [relay] }),
-    });
-  };
-  const caller: Side = callSocket('0101', (node) => {
-    if (node.tag !== 'call') return;
-    confirm(caller, node);
-    const offer = childOf(node, 'offer');
-    if (!offer) return to(() => answerer, node, caller.lid);
-    // Each device gets only its own key.
-    const mine = childOf(childOf(offer, 'destination'), 'to');
-    const content = [
-      ...childrenOf(offer).filter(({ tag }) => tag !== 'destination'),
-      ...(mine ? childrenOf(mine) : []),
-    ];
-    to(
-      () => answerer,
-      { ...node, content: [{ ...offer, content }, relay] },
-      caller.lid,
-    );
-  });
-  const answerer: Side = callSocket('0102', (node) => {
-    if (node.tag !== 'call') return;
-    confirm(answerer, node);
-    to(() => caller, node, answerer.lid);
-  });
-  const options = dialing === 'plain' ? { dialRelay: plainDialer } : {};
-  const managers: CallManager[] = [];
-  for (const { sock } of [caller, answerer])
-    managers.push(await create(sock, options));
-  const [calling, answering] = managers as [CallManager, CallManager];
+  const network = await callNetwork();
+  const { caller, answerer } = network.sides;
+  const calling = await engineOn(caller, dialing, create);
+  const answering = await engineOn(answerer, dialing, create);
+  const managers = [calling, answering];
   const errors: unknown[] = [];
   for (const manager of managers)
     manager.on('error', (error) => errors.push(error));
+  const peer = answerer.lid.replace(':1@', '@');
   return {
     /** What the engines said of errors. */
     errors,
-    /** Every packet that the media server got. */
-    packets: server.received,
-    place: () => calling.place('0102@lid'),
+    packets: network.packets,
+    place: () => calling.place(peer),
     /** Calls and answers, and returns both ends of the call. */
     async connect(): Promise<[Call, Call]> {
       const incoming = once(answering, 'incoming') as Promise<[IncomingCall]>;
-      const out = await calling.place('0102@lid');
+      const out = await calling.place(peer);
       const [offer] = await incoming;
       return [out, await offer.accept()];
     },
     async close() {
       await Promise.all(managers.map((manager) => manager.destroy()));
-      server.close();
+      network.close();
     },
   };
 }
