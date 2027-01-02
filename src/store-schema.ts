@@ -134,6 +134,12 @@ export function createSchema(db: DatabaseSync): void {
       jid TEXT PRIMARY KEY, sha256 TEXT, observed_at INTEGER NOT NULL, changed INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS profile_picture_file ON profile_pictures(sha256) WHERE sha256 IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS calls (
+      id TEXT PRIMARY KEY, jid TEXT, at INTEGER NOT NULL, open INTEGER NOT NULL, json TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS call_order ON calls(at DESC,id);
+    CREATE INDEX IF NOT EXISTS call_jid_order ON calls(jid,at DESC,id);
+    CREATE INDEX IF NOT EXISTS call_open ON calls(open) WHERE open=1;
     ${NOTE_MEDIA}
     PRAGMA user_version=1;
   `);

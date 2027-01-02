@@ -12,7 +12,7 @@ node dist/src/cli.js backup --out /absolute/private/backup-parent/snapshot-001 -
 
 - `--out` must not exist; its parent must be owned `0700` with [trusted ancestry](privacy.md).
 - Creates `0700` dir and `0600` files: `probe.sqlite`, `backup.pending.json`, and `backup.json` (published last via hard link; backup is incomplete without `backup.json`).
-- **Included**: auth/Signal/app-state keys, messages, tombstones/audits, intents, pending state, identity mappings, events.
+- **Included**: auth/Signal/app-state keys, messages, calls, tombstones/audits, intents, pending state, identity mappings, events.
 - **Excluded**: locks, socket, `daemon.log`, QR images, downloaded/sent external files, kept media (unless `--with-media`), [profile pictures](../internals/storage.md#profile-pictures) (always: they are a cache), `observability.json` and `observability/`.
 - **With media**: `scope` is `"sqlite-and-media"` instead of `"sqlite-only"`, and the files go to `media/<2 digits>/<SHA-256 of the content>`, each checked after the copy. `media: {files, bytes}` says how many went in, and `mediaNotIncluded: {files, bytes}` how many did not: all of them without `--with-media`, otherwise those missing, unreadable or damaged. Every backup is a whole copy; it is refused (`low-disk`) when it would leave less than 1 GiB free. 1 GB takes seconds; a backup that takes more than 2 minutes goes on after the command times out, and `backup.json` appears when it is complete.
 - [Changes that wait](../user/chat-state.md#changes-that-wait-for-whatsapp) are in the database too: a runtime connected on the copy tries them, under the same checks.

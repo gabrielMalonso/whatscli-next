@@ -52,6 +52,7 @@ const ACTIONS = new Set([
   'message-days',
   'incoming',
   'search',
+  'calls',
   'starred',
   'pinned-messages',
   'profile-pictures',

@@ -33,6 +33,7 @@ Who calls, in milliseconds after the click, in the first call:
 Who answers does the same as soon as the offer comes: it connects to the three servers, sends `preaccept` and `relaylatency`, and tries the path to the other side **while it rings**. In the recording that choice was made 0.1 s after the offer, by the shortest way. The answer then sends `accept` and `mute_v2`, and starts the sound.
 
 - **Ends.** Declining sends `reject`, and who called answers with `terminate`. Giving up sends `terminate` with no reason. `terminate` can have the reason `timeout`, `accepted_elsewhere`, `rejected_elsewhere` or `group_call_ended` (read in code). Who ends an answered call also sends `duration`.
+- **An offer can say that its call is over** (read in code), with `is_call_ended="1"`, and the reason in `terminate_hint` or in itself. It is for who was offline.
 - **Limits of ringing**: 60 s for who is called, 90 s for who calls.
 - **Every device of the account rings**, and gets the offer with its own key.
 - **The record.** WhatsApp Web stores one message of type `call_log` in the chat, and changes its outcome: `Ongoing`, `Rejected`, `Missed`, `AcceptedElsewhere`.
@@ -49,7 +50,7 @@ Who answers does the same as soon as the offer comes: it connects to the three s
 ## Baileys
 
 - `sock.ev.on('call')` gives `offer`, `ringing`, `preaccept`, `transport`, `relaylatency`, `accept`, `reject`, `timeout` and `terminate`, with `callerPn` and `offline`. Each stanza is an event, and the same call has several.
-- **The event hides why a call ended.** Only the reason `timeout` has a status of its own. `accepted_elsewhere` and `rejected_elsewhere` both come as `terminate`, the same as somebody who gave up. The reason is in the stanza: read it with `ws.on('CB:call')`, which takes nothing from the SDK.
+- **The event hides why a call ended.** Only the reason `timeout` has a status of its own. `accepted_elsewhere` and `rejected_elsewhere` both come as `terminate`, the same as somebody who gave up. The reason is in the stanza, which `ws.on('CB:call')` gives and takes nothing from the SDK: [the runtime reads it there](calls.md#how-the-calls-are-seen).
 - **`from` is the creator of the call**, not always who sent the stanza. `chatId` is who sent it, and can be a device.
 - For a `timeout`, and for the offer of a group call, Baileys also makes a message up, with the ID of the call. The unread rules already know it ([unread count](../user/chat-state.md)).
 - `sock.rejectCall(callId, callFrom)` declines without the engine.

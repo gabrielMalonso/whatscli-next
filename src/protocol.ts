@@ -139,6 +139,7 @@ export type Command =
       limit: number;
       offset: number;
     }
+  | { command: 'calls'; jid?: string; limit: number; offset: number }
   /** Over the socket only: the starred messages, of every chat or of one. */
   | { command: 'starred'; jid?: string; limit: number; offset: number }
   /** Over the socket only: the messages pinned in a chat, for everyone in it. */
@@ -457,6 +458,7 @@ export function parseCommand(value: Record<string, unknown>): Command {
         limit: integer(value.limit ?? 20, 1, 100),
         offset: integer(value.offset ?? 0, 0, Number.MAX_SAFE_INTEGER),
       };
+    case 'calls':
     case 'starred':
       return {
         command: value.command,

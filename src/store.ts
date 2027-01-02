@@ -99,6 +99,7 @@ import type {
   StoreRecords,
   UnreadMarker,
 } from './store-types.js';
+import { Calls } from './store-calls.js';
 import { MessagePins } from './store-message-pins.js';
 import { Stars, withoutStar } from './store-stars.js';
 import { withoutOldState } from './relinked-history.js';
@@ -164,6 +165,10 @@ export class Store {
     halves: (jid) => this.contacts.halves(jid),
     visibleMessage: (message) => this.stored.visibleMessage(message),
     deletion: (key) => this.stored.deletion(key),
+  });
+  readonly calls = new Calls({
+    ...this.records,
+    halves: (jid) => this.contacts.halves(jid),
   });
   readonly messagePins = new MessagePins({
     ...this.records,
