@@ -98,9 +98,9 @@ test('contract differences name the field', () => {
 });
 
 test('verify picks what a change can break', () => {
-  const none = { cli: false, tui: false, desktop: false, rust: false };
-  assert.deepEqual(areas(['docs/README.md', 'apps/tui/README.md']), none);
-  assert.deepEqual(areas(['src/store.ts']), { ...none, cli: true, tui: true });
+  const none = { cli: false, desktop: false, rust: false };
+  assert.deepEqual(areas(['docs/README.md', 'apps/desktop/README.md']), none);
+  assert.deepEqual(areas(['src/store.ts']), { ...none, cli: true });
   assert.deepEqual(areas(['test/cli.test.ts']), { ...none, cli: true });
   assert.deepEqual(areas(['apps/desktop/src/App.tsx']), {
     ...none,
@@ -108,13 +108,12 @@ test('verify picks what a change can break', () => {
   });
   assert.deepEqual(areas(['eslint.shared.mjs']), {
     cli: true,
-    tui: true,
     desktop: true,
     rust: false,
   });
   assert.deepEqual(
     areas(['apps/desktop/crates/fictional-server/tests/cli-shapes.json']),
-    { cli: false, tui: true, desktop: true, rust: true },
+    { cli: true, desktop: true, rust: true },
   );
 });
 

@@ -103,7 +103,7 @@ test('a deleted message has no ticks', () => {
   assert.deepEqual(ticks, [3, null]);
 });
 
-test('kinds follow the terminal interface', () => {
+test('a message is normal, waiting for its content, of the system or hidden', () => {
   const kinds = read(
     { id: 'a' },
     { id: 'b', contentType: null },

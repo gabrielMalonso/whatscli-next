@@ -326,8 +326,6 @@ export function place(
   ]);
 }
 
-// The rules and words below come from the CLI's terminal interface: tui-bubble.ts and tui-parts.ts in apps/tui/src.
-
 /** The `deletion.source` of a message that was deleted only on the account's devices. */
 export const deletedHere = 'messages.delete';
 

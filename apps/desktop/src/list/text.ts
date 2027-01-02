@@ -1,8 +1,4 @@
-/**
- * Text rules of the list. `plainSearch`, `excerpt`, `formatPhone`, `labelName`, `initials`,
- * `rich` and the day labels come from the CLI's terminal interface (`apps/tui/src`, #119),
- * so both say the same thing.
- */
+/** Text rules of the list. */
 import { isPn, whatsApp } from '../conversation/address.ts';
 
 const segments = new Intl.Segmenter('pt-BR');

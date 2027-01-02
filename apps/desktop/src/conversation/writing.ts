@@ -31,8 +31,6 @@ import type { Keep } from './kept.ts';
 import type { Attached } from '../sending/attached.ts';
 import type { SentSound } from '../sending/sent.ts';
 
-// The rules and words below come from the CLI's terminal interface (apps/tui/src).
-
 /** What the runtime takes in one message, in bytes. */
 const longest = 64 * 1024;
 export const tooLong = (text: string): boolean =>

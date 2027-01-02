@@ -7,7 +7,7 @@
 - Keep this a small, generic WhatsApp CLI for agents. Organization rules, approved-contact lists, scheduling, customer records and downstream integrations belong in their own repositories.
 - Use the pinned Baileys API. Do not introduce another SDK abstraction, plugin framework, elaborate drafts system or multiple-account orchestration. `apps/desktop` only shows several runtimes, as a client of each; this rule still holds for the CLI.
 - One account per data directory. Only the runtime owns the WhatsApp connection and writes SQLite; CLI clients use the private Unix socket.
-- Agents that operate WhatsApp use only the CLI. Open or install the terminal interface (`apps/tui`) or the desktop app (`apps/desktop`) only when the person asks for it explicitly.
+- Agents that operate WhatsApp use only the CLI. Open or install the desktop app (`apps/desktop`) only when the person asks for it explicitly.
 - JSON goes to stdout; diagnostics go to stderr. Preserve the distinction between local, partial, unknown and independently observed state.
 - Never derive a telephone number from a LID or address a recipient by display name. Keep identity provenance and ambiguity explicit.
 - Persist an immutable send intent and message ID before invocation. Preserve idempotency across crashes, concurrent calls and restart. Never automatically resend an uncertain intent, except a change of archive, read/unread or chat pin, which the runtime tries again [under fixed stops](docs/decisions.md#chat-state-archive-and-read) (owner approval, 2026-12-29).
@@ -16,7 +16,7 @@
 
 ## Verification, docs, and private state
 
-- Run `pnpm install --frozen-lockfile --ignore-scripts` when dependencies are missing. While you work, run only the tests of what you change: `pnpm test dist/test/<name>.test.js` for the CLI, since a direct `node --test` leaves its folders in `/tmp` (42 from one file). Before a PR, run `pnpm verify` once: it runs every check that the branch can break, in the CLI and both apps, and prints only failures. Repeat one step with `pnpm verify STEP`. Use `pnpm format` for mechanical formatting; keep formatting separate from behavioral changes.
+- Run `pnpm install --frozen-lockfile --ignore-scripts` when dependencies are missing. While you work, run only the tests of what you change: `pnpm test dist/test/<name>.test.js` for the CLI, since a direct `node --test` leaves its folders in `/tmp` (42 from one file). Before a PR, run `pnpm verify` once: it runs every check that the branch can break, in the CLI and the app, and prints only failures. Repeat one step with `pnpm verify STEP`. Use `pnpm format` for mechanical formatting; keep formatting separate from behavioral changes.
 - A bug fix needs a test that fails without it. Run `pnpm prove` and put its result in the PR.
 - Known debt is listed in `eslint-suppressions.json` and `scripts/limits.json`. Those lists only shrink: fix new findings instead of adding them. When a rule is wrong for one line, turn it off there, with its name and the reason. See [checks](CONTRIBUTING.md#what-the-checks-look-for).
 - Update `docs/user/output.md`, `docs/user/agents.md`, and affected `docs/operations/*` or `docs/internals/*` guides in the same PR whenever CLI flags, env vars, compact output shapes, or architecture change.

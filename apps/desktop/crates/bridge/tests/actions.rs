@@ -159,7 +159,7 @@ async fn only_the_listed_actions_reach_the_socket_and_always_name_the_account() 
             "text",
             json!({ "text": "Oi", "mentions": [JID], "all": true }),
         ),
-        // An agent's key, one of the terminal interface, and one that is not unique.
+        // An agent's key, one of the retired terminal interface, and one that is not unique.
         with(send("oi"), "key", json!("agente-1")),
         with(send("oi"), "key", json!(key(1).replace("desktop", "tui"))),
         with(send("oi"), "key", json!("whatscli-desktop-1")),

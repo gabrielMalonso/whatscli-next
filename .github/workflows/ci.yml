@@ -24,7 +24,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       cli: ${{ steps.areas.outputs.cli }}
-      tui: ${{ steps.areas.outputs.tui }}
       desktop: ${{ steps.areas.outputs.desktop }}
     steps:
       - name: Check out the merge result and its base
@@ -49,51 +48,10 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           case "$GITHUB_EVENT_NAME" in
-            workflow_dispatch) printf '%s\n' cli=true tui=true ;;
+            workflow_dispatch) echo cli=true ;;
             push) node scripts/verify.ts --areas "$BEFORE" ;;
             *) node scripts/verify.ts --areas HEAD^1 ;;
           esac >> "$GITHUB_OUTPUT"
-
-  tui:
-    name: Terminal interface
-    needs: changes
-    if: needs.changes.outputs.tui == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - &checkout
-        name: Check out code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - *node
-
-      - &pnpm
-        name: Set up pnpm from packageManager
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-
-      - name: Install the CLI's dependencies, which it compiles with
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
-      - name: Install its own dependencies
-        run: pnpm --dir apps/tui install --frozen-lockfile --ignore-scripts
-
-      - name: Lint
-        run: pnpm --dir apps/tui lint
-
-      - name: Find unused code
-        run: pnpm --dir apps/tui knip
-
-      - name: Check formatting
-        run: pnpm --dir apps/tui format:check
-
-      # Its build checks the types too: it is the same compiler, with the same settings.
-      - name: Build and test offline fixtures
-        run: pnpm --dir apps/tui test
-
-      - name: Compare the CLI's responses with the desktop app's copy
-        run: pnpm health:contract
 
   desktop:
     name: App
@@ -106,9 +64,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - *checkout
+      - &checkout
+        name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - *node
-      - *pnpm
+
+      - &pnpm
+        name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
 
       - &install
         name: Install dependencies
@@ -158,6 +124,9 @@ jobs:
       - name: Check the size of help and compact responses
         run: pnpm health:tokens
 
+      - name: Compare the CLI's responses with the desktop app's copy
+        run: pnpm health:contract
+
       - name: Verify final build
         run: pnpm verify:build
 
@@ -202,7 +171,7 @@ jobs:
   # The one job that can stand for all of them in branch protection.
   all:
     name: All checks
-    needs: [changes, tui, desktop, sdk, verify, tests]
+    needs: [changes, desktop, sdk, verify, tests]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -214,5 +183,5 @@ jobs:
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$NEEDS" | jq -e '
             all(.changes, .sdk, .verify, .tests; .result == "success") and
-            all(.tui, .desktop; .result | IN("success", "skipped"))
+            (.desktop.result | IN("success", "skipped"))
           ' > /dev/null

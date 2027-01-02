@@ -2,7 +2,6 @@
   "newFileLines": 800,
   "lines": {
     "apps/desktop/crates/fictional-server/src/lib.rs": 1100,
-    "apps/tui/src/tui-model.ts": 1400,
     "src/runtime.ts": 1300,
     "src/store.ts": 2400
   },

@@ -1,6 +1,6 @@
 import type { Filter } from './model.ts';
 
-/** What each one asks for, with the terminal interface's rule: unknown stays in the main list. */
+/** What each one asks for, where unknown stays in the main list. */
 export const queries = {
   all: { archived: 'not-true' },
   unread: { archived: 'not-true', unread: true },

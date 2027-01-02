@@ -2,7 +2,7 @@
 
 ## Goal
 
-One light window to follow and answer several WhatsApp accounts, which agents also operate through the CLI. It should show what WhatsApp Web shows and do what the CLI's [terminal interface](../../tui/README.md) does, use far less memory than one WhatsApp Web tab per account, and be easy to change.
+One light window to follow and answer several WhatsApp accounts, which agents also operate through the CLI. It should show what WhatsApp Web shows, use far less memory than one WhatsApp Web tab per account, and be easy to change.
 
 ## Decisions (owner, 2026-12-28)
 
@@ -22,7 +22,7 @@ One light window to follow and answer several WhatsApp accounts, which agents al
 - **Archiving, marking read or unread and pinning a chat show at once** (owner, 2026-12-29; the owner has not reviewed this text yet), as in WhatsApp Web, before the runtime answers. The owner accepts that a chat leaves at once and, now and then, comes back with a notice. This is only for these three and the heart below: an edit, a deletion, a reaction, a star and a pinned message still wait for the runtime ([details](conversation.md#menus)).
 - **The heart of a sticker lights at once** (owner, 2026-12-29; the owner has not reviewed this text yet), in the conversation and in the panel, and goes back with a notice when WhatsApp refuses it or nobody knows. It changes the favorites of WhatsApp, the same as on the phone, and sends nothing to anybody ([details](conversation.md#favorite-stickers)).
 - **A sticker that has a sound plays it on a click** (asked for by the owner on 2026-12-29, who saw it in a sample; the owner has not reviewed this text yet). The picture and the sound begin together, as one thing. It goes with its sound, and without it only when the person says so ([details](conversation.md#stickers-with-a-sound)).
-- **Opening a chat marks it read** (owner, 2026-12-29; the owner has not reviewed this text yet), as in WhatsApp, once the person has it in front of them, and without a word. Before, opening marked nothing. One marked unread by hand stays so while it is open, and nothing is tried again by itself ([rule](conversation.md#what-opening-a-chat-reads)). In "Não lidas" the open chat stays until another is opened. The CLI, the agents and the terminal interface go on marking nothing.
+- **Opening a chat marks it read** (owner, 2026-12-29; the owner has not reviewed this text yet), as in WhatsApp, once the person has it in front of them, and without a word. Before, opening marked nothing. One marked unread by hand stays so while it is open, and nothing is tried again by itself ([rule](conversation.md#what-opening-a-chat-reads)). In "Não lidas" the open chat stays until another is opened. The CLI and the agents go on marking nothing.
 - **Voice messages are recorded in the app** (owner, 2026-12-29; the owner has not reviewed this text yet), in memory only, with pause and a way to hear them before they go. One never moves to another chat or account, and the microphone is open only while it records or the settings show its level ([details](conversation.md#voice-messages)).
 - **“Todas” shows every account in one list, and joins nothing.** Each chat stays in the account that got it, and the answer leaves by that one ([decision](../../../docs/decisions.md)).
 - **What was written and did not go outlives the app** (owner, 2026-12-30; the owner has not reviewed this text yet), in a private file of this computer, only the text. As the app opens it is back in its box, and nothing leaves by itself ([details](conversation.md#what-was-written-outlives-the-app)).
@@ -98,7 +98,7 @@ The last two look the same, because a line of words brings some space of its own
 
 - **Bridge** (`crates/bridge`, Rust, no Tauri dependency): accounts, the system's `ssh` forwarding each control socket, the newline JSON protocol, the allowed commands, media files.
 - **Shell** (`src-tauri`): window, permissions, commands and events over the bridge.
-- **Interface** (`src`, React and TypeScript): accounts, chat list and conversation. List rules, guards and wording follow the terminal interface.
+- **Interface** (`src`, React and TypeScript): accounts, chat list and conversation.
 - **Fictional server** (`crates/fictional-server`): answers the same socket commands with invented accounts, for development, tests and screenshots.
 
 ### A new window

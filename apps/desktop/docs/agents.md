@@ -4,7 +4,7 @@ The robot at the foot of the list, beside the settings, opens what agents did in
 
 ## Who is an agent
 
-Every request in the journal of a runtime has a key, and the app and the terminal interface begin theirs with `whatscli-desktop-` and `whatscli-tui-`. Those are of the person; all others are of agents. The key does not say which agent it was, and nothing says who only read, so the page does not either.
+Every request in the journal of a runtime has a key, and the app begins its own with `whatscli-desktop-`. The terminal interface, retired on 2027-01-02, began them with `whatscli-tui-`, and what was sent from it is still in the journals. Those are of the person; all others are of agents. The key does not say which agent it was, and nothing says who only read, so the page does not either.
 
 One reader, `src/agents/journal.ts`, goes through the journal once for each account. The page, "Do agente" in the list and the outline of a message in the conversation all come from it.
 
@@ -26,7 +26,7 @@ What comes shows at once at the top of the page. Further down, nothing that come
 
 "Precisa de você" stands first, each field with one word, and puts an amber dot on the robot:
 
-- **Não confirmada**: a message that WhatsApp refused, that was never sent, or whose fate is unknown for more than a minute, or ten for a file. The same rule as in the [terminal interface](../../tui/README.md): one that left, and that WhatsApp did not answer yet, keeps the clock. It asks for 7 days, or until the person opens it from here. Nothing sends it again.
+- **Não confirmada**: a message that WhatsApp refused, that was never sent, or whose fate is unknown for more than a minute, or ten for a file. One that left, and that WhatsApp did not answer yet, keeps the clock. It asks for 7 days, or until the person opens it from here. Nothing sends it again.
 - **Respondeu**: the person wrote after the agent, and the chat is still unread. It leaves when the chat is read, anywhere. Groups never ask, as in "Esperando você" of the list. It looks at the 100 newest unread chats of each account.
 
 Both come from who wrote and from the state of the message, never from what it says.

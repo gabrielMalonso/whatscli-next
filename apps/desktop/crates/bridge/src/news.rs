@@ -1,6 +1,6 @@
-//! What just arrived and must be notified, and how many chats are unread. It follows the
-//! terminal interface's rules (`apps/tui/src/tui-notify.ts` and `tui-arrivals.ts`), with one
-//! notification for each chat. It only reads, and only when a journal moves.
+//! What just arrived and must be notified, and how many chats are unread: only what a person
+//! wrote just now, in a chat of the main list, with one notification for each chat
+//! (`docs/notifications.md`). It only reads, and only when a journal moves.
 
 use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;

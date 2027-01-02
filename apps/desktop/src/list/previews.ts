@@ -1,7 +1,4 @@
-/**
- * What a row says about the last message. `latestReaction` and the wording come from the
- * CLI's terminal interface (`apps/tui/src`, #119).
- */
+/** What a row says about the last message. */
 import {
   deletedHere,
   isOnce,

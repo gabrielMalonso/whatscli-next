@@ -1,5 +1,5 @@
 /**
- * Rules that the CLI, the terminal interface and the desktop app share. Each one stops a mistake
+ * Rules that the CLI and the desktop app share. Each one stops a mistake
  * that the compiler accepts. The messages written here say what to do instead, for a person or
  * an agent.
  * A second `no-restricted-syntax` replaces the first one, so each block lists all it needs.
