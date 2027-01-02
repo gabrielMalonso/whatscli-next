@@ -42,6 +42,8 @@ export function Frame({
   const first = useRef(small);
   /** Whether the press was on something. Let go beside it, as the line of a video, it closes nothing. */
   const pressed = useRef(false);
+  /** Until a first click here: of two in a row, the one before can be what opened this. */
+  const opening = useRef(true);
   useEffect(() => {
     // Not on what leaves for the conversation, which comes first.
     close.current!.focus();
@@ -65,6 +67,12 @@ export function Frame({
       onClose={onClose}
       onPointerDown={({ target }) => {
         pressed.current = (target as Element).closest(taken) !== null;
+      }}
+      onClickCapture={(event) => {
+        opening.current &&= event.detail > 1;
+        // A photo counts its clicks by itself: see `enlarge.ts`.
+        if (opening.current && !(event.target as Element).matches('figure img'))
+          event.stopPropagation();
       }}
       onClick={(event) => {
         if (pressed.current || (event.target as Element).closest(taken)) return;

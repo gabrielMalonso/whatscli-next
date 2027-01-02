@@ -477,6 +477,55 @@ scenario(
 );
 
 scenario(
+  'a second click on play neither pauses the video that it opened nor closes it',
+  async (world) => {
+    const page = await world.open();
+    await page.resize(1200, 900);
+    await openChat(page, chat);
+    await page.find('button', 'Tocar o vídeo');
+    // The same one as above.
+    const start = (await page.all('button', 'Tocar o vídeo')).at(-2)!;
+    const time = () =>
+      page.run(() => {
+        const video = document.querySelector<HTMLVideoElement>('.viewer video');
+        return video && !video.paused ? video.currentTime : 0;
+      });
+    // Below where the video opens, a click closes it.
+    const [x, y] = await page.run((start) => {
+      const middle = () => {
+        const { left, top, width, height } = start.getBoundingClientRect();
+        return [left + width / 2, top + height / 2] as const;
+      };
+      document.querySelector('.area')!.scrollTop += middle()[1] - 745;
+      return middle();
+    }, start);
+    await page.drawn();
+    await page.clickAt(Math.round(x), Math.round(y), 2);
+    await until('the video to play', async () => (await time()) > 1);
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
+    // One that comes once it plays. By hand: the two of the driver are faster than that, and one
+    // after a wait can be too late to be the second of two.
+    await page.clickOn(start);
+    await until('the video to play again', async () => (await time()) > 0);
+    await page.run(() =>
+      document
+        .querySelector('.viewer video')!
+        .dispatchEvent(new MouseEvent('click', { detail: 2, bubbles: true })),
+    );
+    await until('the video to go on', async () => (await time()) > 2);
+
+    // Each click of its own still pauses it, or plays it.
+    await page.clickAt(600, 400);
+    await until('the pause', async () => (await time()) === 0);
+    await page.clickAt(600, 400);
+    await until('the video again', async () => (await time()) > 0);
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
+  },
+);
+
+scenario(
   'a video that the player refuses is tried again without another download, and then offers a way out',
   async (world) => {
     const page = await world.open();
