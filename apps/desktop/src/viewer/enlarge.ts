@@ -83,8 +83,22 @@ export const stepOf = ({
 const closer = 2.5;
 /** How far the mouse goes, in px, before a click is a drag. */
 const slack = 3;
+/** And how far a hand shakes, in px, in one of two clicks on a photo that follows the mouse. */
+const shake = 8;
 /** The wheel goes on by itself for a while: this long without it, in ms, starts another turn. */
 const pauseMs = 60;
+
+/** Whether the last click on the photo, or on its preview, waits for a second one. */
+export type Waits = { current: boolean };
+/**
+ * Whether a click is the second of two. Each two in a row are, also when more came before them,
+ * as the one that opened the photo: WebKit says `dblclick` only of the first two.
+ */
+export function isSecond(waits: Waits, { detail }: { detail: number }) {
+  const second = detail > 1 && waits.current;
+  waits.current = !second;
+  return second;
+}
 
 export type Zoom = {
   /** So many times as large, around the middle; 0 is the size that fits. */
@@ -158,7 +172,11 @@ export function hearZoom(
  * the photo, and writes in `percent` how large it is, so nothing is rendered while it moves.
  * `grow.ts` takes it back to the conversation from wherever it is.
  */
-export function enlarge(photo: HTMLImageElement, percent: HTMLElement): Zoom {
+export function enlarge(
+  photo: HTMLImageElement,
+  percent: HTMLElement,
+  waits: Waits,
+): Zoom {
   const listening = new AbortController();
   const { signal } = listening;
   const enlarged = new Enlarged(photo, percent);
@@ -174,7 +192,7 @@ export function enlarge(photo: HTMLImageElement, percent: HTMLElement): Zoom {
   };
   viewer.addEventListener('cancel', onCancel, { signal, capture: true });
 
-  followMouse(photo, viewer, enlarged, signal);
+  followMouse(photo, viewer, enlarged, waits, signal);
   const observer = new ResizeObserver(() => enlarged.move(0, 0, true));
   observer.observe(photo.parentElement!);
   return {
@@ -192,23 +210,22 @@ function followMouse(
   photo: HTMLImageElement,
   viewer: HTMLDialogElement,
   enlarged: Enlarged,
+  waits: Waits,
   signal: AbortSignal,
 ): void {
   /** Where the button went down, and where it is now. */
   let from: Point | null = null;
   let last: Point | null = null;
-  let dragged = false;
-  /** The first of the two clicks can be the one that opened the photo. */
-  let wasClicked = false;
+  /** How far it went from there, in px. */
+  let far = 0;
   const onMouseDown = (event: MouseEvent) => {
-    const { button, ctrlKey, detail, target, clientX: x, clientY: y } = event;
+    const { button, ctrlKey, target, clientX: x, clientY: y } = event;
     from = null;
-    dragged = false;
+    far = 0;
     if (button !== 0 || ctrlKey) return;
     if ((target as Element).closest('button, header, .bar, .others, .toasts'))
       return;
     from = last = { x, y };
-    if (detail === 1) wasClicked = target === photo;
     if (!enlarged.isOn) return;
     // Neither the system's own drag of a picture, nor a selection.
     event.preventDefault();
@@ -219,12 +236,13 @@ function followMouse(
     if (!from || !last) return;
     if (!(buttons & 1)) return letGo();
     const held = viewer.hasAttribute('data-held');
-    if (!dragged) {
-      if (Math.hypot(x - from.x, y - from.y) <= slack) return;
-      dragged = true;
-      if (held) enlarged.stop();
+    const begins = far <= slack;
+    far = Math.max(far, Math.hypot(x - from.x, y - from.y));
+    if (far <= slack) return;
+    if (held) {
+      if (begins) enlarged.stop();
+      enlarged.move(last.x - x, last.y - y, true);
     }
-    if (held) enlarged.move(last.x - x, last.y - y, true);
     last = { x, y };
   };
   const letGo = () => {
@@ -235,16 +253,15 @@ function followMouse(
   window.addEventListener('mouseup', letGo, { signal });
   signal.addEventListener('abort', letGo);
   const onClick = (event: MouseEvent) => {
+    if (event.target !== photo || (enlarged.isOn && far > shake))
+      waits.current = false;
+    else if (isSecond(waits, event))
+      enlarged.zoomTo(enlarged.isOn ? 1 : closer, event);
     // Also the one that `titlebar.ts` sends later. One on a button is of a key.
-    if (dragged && !(event.target as Element).closest('button'))
+    if (far > slack && !(event.target as Element).closest('button'))
       event.stopPropagation();
   };
   viewer.addEventListener('click', onClick, { signal, capture: true });
-  const onDoubleClick = (event: MouseEvent) => {
-    if (event.target !== photo || !wasClicked || dragged) return;
-    enlarged.zoomTo(enlarged.isOn ? 1 : closer, event);
-  };
-  viewer.addEventListener('dblclick', onDoubleClick, { signal });
 }
 
 /** An open photo, which follows the size and the place that the person gives it. */

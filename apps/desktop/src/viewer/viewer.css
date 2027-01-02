@@ -31,8 +31,13 @@
     justify-items: center;
   }
 
-  /* The bar has its place also where there is none, so that the arrows keep theirs. */
+  /*
+   * The bar has its place also where there is none, so that the arrows keep theirs.
+   * Only a caption can be selected: on a Mac, WebKit looks for words in a photo, and once it found
+   * some, two clicks would select all of it.
+   */
   &[open]:not(.reading) {
+    user-select: none;
     grid-template-rows:
       auto minmax(0, 1fr)
       calc(var(--space-large) + var(--chip) + var(--space) / 2)
@@ -328,7 +333,6 @@
       var(--knob-size) / 2 + var(--part, 0) * (100% - var(--knob-size))
     );
 
-    flex: 0 1 auto;
     width: var(--seek-width);
     min-width: 0;
     height: var(--chip);
@@ -470,11 +474,9 @@
   /* An enlarged photo goes under the buttons, and all of it can be seen. */
   &[data-enlarged] {
     > :is(header, .before, .after) {
-      z-index: 1;
-    }
-
-    > :is(header, .before, .after) {
       --plate: var(--over-photo);
+
+      z-index: 1;
     }
 
     :is(.naming, figcaption),

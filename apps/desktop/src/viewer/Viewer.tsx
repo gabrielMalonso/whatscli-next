@@ -23,7 +23,7 @@ import {
   sightOf,
 } from '../media/look.ts';
 import { Thumbnail, closeOver, useScene } from '../media/scene.tsx';
-import { enlarge } from './enlarge.ts';
+import { enlarge, isSecond } from './enlarge.ts';
 import type { Zoom } from './enlarge.ts';
 import { Film } from './Film.tsx';
 import type { Reel } from './Film.tsx';
@@ -120,6 +120,12 @@ export function Viewer({
       else if (event.key === 'ArrowRight') turn(-1);
     };
     const onPointerDown = () => (tabbedRef.current = false);
+    // WebKit would select the nearest words, those of the caption, in a drag from beside them. Those
+    // of a notice can be selected too. Without an open photo or video this refuses nothing.
+    document.onselectstart = () =>
+      !document.querySelector(
+        '.viewer:not(.reading, :has(:is(figcaption, .quotes):active)):active',
+      );
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('pointerdown', onPointerDown);
     return () => {
@@ -287,13 +293,15 @@ function Large({
   const { url, onError, pending } = useImage(message, true);
   const photo = useRef<HTMLImageElement>(null);
   const frame = useRef<HTMLDivElement>(null);
+  /** The first of two clicks can come before the photo does. */
+  const waits = useRef(false);
   /** One that was already here is there at once. */
   const [shows, setShows] = useState<'later' | 'now' | 'whole'>(
     url ? 'whole' : 'later',
   );
   useEffect(() => {
     if (!url) return;
-    const enlarging = enlarge(photo.current!, percentRef.current!);
+    const enlarging = enlarge(photo.current!, percentRef.current!, waits);
     zoomRef.current = enlarging;
     return () => {
       zoomRef.current = null;
@@ -315,7 +323,7 @@ function Large({
   return (
     <>
       {(!url || shows !== 'whole') && (
-        <div className="room">
+        <div className="room" onClick={(event) => isSecond(waits, event)}>
           <div
             ref={frame}
             className={size ? 'frame sized' : 'frame'}

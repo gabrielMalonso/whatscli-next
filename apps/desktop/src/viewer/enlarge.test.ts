@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as fc from 'fast-check';
 import { mac } from '../conversation/typing.ts';
-import { fitted, mostOf, stepOf, turnOf, within, zoomed } from './enlarge.ts';
+import {
+  fitted,
+  isSecond,
+  mostOf,
+  stepOf,
+  turnOf,
+  within,
+  zoomed,
+} from './enlarge.ts';
 import type { Stage, View } from './enlarge.ts';
 
 /** A photo that fits in a frame, with nothing beside it in one direction. */
@@ -111,4 +119,16 @@ test('the keys of the zoom are of the photo, and the others are not', () => {
     press('0', { ctrlKey: true, metaKey: true }),
   ])
     assert.equal(other, undefined);
+});
+
+test('each two clicks in a row are two, whatever came before them', () => {
+  const of = (...details: number[]) => {
+    const waits = { current: false };
+    return details.map((detail) => isSecond(waits, { detail }));
+  };
+  assert.deepEqual(of(1, 2, 3, 4, 5), [false, true, false, true, false]);
+  // The first one opened the photo, so it was not on it.
+  assert.deepEqual(of(2, 3), [false, true]);
+  // Too late, or in another place.
+  assert.deepEqual(of(1, 1, 2), [false, false, true]);
 });
