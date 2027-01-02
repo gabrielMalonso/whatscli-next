@@ -53,7 +53,7 @@ Every CLI command writes one minified compact JSON object to stdout (diagnostics
 - **`group`**: `data` unchanged, with `communityAnnouncements` (`null` when it is not known) and with [its members](history.md#a-group-group) only with `--members`; their `contact.labels` omit `observedAt`, `source`, and own `jid`.
 - **`media delete-all`**: `data.deletedFiles`, `data.deletedBytes` and `data.deletedProfilePictures` beside the fields of `media status`.
 - **`relink`**: `{relink}`, and with `--cancel` also `cancelled`. `status.data.relink` has the [same value](../operations/runtime.md#linking-the-account-again), and is omitted for an account that is not out (`null` over the socket).
-- **`request`** of a call made by a client of the socket: `operation: {kind: "call", jid}`, `messageId: null`, and `callId`, the `id` of its row in `calls`. Without `callId` nobody was called, and `notSent: "call-failed"` proves it ([calls](../internals/calls.md#the-key)).
+- **`request`** of a call made by a client of the socket: `operation: {kind: "call", jid}`, `messageId: null`, and `callId`, the `id` of its row in `calls`. `notSent: "call-failed"` proves that nobody was called, and `callId` alone proves nothing ([calls](../internals/calls.md#the-key)).
 - **`calls`**: `data` unchanged, an array in which every row has every field: `null` is "not known", and in `outcome` also "not over yet" ([fields](history.md#calls-calls)).
 - **All other commands** (`send*`, `request`, `download`, `media`, `backup`, `events`, `pair`, `observability`): `data` unchanged.
 

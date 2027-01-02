@@ -198,7 +198,7 @@ export type RequestRecord = {
   key: string;
   operation: Operation;
   messageId: string | null;
-  /** Only of a call, committed before its offer leaves: without it, no offer left. */
+  /** Only of a call, committed before its offer leaves. */
   readonly callId?: string;
   readonly route?: SendRoute;
   readonly quote?: QuoteSnapshot;

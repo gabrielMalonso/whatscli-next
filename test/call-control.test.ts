@@ -317,11 +317,56 @@ test('a client declines, also a second call while it is in one', async (t) => {
   );
 });
 
+test('a call that is over by its stanzas is not left open, and can be hung up whatever it is offered as', async (t) => {
+  const f = await open(t, 'answerer');
+  f.client();
+  const again = (id: string, attrs: object, content: BinaryNode[] = []) => {
+    const from = f.network.sides.caller.lid;
+    f.side().receive({
+      tag: 'call',
+      attrs: { from, id: 'again' },
+      content: [
+        {
+          tag: 'offer',
+          attrs: { 'call-id': id, 'call-creator': from, ...attrs },
+          content,
+        },
+      ],
+    });
+  };
+  const talk = async () => {
+    const theirs = await f.phone.place(f.person.replace('0101', '0102'));
+    const row = () =>
+      f.list().then((all) => all.find(({ id }) => id === theirs.id)!);
+    await eventually(async () => (await row())?.state === 'ringing');
+    await f.on('call-answer', theirs.id);
+    await eventually(async () => (await row()).state === 'active');
+    return { theirs, row };
+  };
+  const first = await talk();
+  again(first.theirs.id, {}, [{ tag: 'video', attrs: {} }]);
+  assert.equal((await first.row()).video, true);
+  const over = await f.on('call-hangup', first.theirs.id);
+  assert.equal(over.state, 'ended');
+  await eventually(() => `${first.theirs.status}` === 'ended');
+
+  const second = await talk();
+  again(second.theirs.id, { is_call_ended: '1' });
+  assert.equal((await second.row()).state, 'ended');
+  await eventually(() => `${second.theirs.status}` === 'ended');
+  assert.ok((await f.start()).request.callId);
+});
+
 test('a key calls once, also asked for together and after a restart', async (t) => {
   const f = await open(t, 'caller');
   f.client();
-  const [one, two] = await Promise.all([f.start(), f.start()]);
-  assert.equal(one.request.key, two.request.key);
+  const [one, two, three] = await Promise.all([
+    f.start(),
+    f.start(),
+    f.start(),
+  ]);
+  assert.ok(one.request.callId);
+  assert.deepEqual([two, three], [one, one]);
   assert.equal(f.offers(), 1);
   const [{ id }] = (await f.list()) as [CallView];
   assert.equal((await f.start()).request.callId, id);
@@ -676,7 +721,7 @@ test('neither the journal nor the logs say with whom a call was', async (t) => {
   });
   f.client();
   const rings = incoming(f.phone);
-  const { call } = await f.start();
+  const { call } = await f.start('call-1', f.personPn);
   await (await rings).accept();
   await f.until('active');
   await f.on('call-hangup', call!.id);

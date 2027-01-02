@@ -19,7 +19,7 @@ type Source = {
   /** The same object as the sends, or one key could be used twice at once. */
   sendPreparation: {
     pending: Map<string, Promise<void>>;
-    route: (jid: string) => Promise<SendRoute>;
+    route: (jid: string, isSecret?: boolean) => Promise<SendRoute>;
   };
   validateTarget: (named: string, sending: true) => void;
   calls: Pick<
@@ -40,7 +40,7 @@ export function callStart({
   /** The route of a send, but only a proven one: the engine calls a LID. */
   async function callee(jid: string): Promise<string> {
     if (isLid(jid)) return jid;
-    const route = await sendPreparation.route(jid);
+    const route = await sendPreparation.route(jid, true);
     if (route.status !== 'proven' || store.hasMappingConflict(jid, route.jid))
       refuse(
         'route-unproven',
@@ -48,11 +48,10 @@ export function callStart({
       );
     return route.jid;
   }
-  return async (
+  async function start(
     { key, jid }: Extract<Command, { command: 'call-start' }>,
     state: Execution,
-  ) => {
-    calls.sign();
+  ) {
     const operation = { kind: 'call' as const, jid };
     let peer = jid;
     const request = await perform(
@@ -77,5 +76,15 @@ export function callStart({
     );
     const call = request.callId && store.calls.view(request.callId);
     return { request, call: call || null };
+  }
+  const underWay = new Map<string, Promise<unknown>>();
+  /** Asked for again while it is being made, a call answers once it is known whether its offer left. */
+  return async (...asked: Parameters<typeof start>) => {
+    const [{ key }] = asked;
+    calls.sign();
+    while (underWay.has(key)) await underWay.get(key)!.catch(() => {});
+    const work = start(...asked).finally(() => underWay.delete(key));
+    underWay.set(key, work);
+    return work;
   };
 }

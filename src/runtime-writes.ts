@@ -154,7 +154,8 @@ export function chatWrites({
     peerRecipientAttributes(record.operation.jid, record.route);
   const sendPreparation = {
     pending: new Map<string, Promise<void>>(),
-    async route(jid: string): Promise<SendRoute> {
+    /** `isSecret`: the journal does not tell of it. */
+    async route(jid: string, isSecret = false): Promise<SendRoute> {
       const current = connected();
       let result: Awaited<ReturnType<WASocket['executeUSyncQuery']>>;
       try {
@@ -189,11 +190,12 @@ export function chatWrites({
             'baileys.executeUSyncQuery/lid',
             observedAt,
           );
-          store.event('route-mapping', {
-            pn: jid,
-            lid: entry.lid,
-            source: 'baileys.executeUSyncQuery/lid',
-          });
+          if (!isSecret)
+            store.event('route-mapping', {
+              pn: jid,
+              lid: entry.lid,
+              source: 'baileys.executeUSyncQuery/lid',
+            });
         });
       } catch (cause) {
         throw new CommandError(

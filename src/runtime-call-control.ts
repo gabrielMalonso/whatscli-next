@@ -218,8 +218,10 @@ export function callControl({
           }, CLIENT_GONE_MS);
   }
   /** One-to-one, by voice, live, and of somebody with whom the runtime may speak. */
-  function canRingHere(id: string, { attrs }: BinaryNode): boolean {
+  function canRingHere(id: string, { attrs, content }: BinaryNode): boolean {
     if (!isClientHere() || attrs.offline) return false;
+    // Without its offer, the engine cannot have a call.
+    if (!Array.isArray(content) || content[0]?.tag !== 'offer') return false;
     const call = store.calls.view(id);
     return (
       call?.state === 'offered' &&
@@ -249,6 +251,8 @@ export function callControl({
       const decision = await within(given, STANZA_MS).catch(() => {
         release(on, 'failed');
       });
+      // Written down as over, it must not go on, whatever the engine made of the stanza.
+      if (live?.id === id && viewOf(id).state === 'ended') void hangUp(live);
       return decision ?? bySdk;
     } catch {
       return bySdk;
@@ -386,7 +390,8 @@ export function callControl({
           'call-not-found',
           'No call is known by this ID; nothing was done',
         );
-      if (call.group || call.video)
+      // The other side can offer it again as one of these, and it must still end.
+      if (command !== 'call-hangup' && (call.group || call.video))
         refuse(
           'call-not-supported',
           'Only voice calls between two people can be used here; nothing was done',

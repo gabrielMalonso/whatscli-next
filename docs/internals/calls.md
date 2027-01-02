@@ -174,8 +174,8 @@ Each connection has one handler, of the runtime, and one engine, which loads wit
 ### The key
 
 - **A call is a send.** It has the checks of one: the exact JID, a conversation or a confirmed number, and `--allow-jid`. A number needs the LID that the server proves at that moment; without it nobody is called, where a message would go to the number.
-- **The key is committed before the engine is asked, and the ID before the offer leaves**, in one transaction with the row of the call. So a record without `callId` is proof that nobody was called, and `notSent: "call-failed"` says it.
-- **The same key gives the same record**, asked for together, later or after a restart, and never calls. With `attempt: "uncertain"` and a `callId`, the offer may have left.
+- **The key is committed before the engine is asked, and the ID before the offer leaves**, in one transaction with the row of the call. `notSent: "call-failed"` is the proof that nobody was called. A record without `callId` is that too, but only once nothing can still be making the call: after a restart.
+- **The same key gives the same record**, asked for together, later or after a restart, and never calls. Asked for while the call is being made, it answers when it is known whether the offer left. With `attempt: "uncertain"` and a `callId`, the offer may have left.
 - **A call that is given up before its ID never leaves.** Its engine is closed, so a late offer does not pass for that of the next call.
 
 ### When something fails
@@ -203,6 +203,8 @@ And those of any send, such as `connection-not-open` and `recipient-not-observed
 
 - **Proven only offline**, with two engines and a small UDP server in place of WhatsApp. No real call was made through the runtime.
 - **While it rings here, who calls is not told.** The engine sends `preaccept` only as it answers, where WhatsApp Web sends it with the offer. With the phone off, who calls may not hear it ring. It belongs with [connecting while it rings](#work).
+- **An answer that is still connecting is not taken back at once.** The engine gives the call only after it dialed, in up to 5 s, and the other side hears a hang-up then. If the runtime stops before, the other side is not told, and notices by itself.
+- **Giving up a call before it has an ID** closes the engine, and another that rings here at that moment becomes `unknown`.
 - **A call that began before the client came cannot be answered here**: its offer is not kept.
 
 ## Architecture
