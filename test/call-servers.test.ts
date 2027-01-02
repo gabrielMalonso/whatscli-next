@@ -136,13 +136,38 @@ test('servers that do not open are tried three times, and the call does not wait
   servers.close();
 });
 
-test('nothing of a call stays open when it rings for too long', async (t) => {
+test('servers that all fell while it rang are dialed again as soon as somebody waits for one', async (t) => {
   const clock = clockOf(t);
   const { dial, dials } = fakeDialer();
   const servers = openServers(relayNode(PORTS), dial);
+  for (let round = 0; round < 3; round++) {
+    for (const one of dials.slice(round * 3)) one.open();
+    await settled();
+    for (const one of dials.slice(round * 3)) one.events.onClose();
+    clock.tick(1000);
+  }
+  assert.equal(dials.length, 9);
+  const chosen = servers.choose();
+  assert.equal(dials.length, 12);
+  dials[9]!.open();
+  assert.equal(nameOf(await chosen), 'server-0');
+  servers.close();
+});
+
+test('nothing of a call stays open when it rings for too long', async (t) => {
+  const clock = clockOf(t);
+  const { dial, dials } = fakeDialer();
+  let isOver = false;
+  const servers = openServers(
+    relayNode(PORTS),
+    dial,
+    () => {},
+    () => (isOver = true),
+  );
   for (const one of dials) one.open();
   await servers.choose();
   clock.tick(120_000);
+  assert.ok(isOver);
   assert.ok(dials.every(({ isClosed }) => isClosed));
   assert.equal(await servers.choose(), undefined);
 });

@@ -83,7 +83,7 @@ export function withOnly(node: BinaryNode, server: BinaryNode): BinaryNode {
 }
 
 type Offered = { node: BinaryNode; endpoint: RelayEndpoint };
-/** What can be dialed of it, in the order of the engine. */
+/** What can be dialed of it, with the port that the engine prefers first. */
 function serversIn(relay: BinaryNode): Offered[] {
   const children = childrenOf(relay);
   const key = children.find(({ tag }) => tag === 'key');
@@ -270,14 +270,15 @@ export type CallServers = {
 };
 
 /**
- * Connects to the servers of a call at once, and chooses one: the first in the order of the engine,
- * unless another opened well before it. Nothing is sent to any of them. Each choice is told to
- * `onChoice`; there is another one if the server falls before the engine takes it.
+ * Connects to the servers of a call at once, and chooses one: the first in their order, unless another opened well before it. Nothing is sent to any of them. Each choice is told to
+ * `onChoice`; there is another one if the server falls before the engine takes it. When the call
+ * rang for longer than any can, all closes, and `onEnd` tells it.
  */
 export function openServers(
   relay: BinaryNode,
   dial: RelayDialer,
   onChoice: (server: BinaryNode) => void = () => {},
+  onEnd: () => void = () => {},
 ): CallServers {
   const servers = serversIn(relay).map((offered) => ({
     ...offered,
@@ -323,12 +324,15 @@ export function openServers(
     server.dials++;
     const again = () => {
       if (isClosed || isTaken) return;
-      if (server.dials < MOST_DIALS) later(AGAIN_MS, () => connect(server));
+      if (server.dials < MOST_DIALS) later(AGAIN_MS, () => reconnect(server));
       look();
     };
     server.link = link(dial, server.endpoint, again);
     server.link.opened.then(look, again);
   }
+  const reconnect = (server: Server) => {
+    if (server.link?.isClosed()) connect(server);
+  };
   const stop = (kept?: Server) => {
     for (const timer of timers) clearTimeout(timer);
     timers.clear();
@@ -342,13 +346,22 @@ export function openServers(
     giveUp?.(new Error('This call is over'));
   }
   for (const server of servers) connect(server);
-  later(LIFE_MS, close);
+  later(LIFE_MS, () => {
+    close();
+    onEnd();
+  });
 
   return {
     choose: () =>
       new Promise((resolve) => {
         if (isClosed || !servers.length) return resolve(undefined);
         if (chosen && isOpen(chosen)) return resolve(chosen.node);
+        // Now somebody waits: those that were given up are tried again, and at once.
+        for (const server of servers)
+          if (server.link?.isClosed()) {
+            server.dials = 0;
+            connect(server);
+          }
         const wake = (server?: BinaryNode) => {
           waiting.delete(wake);
           clearTimeout(limit);

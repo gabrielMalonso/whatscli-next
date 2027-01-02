@@ -280,7 +280,10 @@ export function callControl({
       // Written down as over, it must not go on, whatever the engine made of the stanza.
       if (store.calls.view(id)?.state === 'ended') {
         if (live?.id === id) void hangUp(live);
-        else forget(on, id);
+        else {
+          on.ringing.delete(id);
+          forget(on, id);
+        }
       }
       return decision ?? bySdk;
     } catch {

@@ -128,19 +128,28 @@ export async function createCallEngine(
     void view.sendNode({ tag: 'call', attrs, content: [action] }).catch(ignore);
     return action;
   }
-  function connect(call: Kept, relay: BinaryNode | undefined): void {
+  function connect(
+    id: string,
+    call: Kept,
+    relay: BinaryNode | undefined,
+  ): void {
     const { offer } = call;
     if (!relay || isClosed) return;
-    call.servers = openServers(relay, dial, (server) => {
-      // Of a call made here, the engine says it.
-      if (offer) tell(offer, 'relaylatency', [latencyOf(server)]);
-    });
+    call.servers = openServers(
+      relay,
+      dial,
+      (server) => {
+        // Of a call made here, the engine says it.
+        if (offer) tell(offer, 'relaylatency', [latencyOf(server)]);
+      },
+      () => forget(id),
+    );
   }
   /** The confirmation of an offer, with only the server that was chosen. */
   async function chooseFor(id: string, ack: BinaryNode) {
     const call = kept.get(id);
     if (!call) return undefined;
-    connect(call, relayIn(ack));
+    connect(id, call, relayIn(ack));
     const server = await call.servers?.choose();
     if (kept.get(id) !== call) return undefined;
     return server ? withOnly(ack, server) : ack;
@@ -163,6 +172,8 @@ export async function createCallEngine(
           const taken = servers?.take(endpoint, events);
           if (taken) return taken;
         }
+        // Given up as its answer left: nothing could stop this dial.
+        if (!kept.size) return Promise.reject(new Error('This call is over'));
         return dial(endpoint, events);
       },
     });
@@ -191,13 +202,13 @@ export async function createCallEngine(
           { tag: 'capability', attrs: { ver: '1' }, content: CAPABILITY },
         ]);
         const isAnother = [...kept.values()].some(({ servers }) => servers);
-        if (isNext && !isAnother) connect(call, relayIn(call.offer));
+        if (isNext && !isAnother) connect(id, call, relayIn(call.offer));
       },
       async answer(incoming) {
         const { id } = incoming;
         const call = kept.get(id);
         if (!call?.offer) return incoming.accept();
-        if (!call.servers) connect(call, relayIn(call.offer));
+        if (!call.servers) connect(id, call, relayIn(call.offer));
         const server = await call.servers?.choose();
         if (server && kept.get(id) === call) {
           // It takes the server from the offer, and this is how WhatsApp itself would change it.
