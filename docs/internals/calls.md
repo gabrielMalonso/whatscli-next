@@ -101,8 +101,8 @@ It is a month old. So its version is exact, its update is never automatic, and o
 
 `createCallEngine(sock)`, in [call-engine.ts](../../src/call-engine.ts), loads both packages and gives back the manager of calls of that socket. Nothing else in `src/` may import them, and it does so only when it is called: `pnpm health` refuses anything else. The runtime does not call it yet, which is for pull request 3.
 
-- **The handler of `<call>` stanzas changes hands in it**: the engine takes the place of whoever had it.
-- **It refuses before a call begins.** The engine looks for its native file only as it dials, so this module loads that first. When it or the WebAssembly does not load, the error is `PRECONDITION_FAILED` with `details.reason: "calls-unavailable"`, which goes to a client as any other refusal. The socket is then as before, without a handler.
+- **The handler of `<call>` stanzas changes hands in it**: the engine takes the place of whoever had it. Wait for `destroy()` of one before making another on the same socket: one that ends later takes out the handler of the new one.
+- **It refuses before a call begins.** The engine looks for its native file only as it dials, so this module loads that first. When it or the WebAssembly does not load, the error is `PRECONDITION_FAILED` with `details.reason: "calls-unavailable"`, which goes to a client as any other refusal. The socket is then without a handler, and the SDK confirms the calls by itself.
 - **Its log is off**, and its errors come only by the `error` event of the manager: listen to it, and never pass its text on.
 - **Where it goes**: in a clone, in the [bundle](../operations/release.md#the-engine-of-calls) and in [the app](../../apps/desktop/docs/disk-image.md#what-it-asks-of-macos), whose native file is signed with it.
 
@@ -175,4 +175,5 @@ Two that go together do not change the same file of the runtime at length: the c
 
 ## Questions open
 
+- Whether OpenSSL 1.1.1w is acceptable in the native file for Linux, before pull request 3 uses it. That line of OpenSSL no longer gets public corrections, and it handles DTLS with the media servers. The file for macOS has 3.6.3.
 - Whether WhatsApp limits or blocks an account that calls from here. No report was found, which proves nothing. The first weeks are with the accounts of the owner, by hand.

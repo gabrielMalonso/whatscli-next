@@ -6,10 +6,13 @@ libstdc++ and libgcc, which the GCC Runtime Library Exception lets go with any p
 ## Source code under the Mozilla Public License 2.0
 
 node-datachannel, libdatachannel and libjuice are under the Mozilla Public License 2.0, which is
-above, with node-datachannel. Nothing of them was changed here. Anybody can get their source:
+above, with node-datachannel. The native file is the one that its authors publish: in the app
+for macOS only its signature is another. Of the JavaScript of node-datachannel, `scripts/bundle.ts`
+of whatscli-next changes one line, the one that looks for the native file. Anybody can get the source of all of it:
 
 - node-datachannel 0.33.6: https://github.com/murat-dogan/node-datachannel/tree/v0.33.6
 - libdatachannel 0.24.6: https://github.com/paullouisageneau/libdatachannel/tree/v0.24.6
+- the changed line: https://github.com/gabrielMalonso/whatscli-next/blob/main/scripts/bundle.ts
 - libjuice: https://github.com/paullouisageneau/libjuice/tree/b89c792e3612faf2f12cf35bcc56857313a06be3
 
 ## OpenSSL 3.6.3, on macOS

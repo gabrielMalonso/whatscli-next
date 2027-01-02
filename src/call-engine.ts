@@ -6,10 +6,11 @@ import { CommandError } from './errors.js';
 /**
  * Loads the engine of calls and joins it to one socket: the only module that knows `baileys-voip`.
  * From here on the engine sees every `<call>` stanza of that socket, in place of the handler that
- * was there. Listen to its `error`, which goes nowhere else, and `destroy()` it before another.
+ * was there. Listen to its `error`, which goes nowhere else, and wait for its `destroy()` before
+ * another on the same socket: one that ends later would take out the handler of the new one.
  *
  * Nothing of it is loaded before this. Where its native file or its WebAssembly does not load, this
- * refuses with the reason `calls-unavailable`, and the socket is as before.
+ * refuses with the reason `calls-unavailable`, and leaves the socket without a handler.
  */
 export async function createCallEngine(
   sock: WASocket,
