@@ -237,23 +237,29 @@ test('more calls than a page that came meanwhile leave no gap', async () => {
 });
 
 test('a day of the past can begin with a call, and has none of the newer ones', async () => {
-  const { history, shown } = runtime(1000, [
-    callRow('recent', 990 * 60 + 1),
-    callRow('there', 300 * 60 + 1),
-    callRow('before', 100 * 60 + 1),
-  ]);
-  await history.refresh();
-  assert.equal(shown().includes('there'), false);
-  goSince(history, base + 300 * 60 + 1);
-  await settle();
-  assert.equal(history.snapshot().hasNewer, true);
-  assert.equal(history.snapshot().target?.key, 'call there');
-  const rows = shown();
-  assert.equal(rows[rows.indexOf('there') - 1], 'm300');
-  assert.equal(rows[rows.indexOf('there') + 1], 'm301');
-  assert.equal(rows.includes('recent'), false);
-  history.present();
-  assert.equal(shown().includes('recent'), true);
+  // The second reaches the newest messages that are loaded, so both become one list.
+  for (const [after, isFar] of [
+    [300, true],
+    [850, false],
+  ] as const) {
+    const { history, shown } = runtime(1000, [
+      callRow('recent', 990 * 60 + 1),
+      callRow('there', after * 60 + 1),
+      callRow('before', 100 * 60 + 1),
+    ]);
+    await history.refresh();
+    assert.equal(shown().includes('there'), false);
+    goSince(history, base + after * 60 + 1);
+    await settle();
+    assert.equal(history.snapshot().hasNewer, isFar);
+    assert.equal(history.snapshot().target?.key, 'call there');
+    const rows = shown();
+    assert.equal(rows[rows.indexOf('there') - 1], `m${after}`);
+    assert.equal(rows[rows.indexOf('there') + 1], `m${after + 1}`);
+    assert.equal(rows.includes('recent'), !isFar);
+    history.present();
+    assert.equal(shown().includes('recent'), true);
+  }
 });
 
 test('the made-up message of a call is found as the call', async () => {

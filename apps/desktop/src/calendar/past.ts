@@ -189,7 +189,7 @@ export function goSince(history: History, from: number): void {
     // The day can begin with one, which shows once what is before it is here too.
     if (await history.beginsWithCall(from)) {
       if (!isWanted()) return undefined;
-      await history.past?.more('hasOlder');
+      await (history.past ?? history).more('hasOlder');
     }
     if (!isWanted()) return undefined;
     while (!first() && history.past) {
