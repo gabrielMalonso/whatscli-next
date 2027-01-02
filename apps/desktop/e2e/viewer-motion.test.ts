@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { chooseDocuments } from './support/files.ts';
 import { goTo, messageWith, openChat } from './support/conversation.ts';
-import type { Page } from './support/page.ts';
+import type { Element, Page } from './support/page.ts';
 import { book } from './support/pdf.ts';
 import { scenario } from './support/scenario.ts';
 import { until } from './support/until.ts';
@@ -418,38 +418,62 @@ scenario(
 );
 
 scenario(
-  'a video goes back to its card with the frame that it had, and leaves nothing',
+  'a video grows from its message and goes back to it with the frame that it had, and leaves nothing',
   async (world) => {
     slowly(world);
     const page = await world.open();
     await page.resize(1200, 900);
-    const row = await goTo(page, chat, 'O passeio de balão, inteiro');
-    await page.click('button', /^Abrir Passeio de balão\.webm/, row);
-    await page.find('dialog', 'Vídeo');
-    await until('the video to play', () =>
-      page.run(() => {
-        const video = document.querySelector<HTMLVideoElement>('.viewer video');
-        return !!video && video.currentTime > 0.2;
-      }),
+    await page.run(() =>
+      document.addEventListener(
+        'animationstart',
+        ({ target, animationName }) => {
+          if ((target as HTMLElement).matches('.viewer .frame'))
+            document.body.dataset.grew = animationName;
+        },
+      ),
     );
-    const { colors, size } = await page.run(() => {
-      document
-        .querySelector('.viewer')!
-        .dispatchEvent(new Event('cancel', { cancelable: true }));
-      const canvas = document.querySelector<HTMLCanvasElement>(
-        '.photo-leaves > canvas',
-      )!;
-      const { width, height } = canvas;
-      const { data } = canvas
-        .getContext('2d')!
-        .getImageData(0, 0, width, height);
-      return {
-        colors: new Set(new Uint32Array(data.buffer)).size,
-        size: width * height,
-      };
-    });
-    assert.ok(colors > 10, `${colors}`);
-    assert.ok(size <= 1200 * 900);
-    await isAlone(page);
+    const opens = async (name: RegExp, row: Element) => {
+      await page.run(() => delete document.body.dataset.grew);
+      await page.click('button', name, row);
+      await page.find('dialog', 'Vídeo');
+      await until('the video to play', () =>
+        page.run(() => {
+          const video =
+            document.querySelector<HTMLVideoElement>('.viewer video');
+          return !!video && video.currentTime > 0.2;
+        }),
+      );
+      assert.match(
+        (await page.run(() => document.body.dataset.grew)) ?? '',
+        /grow/,
+      );
+      const { colors, size, lands } = await page.run(() => {
+        document
+          .querySelector('.viewer')!
+          .dispatchEvent(new Event('cancel', { cancelable: true }));
+        const canvas = document.querySelector<HTMLCanvasElement>(
+          '.photo-leaves > canvas',
+        )!;
+        const { width, height } = canvas;
+        const { data } = canvas
+          .getContext('2d')!
+          .getImageData(0, 0, width, height);
+        return {
+          colors: new Set(new Uint32Array(data.buffer)).size,
+          size: width * height,
+          lands: canvas.matches('.lands'),
+        };
+      });
+      assert.ok(colors > 10, `${colors}`);
+      assert.ok(size <= 1200 * 900);
+      assert.ok(lands);
+      await isAlone(page);
+    };
+    // From the card of a document, and from a video message.
+    await opens(
+      /^Abrir Passeio de balão\.webm/,
+      await goTo(page, chat, 'O passeio de balão, inteiro'),
+    );
+    await opens(/^Tocar o vídeo/, await messageWith(page, '0:12 · 200 kB'));
   },
 );

@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { size } from '../conversation/message.ts';
 import type { Message } from '../conversation/message.ts';
 import { IconButton } from '../list/IconButton.tsx';
-import { Icon } from '../list/icons.tsx';
 import { duration } from '../media/look.ts';
 import type { Size } from '../media/look.ts';
 import {
@@ -14,8 +12,21 @@ import {
   useFile,
   useScene,
 } from '../media/scene.tsx';
-import { Playing, step, turn } from '../media/Video.tsx';
+import { Playing, Start, turn } from '../media/Video.tsx';
 import { Whole } from './Whole.tsx';
+
+/** How far an arrow goes, in seconds. */
+const step = 5;
+
+/** Where each video was left, in seconds, until the app closes. One that ended begins again. */
+const places = new Map<string, { current: number }>();
+
+function placeOf(account: string, { key, media }: Message) {
+  const id = `${account} ${key}`;
+  const place = places.get(id) ?? { current: 0 };
+  if (!media!.animated) places.set(id, place);
+  return place;
+}
 
 /** What the person does with an open video from outside of it. */
 export type Reel = { play: () => void };
@@ -41,10 +52,10 @@ export function Film({
   tabbedRef: RefObject<boolean>;
   caption: ReactNode;
 }) {
-  const { files } = useScene();
+  const { account, files } = useScene();
   const { key } = message;
   const media = message.media!;
-  const { thumbnail, animated, seconds, bytes } = media;
+  const { thumbnail, animated, seconds } = media;
   const [asked, ask] = useState(start);
   const [broken, setBroken] = useState(false);
   /** Its size as the player found it, which is the one that counts. */
@@ -52,8 +63,8 @@ export function Film({
   const [silent, silence] = useState(false);
   const all = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  /** Where it is, in seconds, for a new try. */
-  const timeRef = useRef(0);
+  /** Where it is, also for a new try. */
+  const [timeRef] = useState(() => placeOf(account, message));
   const file = useFile(message, 'video', asked);
   const url = asked && file?.state === 'ready' ? file.url : null;
   const full = useFull(all, videoRef);
@@ -147,22 +158,7 @@ export function Film({
                 <Whole message={message} />
               </div>
             ) : url ? null : !asked ? (
-              <button
-                type="button"
-                className="start"
-                aria-label={animated ? 'Tocar o GIF' : 'Tocar o vídeo'}
-                onClick={begin}
-              >
-                <Icon name="play" />
-                <span className="size">
-                  {[
-                    animated ? 'GIF' : seconds !== null && duration(seconds),
-                    size(bytes),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </span>
-              </button>
+              <Start media={media} onClick={begin} />
             ) : file?.state === 'failed' ? (
               <Failure
                 failed={file}

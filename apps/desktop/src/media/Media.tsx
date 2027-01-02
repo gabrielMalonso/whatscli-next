@@ -22,7 +22,7 @@ import {
 import type { Scene } from './scene.tsx';
 import { Sound } from './Sound.tsx';
 import { Transcript } from './Transcript.tsx';
-import { Video } from './Video.tsx';
+import { Gif, Video } from './Video.tsx';
 import './media.css';
 import './audio.css';
 
@@ -280,7 +280,11 @@ export function Media({ message }: { message: Message }) {
         </>
       );
     case 'video':
-      return <Video message={message} />;
+      return message.media!.animated ? (
+        <Gif message={message} />
+      ) : (
+        <Video message={message} />
+      );
     case 'document':
       return <Document message={message} />;
     default:

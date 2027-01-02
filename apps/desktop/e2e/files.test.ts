@@ -32,15 +32,15 @@ const downloads = async (
   commands: readonly Command[],
 ): Promise<number> => commands.filter(await isFor(page, row)).length;
 
-/** How far the video in this message is, in seconds, while it plays. */
-const played = (page: Page, row: Element) =>
-  page.run((row) => {
-    const video = row.querySelector('video');
+/** How far the open video is, in seconds, while it plays. */
+const played = (page: Page) =>
+  page.run(() => {
+    const video = document.querySelector<HTMLVideoElement>('.viewer video');
     return video && !video.paused ? video.currentTime : 0;
-  }, row);
+  });
 
 scenario(
-  'a video waits for a click, can be cancelled, and plays in its place',
+  'a video waits for a click, which opens it over the app and plays it, and can be cancelled; a GIF stays in its place',
   async (world) => {
     const page = await world.open();
     const [account] = world.accounts;
@@ -53,20 +53,40 @@ scenario(
     // Only its own: the app brings few at once, and the messages around it have files too.
     const answer = account.holdAnswersTo(await isFor(page, row));
     await page.click('button', /^Tocar o vídeo/, row);
-    await page.see('Carregando…', row);
-    const coming = () => downloads(page, row, account.pending);
-    await until('the request', async () => (await coming()) === 1);
-    await page.click('button', 'Cancelar', row);
-    await page.find('button', /^Tocar o vídeo/, row);
-    // Its answer is held, so only the app can end it.
-    await until('the app to let go of it', async () => (await coming()) === 0);
     // The click brought it whole on screen: from here on nothing moves.
     const place = await placeOf(page, row);
+    const viewer = await page.find('dialog', 'Vídeo');
+    await page.see('Carregando…', viewer);
+    const coming = () => downloads(page, row, account.pending);
+    // Its answer is held, so only the app can end it.
+    const letGo = () =>
+      until('the app to let go of it', async () => (await coming()) === 0);
+    await until('the request', async () => (await coming()) === 1);
+    await page.click('button', 'Cancelar', viewer);
+    await page.find('button', /^Tocar o vídeo/, viewer);
+    await letGo();
+    // Closed before it is all here, it does not come either.
+    await page.click('button', /^Tocar o vídeo/, viewer);
+    await until('another request', async () => (await coming()) === 1);
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
+    await letGo();
     answer();
     await page.click('button', /^Tocar o vídeo/, row);
-    await until('the video to play', async () => (await played(page, row)) > 1);
-    assert.equal(await downloads(page, row, account.commands), 2);
+    await until('the video to play', async () => (await played(page)) > 1);
+    assert.equal(await downloads(page, row, account.commands), 3);
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
+    await page.find('button', /^Tocar o vídeo/, row);
+    assert.equal(await page.run(() => document.querySelector('video')), null);
     await staysAt(page, place);
+
+    const gif = await messageWith(page, 'GIF · ');
+    await page.click('button', 'Tocar o GIF', gif);
+    await until('its player', () =>
+      page.run((gif) => gif.querySelector('video') !== null, gif),
+    );
+    assert.deepEqual(await page.all('dialog', /./), []);
   },
 );
 
@@ -85,7 +105,7 @@ const heard = async (page: Page, row: Element) =>
     await page.find('slider', 'Posição no áudio', row),
   );
 
-/** Clicks, and gives what lets the file come. */
+/** Clicks, and gives what lets the file come. A video says that it comes where it opens. */
 async function ask(
   page: Page,
   account: Account,
@@ -96,7 +116,10 @@ async function ask(
   await page.click('button', name, row);
   await until('what says that it is coming', () =>
     page.run(
-      (row) => row.querySelector('[aria-label="Carregando"]') !== null,
+      (row) =>
+        (document.querySelector('.viewer') ?? row).querySelector(
+          '[aria-label="Carregando"]',
+        ) !== null,
       row,
     ),
   );
@@ -119,6 +142,10 @@ scenario(
         Object.assign(window, { atClick: document.querySelector('video') }),
       ),
     );
+    const song = await songIn(page);
+    (await ask(page, account, 'Tocar', song))();
+    await until('the audio to play', async () => (await heard(page, song)) > 0);
+
     const video = await messageWith(page, '0:12 · 200 kB');
     const answer = await ask(page, account, /^Tocar o vídeo/, video);
     const isTheSame = () =>
@@ -128,98 +155,48 @@ scenario(
       });
     assert.ok(await isTheSame(), 'no player at the click');
     answer();
-    await until(
-      'the video to play',
-      async () => (await played(page, video)) > 0,
-    );
+    await until('the video to play', async () => (await played(page)) > 0);
     assert.ok(await isTheSame(), 'another player plays');
-
-    const song = await songIn(page);
-    (await ask(page, account, 'Tocar', song))();
-    await until('the audio to play', async () => (await heard(page, song)) > 0);
-    assert.equal(await played(page, video), 0);
-
-    const player = await page.run((row) => row.querySelector('video')!, video);
-    await page.clickOn(player);
-    await until('the video again', async () => (await played(page, video)) > 0);
+    await page.press('Escape');
+    await page.gone('dialog', 'Vídeo');
+    // It stopped, and does not go on by itself.
     await page.find('button', 'Tocar', song);
     assert.deepEqual(await page.all('button', 'Pausar', song), []);
   },
 );
 
-scenario(
-  'a video that went out of sight goes on from where it was',
-  async (world) => {
-    const page = await world.open();
-    await openChat(page, chat);
-    // At first the app hears of nothing: neither that it is there nor how far it is.
-    await page.run(() => {
-      document.body.dataset.deaf = '';
-      for (const name of ['loadedmetadata', 'timeupdate'])
-        addEventListener(
-          name,
-          (event) => {
-            if (event.isTrusted && document.body.dataset.deaf !== undefined)
-              event.stopImmediatePropagation();
-          },
-          true,
-        );
-    });
-    const video = await messageWith(page, '0:12 · 200 kB');
-    await page.click('button', /^Tocar o vídeo/, video);
-    await until(
-      'the video to play',
-      async () => (await played(page, video)) > 1,
-    );
-    // WebKit can tell late that it is there, and then it does not go back.
-    const [before, after] = await page.run((row) => {
-      const video = row.querySelector('video')!;
-      const before = video.currentTime;
-      video.dispatchEvent(new Event('loadedmetadata'));
-      delete document.body.dataset.deaf;
-      return [before, video.currentTime] as const;
-    }, video);
-    assert.ok(after >= before, `from ${before} to ${after}`);
-    await until(
-      'the video to go on',
-      async () => (await played(page, video)) > 2,
-    );
-    const region = await page.find('region', 'Mensagens');
-    await until('the video to be let go', async () => {
-      await page.wheel(region, -400);
-      await page.drawn();
-      return page.run(() => document.querySelector('video') === null);
-    });
-    // It never plays from its start, not even until the app hears that WebKit has it.
-    await page.run(() => {
-      const heard: number[] = [];
-      Object.assign(window, { heard });
+scenario('a video that was closed goes on from where it was', async (world) => {
+  const page = await world.open();
+  await openChat(page, chat);
+  const video = await messageWith(page, '0:12 · 200 kB');
+  await page.click('button', /^Tocar o vídeo/, video);
+  await until('the video to play', async () => (await played(page)) > 2);
+  await page.press('Escape');
+  await page.gone('dialog', 'Vídeo');
+  // It never plays from its start, and it moves: WebKit can say that it plays and stay still.
+  await page.run(() => {
+    const heard: number[] = [];
+    Object.assign(window, { heard });
+    for (const name of ['playing', 'timeupdate'])
       addEventListener(
-        'loadedmetadata',
-        (event) => event.stopImmediatePropagation(),
+        name,
+        ({ target }) => {
+          const { paused, readyState, currentTime } =
+            target as HTMLVideoElement;
+          if (!paused && readyState > 1) heard.push(currentTime);
+        },
         true,
       );
-      for (const name of ['playing', 'timeupdate'])
-        addEventListener(
-          name,
-          ({ target }) => {
-            const { paused, readyState, currentTime } =
-              target as HTMLVideoElement;
-            if (!paused && readyState > 1) heard.push(currentTime);
-          },
-          true,
-        );
-    });
-    await page.click('button', /^Tocar o vídeo/, video);
-    const heard = await until('the video again', async () => {
-      const times = await page.run(
-        () => (window as unknown as { heard: number[] }).heard,
-      );
-      return times.length > 2 && times;
-    });
-    assert.ok(Math.min(...heard) > 1.5, `played at ${heard.join(', ')}`);
-  },
-);
+  });
+  await page.click('button', /^Tocar o vídeo/, video);
+  const heard = await until('the video again', async () => {
+    const times = await page.run(
+      () => (window as unknown as { heard: number[] }).heard,
+    );
+    return Math.max(...times) - Math.min(...times) > 1 && times;
+  });
+  assert.ok(Math.min(...heard) > 1.5, `played at ${heard.join(', ')}`);
+});
 
 scenario(
   'of the files that come after the person left the chat, only an audio plays',
@@ -242,6 +219,8 @@ scenario(
     });
     const leave = async (name: string | RegExp, row: Element) => {
       const answer = await ask(page, account, name, row);
+      // What is open over the app has the keys.
+      if (await page.first('dialog', 'Vídeo')) await page.press('Escape');
       await openChat(page, 'Clube do Balão');
       answer();
       await until('the answers', () => account.pending.length === 0);

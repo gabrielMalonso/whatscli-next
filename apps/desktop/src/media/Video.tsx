@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, RefObject } from 'react';
+import type { CSSProperties, RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import type { Message } from '../conversation/message.ts';
+import type { MediaInfo, Message } from '../conversation/message.ts';
 import { size } from '../conversation/message.ts';
 import { Icon } from '../list/icons.tsx';
 import { SaveFile } from './Document.tsx';
@@ -20,8 +20,50 @@ import {
 /** WebKitGTK refuses some good videos of a few MB, and often takes the same bytes the next time. */
 const againAlone = 2;
 
-/** Waits for a click, comes whole, and plays in its place. */
+/** What is to play, until a click: how long and how large it is. */
+export function Start({
+  media: { animated, seconds, bytes },
+  onClick,
+}: {
+  media: MediaInfo;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="start"
+      aria-label={animated ? 'Tocar o GIF' : 'Tocar o vídeo'}
+      onClick={onClick}
+    >
+      <Icon name="play" />
+      <span className="size">
+        {[animated ? 'GIF' : seconds !== null && duration(seconds), size(bytes)]
+          .filter(Boolean)
+          .join(' · ')}
+      </span>
+    </button>
+  );
+}
+
+/** Its still. A click opens it over the app, where it plays. */
 export function Video({ message }: { message: Message }) {
+  const { open } = useScene();
+  const media = message.media!;
+  const style = { '--ratio': ratioOf(media) } as CSSProperties;
+  return (
+    <div className="photo video" style={style}>
+      {media.thumbnail && <Thumbnail base64={media.thumbnail} />}
+      <Start
+        media={media}
+        // Now, so that it has its player while the click lasts.
+        onClick={() => flushSync(() => open(message))}
+      />
+    </div>
+  );
+}
+
+/** Waits for a click, comes whole, and plays in its place, without a sound. */
+export function Gif({ message }: { message: Message }) {
   const { files } = useScene();
   const { key } = message;
   const media = message.media!;
@@ -50,7 +92,7 @@ export function Video({ message }: { message: Message }) {
   const style = {
     '--ratio': ratioOf((!said && found) || media),
   } as CSSProperties;
-  const { thumbnail, animated, seconds, bytes } = media;
+  const { thumbnail } = media;
   // At once, so that the player is made during the click.
   const play = () =>
     flushSync(() => {
@@ -63,7 +105,7 @@ export function Video({ message }: { message: Message }) {
       {!broken && (url || asked === 'play') && (
         <Playing
           url={url || null}
-          gif={animated}
+          gif
           start={asked === 'play'}
           timeRef={timeRef}
           onSize={setFound}
@@ -72,31 +114,14 @@ export function Video({ message }: { message: Message }) {
       )}
       {broken ? (
         <div className="trouble">
-          <span role="status">
-            {animated ? 'O GIF não abriu.' : 'O vídeo não abriu.'}
-          </span>
+          <span role="status">O GIF não abriu.</span>
           <button type="button" onClick={play}>
             Tentar de novo
           </button>
           <SaveFile message={message} />
         </div>
       ) : url ? null : asked === 'no' || file?.state === 'ready' ? (
-        <button
-          type="button"
-          className="start"
-          aria-label={animated ? 'Tocar o GIF' : 'Tocar o vídeo'}
-          onClick={play}
-        >
-          <Icon name="play" />
-          <span className="size">
-            {[
-              animated ? 'GIF' : seconds !== null && duration(seconds),
-              size(bytes),
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </span>
-        </button>
+        <Start media={media} onClick={play} />
       ) : file?.state === 'failed' ? (
         <Failure
           failed={file}
@@ -121,27 +146,7 @@ export function turn(video: HTMLVideoElement): void {
   else video.pause();
 }
 
-/** How far an arrow goes, in seconds. */
-export const step = 5;
-
-/**
- * The keys of a video that a click gave the keyboard to. WebKit does nothing with them on Linux,
- * and where it does, they would work twice.
- */
-function onVideoKey(event: KeyboardEvent<HTMLVideoElement>): void {
-  const video = event.currentTarget;
-  if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
-  if (event.key === ' ') {
-    // Held, it would start and stop it over and over.
-    if (!event.repeat) turn(video);
-  } else if (event.key === 'ArrowLeft') video.currentTime -= step;
-  else if (event.key === 'ArrowRight') video.currentTime += step;
-  else return;
-  event.preventDefault();
-  event.stopPropagation();
-}
-
-/** The player itself, with the controls of the system, or with none for who has a `videoRef`. */
+/** The player itself, without controls. */
 export function Playing({
   url,
   gif,
@@ -157,16 +162,25 @@ export function Playing({
   gif: boolean;
   start: boolean;
   timeRef: { current: number };
-  /** Of who has controls of its own, and the keys with them. */
+  /** Of who has controls for it. */
   videoRef?: RefObject<HTMLVideoElement | null>;
   onPlaying?: (playing: boolean) => void;
   onSize: (size: Size) => void;
   onBroken: () => void;
 }) {
-  /** Tab goes on to the controls, and there the keys are theirs. */
-  const clicked = useRef(false);
   const refused = useRef(0);
-  const bare = gif || videoRef !== undefined;
+  /** It was left further on, and is not there yet. */
+  const goesOn = useRef(false);
+  const load = useCallback(
+    (video: HTMLVideoElement, url: string) => {
+      // It waits for its place before it plays. Sent there while it starts, WebKitGTK says that it
+      // plays and stays still.
+      goesOn.current = timeRef.current > 0;
+      video.autoplay = start && !goesOn.current;
+      video.src = url;
+    },
+    [start, timeRef],
+  );
   const hold = useCallback(
     (video: HTMLVideoElement) => {
       if (videoRef) videoRef.current = video;
@@ -177,20 +191,7 @@ export function Playing({
         video.load();
         return () => {};
       }
-      video.src = url;
-      // Before it plays: later, it would be heard from its start for an instant.
-      video.currentTime = timeRef.current;
-      // The button that started it had the keyboard, and is gone. Who went on to write keeps it,
-      // and so does a selected text, which the focus would clear.
-      if (
-        start &&
-        !bare &&
-        document.activeElement?.matches('body, .area') &&
-        getSelection()?.isCollapsed !== false
-      ) {
-        video.focus({ preventScroll: true });
-        clicked.current = document.activeElement === video;
-      }
+      load(video, url);
       return () => {
         player.forget(video);
         // Without this, WebKit keeps the decoder until it next cleans up.
@@ -198,12 +199,12 @@ export function Playing({
         video.load();
       };
     },
-    [url, gif, bare, start, timeRef, videoRef],
+    [url, gif, load, videoRef],
   );
   const refuse = (video: HTMLVideoElement) => {
     if (!video.hasAttribute('src')) return;
     // In the same element: a new one, so long after the click, would not start by itself.
-    if (refused.current++ < againAlone) video.src = url!;
+    if (refused.current++ < againAlone) load(video, url!);
     else onBroken();
   };
   return (
@@ -211,32 +212,26 @@ export function Playing({
       ref={hold}
       hidden={url === null}
       aria-label={gif ? 'GIF' : 'Vídeo'}
-      autoPlay={start}
-      onKeyDownCapture={(event) => {
-        if (event.key === 'Tab') clicked.current = false;
-        else if (clicked.current) onVideoKey(event);
-      }}
-      onBlur={(event) => {
-        // Not when it is the window that lost the keyboard: it comes back to the video.
-        if (document.activeElement !== event.currentTarget)
-          clicked.current = false;
-      }}
       loop={gif}
-      controls={!bare}
-      // Without those, it would not take the keyboard.
-      tabIndex={videoRef && !gif ? -1 : undefined}
+      // Without controls of the system, it would not take the keyboard.
+      tabIndex={gif ? undefined : -1}
       playsInline
-      // Neither to another screen of the house nor to a file of its own.
+      // Not to another screen of the house.
       disableRemotePlayback
-      controlsList="nodownload noremoteplayback"
       onLoadedMetadata={(event) => {
-        // Only ahead: WebKit can tell this when it already plays, and it would go back.
-        const video = event.currentTarget;
-        if (timeRef.current > video.currentTime)
-          video.currentTime = timeRef.current;
-        onSize({ width: video.videoWidth, height: video.videoHeight });
+        const { videoWidth, videoHeight } = event.currentTarget;
+        onSize({ width: videoWidth, height: videoHeight });
+      }}
+      onCanPlay={(event) => {
+        if (goesOn.current) event.currentTarget.currentTime = timeRef.current;
+      }}
+      onSeeked={(event) => {
+        if (!goesOn.current) return;
+        goesOn.current = false;
+        if (start) void event.currentTarget.play().catch(() => {});
       }}
       onTimeUpdate={(event) => {
+        if (goesOn.current) return;
         // Loading it again tells of 0 before anything is there.
         const { readyState, currentTime } = event.currentTarget;
         if (readyState) timeRef.current = currentTime;
@@ -251,11 +246,9 @@ export function Playing({
       onPause={() => onPlaying?.(false)}
       onClick={(event) => {
         const video = event.currentTarget;
-        if (bare) turn(video);
-        if (gif) return;
-        // On a Mac a click leaves the keyboard with the messages.
-        video.focus({ preventScroll: true });
-        clicked.current = !bare;
+        turn(video);
+        // On a Mac a click does not give it the keyboard.
+        if (!gif) video.focus({ preventScroll: true });
       }}
       onError={(event) => refuse(event.currentTarget)}
       onStalled={(event) => {

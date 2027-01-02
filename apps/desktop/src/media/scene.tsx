@@ -38,7 +38,7 @@ export type Scene = {
   shown: boolean;
   /** Newest first. */
   messages: Chat['messages'];
-  /** Opens a photo or a document over the window. */
+  /** Opens a photo, a video or a document over the window. */
   open: (message: Message) => void;
   /** Goes to the settings of the transcription, for a key of Groq. */
   askKey: () => void;
