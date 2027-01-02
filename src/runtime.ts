@@ -28,6 +28,7 @@ import { askPhone } from './phone-check.js';
 import { ReadReceiptsSetting } from './read-receipts-setting.js';
 import { appStateEvidence } from './runtime-app-state.js';
 import { recordChatEvents } from './runtime-chat-events.js';
+import { callLog } from './runtime-calls.js';
 import { chatWrites } from './runtime-writes.js';
 import { ackWaits } from './runtime-ack-waits.js';
 import { eventWaits } from './runtime-event-waits.js';
@@ -332,6 +333,8 @@ export function createRuntime(
     interrupted: () => stopped || connection !== 'open',
   });
   const journal = eventWaits({ store, clock });
+  const calls = callLog({ store, clock, fatal });
+  repair('calls-settle-failed', calls.resume);
   const { issues, issue, issueActive, issueDetail } = issueHistory({
     store,
     clock,
@@ -726,6 +729,11 @@ export function createRuntime(
         }
         armOfflineWatch();
       });
+      calls.follow(
+        current.ws,
+        (write) => persistAs(token, write),
+        () => auth.state.creds.me,
+      );
       readReceipts.follow(current, () => owner === token);
       watchLoggedOut(current.ws, () => (saidOut ||= owner === token));
       watchSilence(current, clock, () => owner === token);
@@ -981,6 +989,8 @@ export function createRuntime(
             command.jid,
           ),
         );
+      case 'calls':
+        return store.calls.list(command.limit, command.offset, command.jid);
       case 'starred':
         return store.messageViews(
           store.stars.list(command.limit, command.offset, command.jid),
@@ -1121,6 +1131,7 @@ export function createRuntime(
     media.stop();
     changes.stop();
     journal.stop();
+    calls.stop();
     processObservation.stop();
     cancelRecoveryTimers();
     enterRecovery({

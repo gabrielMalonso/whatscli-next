@@ -316,6 +316,15 @@ export function commandOf(
         offset: count('offset', 0),
       };
       break;
+    case 'calls':
+      only('jid', 'limit', 'offset');
+      command = {
+        command: action,
+        ...(values.jid === undefined ? {} : { jid: jid() }),
+        limit: count('limit', 20),
+        offset: count('offset', 0),
+      };
+      break;
     case 'send':
       only('jid', 'key', 'text', ...quoteOptions, 'wait-ack-ms');
       command = {

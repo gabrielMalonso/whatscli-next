@@ -7,7 +7,7 @@
 - [Agent runbook](user/agents.md): env defaults, triage, safe sends, and `--if-latest-incoming`.
 - [JSON output](user/output.md): compact format, omitted defaults, `--max-text`, and error codes.
 - [Sending, replies, media, and evidence](user/sending.md): `send`, quotes, files, cards, durable keys, `--wait-ack-ms`, PN routes, and `download`.
-- [History and search](user/history.md): `chats`, `messages`, `search`, edits, reactions, and deletions.
+- [History and search](user/history.md): `chats`, `messages`, `search`, `calls`, edits, reactions, and deletions.
 - [Chat state](user/chat-state.md): `--if-latest-incoming`, `incoming --after`, pending intents, and observations.
 - [Recipient identity](user/identity.md): exact JIDs, `resolve`, `contact`, `contacts`, and `linkedPeer`.
 
@@ -32,5 +32,5 @@ Read [CONTRIBUTING.md](../CONTRIBUTING.md) and [AGENTS.md](../AGENTS.md).
 - [WhatsApp Web parity](internals/web-parity.md): how to compare the CLI with WhatsApp Web and decide each difference with the owner.
 - [Observability architecture](internals/observability-architecture.md): lean JSONL logger design.
 - [Baileys dependency](internals/baileys.md): pinned owned SDK releases and update workflow.
-- [Calls](internals/calls.md): what voice calls must do when they are done, and the order of the work. Not built yet.
+- [Calls](internals/calls.md): how the calls that are seen are kept, what voice calls must do when they are done, and the order of the work.
 - [Calls: what is known](internals/calls-reference.md): what WhatsApp Web, Baileys and the call engine do, for who builds calls.
