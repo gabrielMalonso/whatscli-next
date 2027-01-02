@@ -70,7 +70,7 @@ The [design](https://github.com/WhiskeySockets/Baileys/blob/master/packages/voip
 - **`Active` comes with the media**, and `Ended` has `by`: `local`, `peer` with a reason, `media` or `connection`. An `error` with no listener only goes to the log.
 - **`missed` and `endedElsewhere`** are events of the manager, with a reason.
 - **Sound** is PCM of 16 bits, one channel, 16 kHz, in frames of 960 samples. `call.receiver.subscribe()` gives it, and an `AudioPlayer` with `StreamType.Raw` sends it. A player that gets no sound sends nothing, so a live source must not stop.
-- **Native file**: `node-datachannel` 0.33 has one package for each system, 8.7 MB on Linux, and no install script. The engine is 4.7 MB of WebAssembly.
+- **Native file**: `node-datachannel` 0.33.7 has one package for each system, 12.9 MB on Linux and 8.7 MB on macOS, and no install script. It has OpenSSL 3.5.9 inside. The engine is 4.7 MB of WebAssembly.
 - **Group calls have open defects** in 0.1.4, and are out of this series.
 - **Never pass its log on**: at its lowest levels it has numbers and stanzas.
 

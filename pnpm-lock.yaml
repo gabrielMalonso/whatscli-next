@@ -13,10 +13,10 @@ importers:
         version: https://github.com/gabrielMalonso/Baileys/releases/download/sdk-a8c19012db752b3a02d9bb4156f83634ffeafef4/baileys.tgz(sharp@0.35.5(@types/node@24.19.2))
       baileys-voip:
         specifier: 0.1.4
-        version: 0.1.4(baileys@https://github.com/gabrielMalonso/Baileys/releases/download/sdk-a8c19012db752b3a02d9bb4156f83634ffeafef4/baileys.tgz(sharp@0.35.5(@types/node@24.19.2)))(node-datachannel@0.33.6)
+        version: 0.1.4(baileys@https://github.com/gabrielMalonso/Baileys/releases/download/sdk-a8c19012db752b3a02d9bb4156f83634ffeafef4/baileys.tgz(sharp@0.35.5(@types/node@24.19.2)))(node-datachannel@0.33.7)
       node-datachannel:
-        specifier: 0.33.6
-        version: 0.33.6
+        specifier: 0.33.7
+        version: 0.33.7
       pino:
         specifier: 9.14.0
         version: 9.14.0
@@ -315,48 +315,48 @@ packages:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3
 
-  '@node-datachannel/android-arm64@0.33.6':
-    resolution: {integrity: sha512-UzSnd1vSN//3pqyvuufbaIQemvRfIHn/7DAy7wjoYk9tzkJp4SMk1FrNhkhmev89SH/h7yTac6PlGxGe5oHcKw==}
+  '@node-datachannel/android-arm64@0.33.7':
+    resolution: {integrity: sha512-Ts3cJMNIIzPh4Z3gowWsy0PUT+Xc/k33E9VuDcB011GyLl8nbi/Il15GrAAn+kRC6YmlvF/VvvWKTwXJCYVyyw==}
     cpu: [arm64]
     os: [android]
 
-  '@node-datachannel/darwin-arm64@0.33.6':
-    resolution: {integrity: sha512-vE2fN6D0BJJ3yZo5guJo2j1q7JeQbl+VyIs6vbkjEp654tQtTo3y7a4l3xB0bwDD27TOlkOlaSLJQRj6ZXqQdQ==}
+  '@node-datachannel/darwin-arm64@0.33.7':
+    resolution: {integrity: sha512-w5Wepi1Q5315+2EZAakidBF4D1BOUdAvONU+T0YY+erTYzgf7+U7ZrN3xzr2gCS55L87zlpSk0KGegMf3ebW+w==}
     cpu: [arm64]
     os: [darwin]
 
-  '@node-datachannel/darwin-x64@0.33.6':
-    resolution: {integrity: sha512-EtRB2THMR11XMzbNhMEwaZtipaUxFz+PgeVx7hE+er6Ai1Fzzv7XexrMWDG11ahdpEZ8fAxlxuyELs33/WH1Cg==}
+  '@node-datachannel/darwin-x64@0.33.7':
+    resolution: {integrity: sha512-FEaHzypupjro65D4aKXMse0djvSs/SR8NQhxQC0vCOR/8tG7yCUnWrY/CuPOxJCM389QpNeO9lzXtRmMElzH3g==}
     cpu: [x64]
     os: [darwin]
 
-  '@node-datachannel/linux-arm64-gnu@0.33.6':
-    resolution: {integrity: sha512-phMRjx8NEfW70i768LCQDEF2C6Q2vtYsS4DPXv/zbb2cJClaU5fjKFQfQ1XBCNIi1ClfpSd3Cl/rn/7SS+paTQ==}
+  '@node-datachannel/linux-arm64-gnu@0.33.7':
+    resolution: {integrity: sha512-yWARkZ+acB8AXcLVWhFwjwLCR34uk0lbNl/ARWEmWiNxwz8/lToAPvDpCjyQDnh/b9DI0yTybrbESyvsGBx+zg==}
     cpu: [arm64]
     os: [linux]
 
-  '@node-datachannel/linux-arm64-musl@0.33.6':
-    resolution: {integrity: sha512-T9bqllJ9YkpgqgRFEfsPpfgfMDXdA7CIiJ4c1XXGPLSeqVFgDbf/WCewkE7q4xA+tKRLoOOtc2XgMGwVnlxXVQ==}
+  '@node-datachannel/linux-arm64-musl@0.33.7':
+    resolution: {integrity: sha512-MHxO5ldX1x/UoZ0NKDUtpEwARt9xW7tlo6v4xr7SeIGPBub3pd9WiPHBtVE7W5swqhs+BZEDbEiD6csGk9T1SA==}
     cpu: [arm64]
     os: [linux]
 
-  '@node-datachannel/linux-x64-gnu@0.33.6':
-    resolution: {integrity: sha512-NUTbne64++ZxwEJ9uppAAmYnFAfJAggf7gboioPdhr13P17GTQRCUgmipYrh1V0D4333x6NCBZyQaNv0n4WmpQ==}
+  '@node-datachannel/linux-x64-gnu@0.33.7':
+    resolution: {integrity: sha512-hVa3lD6wDU2nShh48tu/RjmOVlLKjpcj+v/7fL8I9gKlUbUudm796KNJzM9+AB2gcPUcw6yJhwgSGAax/QeP3g==}
     cpu: [x64]
     os: [linux]
 
-  '@node-datachannel/linux-x64-musl@0.33.6':
-    resolution: {integrity: sha512-dlWP4ycOJrTAl9UvxGofq0zwPhl6iAr1b0ZcBUgDfb2CXmbcJWCvg6OsJ6u8BVSV41eNXALmaRpU0wttas/f1g==}
+  '@node-datachannel/linux-x64-musl@0.33.7':
+    resolution: {integrity: sha512-UxKeIdExVsHwi1Incklsvt0OfP8+SAiyOgtoBun5x6eubACBPoAubTM+mq3vDVE0dfyPfxTuIeQ5jxGR9ccNPw==}
     cpu: [x64]
     os: [linux]
 
-  '@node-datachannel/win32-arm64-msvc@0.33.6':
-    resolution: {integrity: sha512-ttly7XRUrSOcOOGJvtm9gh2beAPUNOBOUc3Hk82LfMHHP7jJMkXNDns/ML+UVGommAcNyPhoZkRH62O7tSVQYw==}
+  '@node-datachannel/win32-arm64-msvc@0.33.7':
+    resolution: {integrity: sha512-nR0+vkNosz6UySuWPbfjLqMeTlY5aE7Zsoa9gIRIVTzLy9YUNcuSH0wkqoxUb4WJaQ1F2LN+JsTQQTSf85VulQ==}
     cpu: [arm64]
     os: [win32]
 
-  '@node-datachannel/win32-x64-msvc@0.33.6':
-    resolution: {integrity: sha512-N5GW6XH11Iuu+kyHLTiCMcCHdwWwpKqvtYril0LzQm6xBgmGQN3JXxFmgi4g4usw1nLy6WhBWADjbhSXJiiEMA==}
+  '@node-datachannel/win32-x64-msvc@0.33.7':
+    resolution: {integrity: sha512-aGWqdG7tquq5ys+v3Spy8ZVU7YiQlb/dWJu1bfsNUQR7zzt9ApCdCp5DPebbKfNFHFB7c8kHxCApQJ6coqIBoA==}
     cpu: [x64]
     os: [win32]
 
@@ -1114,8 +1114,8 @@ packages:
   natural-compare@1.4.0:
     resolution: {integrity: sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw==}
 
-  node-datachannel@0.33.6:
-    resolution: {integrity: sha512-n7RzImzysrOVFx/lXfkQQ4fL0wsuPXBFc8KM69V29iyIor/UX7Ej+edzNGWJm+3mApZG9nkLi7FsGAZhQCDA4w==}
+  node-datachannel@0.33.7:
+    resolution: {integrity: sha512-rIxbsUYCAcLznFnWWSebBQzrqaMfmQk/I3to85bp9IR7hiFRpHctJhovIDWl0gJIc7wQJbpinnMWLJwKle9U9g==}
     engines: {node: '>=18.20.0'}
 
   on-exit-leak-free@2.1.2:
@@ -1627,31 +1627,31 @@ snapshots:
       '@tybys/wasm-util': 0.10.5
     optional: true
 
-  '@node-datachannel/android-arm64@0.33.6':
+  '@node-datachannel/android-arm64@0.33.7':
     optional: true
 
-  '@node-datachannel/darwin-arm64@0.33.6':
+  '@node-datachannel/darwin-arm64@0.33.7':
     optional: true
 
-  '@node-datachannel/darwin-x64@0.33.6':
+  '@node-datachannel/darwin-x64@0.33.7':
     optional: true
 
-  '@node-datachannel/linux-arm64-gnu@0.33.6':
+  '@node-datachannel/linux-arm64-gnu@0.33.7':
     optional: true
 
-  '@node-datachannel/linux-arm64-musl@0.33.6':
+  '@node-datachannel/linux-arm64-musl@0.33.7':
     optional: true
 
-  '@node-datachannel/linux-x64-gnu@0.33.6':
+  '@node-datachannel/linux-x64-gnu@0.33.7':
     optional: true
 
-  '@node-datachannel/linux-x64-musl@0.33.6':
+  '@node-datachannel/linux-x64-musl@0.33.7':
     optional: true
 
-  '@node-datachannel/win32-arm64-msvc@0.33.6':
+  '@node-datachannel/win32-arm64-msvc@0.33.7':
     optional: true
 
-  '@node-datachannel/win32-x64-msvc@0.33.6':
+  '@node-datachannel/win32-x64-msvc@0.33.7':
     optional: true
 
   '@oxc-parser/binding-android-arm-eabi@0.161.0':
@@ -1993,13 +1993,13 @@ snapshots:
 
   baileys-core@0.6.1: {}
 
-  baileys-voip@0.1.4(baileys@https://github.com/gabrielMalonso/Baileys/releases/download/sdk-a8c19012db752b3a02d9bb4156f83634ffeafef4/baileys.tgz(sharp@0.35.5(@types/node@24.19.2)))(node-datachannel@0.33.6):
+  baileys-voip@0.1.4(baileys@https://github.com/gabrielMalonso/Baileys/releases/download/sdk-a8c19012db752b3a02d9bb4156f83634ffeafef4/baileys.tgz(sharp@0.35.5(@types/node@24.19.2)))(node-datachannel@0.33.7):
     dependencies:
       baileys: https://github.com/gabrielMalonso/Baileys/releases/download/sdk-a8c19012db752b3a02d9bb4156f83634ffeafef4/baileys.tgz(sharp@0.35.5(@types/node@24.19.2))
       qrcode-terminal: 0.12.0
       ws: 8.23.4
     optionalDependencies:
-      node-datachannel: 0.33.6
+      node-datachannel: 0.33.7
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -2282,19 +2282,19 @@ snapshots:
 
   natural-compare@1.4.0: {}
 
-  node-datachannel@0.33.6:
+  node-datachannel@0.33.7:
     dependencies:
       detect-libc: 2.1.2
     optionalDependencies:
-      '@node-datachannel/android-arm64': 0.33.6
-      '@node-datachannel/darwin-arm64': 0.33.6
-      '@node-datachannel/darwin-x64': 0.33.6
-      '@node-datachannel/linux-arm64-gnu': 0.33.6
-      '@node-datachannel/linux-arm64-musl': 0.33.6
-      '@node-datachannel/linux-x64-gnu': 0.33.6
-      '@node-datachannel/linux-x64-musl': 0.33.6
-      '@node-datachannel/win32-arm64-msvc': 0.33.6
-      '@node-datachannel/win32-x64-msvc': 0.33.6
+      '@node-datachannel/android-arm64': 0.33.7
+      '@node-datachannel/darwin-arm64': 0.33.7
+      '@node-datachannel/darwin-x64': 0.33.7
+      '@node-datachannel/linux-arm64-gnu': 0.33.7
+      '@node-datachannel/linux-arm64-musl': 0.33.7
+      '@node-datachannel/linux-x64-gnu': 0.33.7
+      '@node-datachannel/linux-x64-musl': 0.33.7
+      '@node-datachannel/win32-arm64-msvc': 0.33.7
+      '@node-datachannel/win32-x64-msvc': 0.33.7
 
   on-exit-leak-free@2.1.2: {}
 

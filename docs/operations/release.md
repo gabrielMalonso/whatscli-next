@@ -41,7 +41,7 @@ The [desktop app](../../apps/desktop/README.md#install-and-use) brings it inside
 
 ### The engine of calls
 
-**The native file makes the bundle of one system.** It is the file that the machine which makes the bundle loads, so the app, which is made on the system it is for, gets the right one. On another system, or without the file, the runtime works as always and only calls are refused, with the reason `calls-unavailable`. A bundle with the files of every system would have some 9 MB more for each, for what nobody uses.
+**The native file makes the bundle of one system.** It is the file that the machine which makes the bundle loads, so the app, which is made on the system it is for, gets the right one. On another system, or without the file, the runtime works as always and only calls are refused, with the reason `calls-unavailable`. A bundle with the files of every system would have 9 to 13 MB more for each, for what nobody uses.
 
 `scripts/bundle.ts` changes three lines of the packages, which say where they look for these files, and stops when one of them is not there as it was.
 
@@ -49,7 +49,7 @@ The [desktop app](../../apps/desktop/README.md#install-and-use) brings it inside
 
 1. Read what changed, and write the exact version in `package.json`.
 2. For `baileys-voip`, write the notices of its crates again: [`scripts/call-engine-licenses.ts`](../../scripts/call-engine-licenses.ts) says how.
-3. For `node-datachannel`, look at what its `CMakeLists.txt` and the `deps` of that libdatachannel name, and at the version of OpenSSL that each native file says it has. Then correct `scripts/node-datachannel-licenses.txt` by hand. The MPL-2.0 asks that who gets the file is told where its source is: keep the addresses of the exact versions.
+3. For `node-datachannel`, look at what its `CMakeLists.txt` and the `deps` of that libdatachannel name, and at the version of OpenSSL that each native file says it has. Then correct `scripts/node-datachannel-licenses.txt` by hand. The MPL-2.0 asks that who gets the file is told where its source is: keep the addresses of the exact versions. That of the package is the commit that `npm view node-datachannel@VERSION gitHead` gives, which is not always that of the tag.
 4. The first line of each of these files names the version. The bundle stops while it is another.
 
 ## SDK updates that change a shape

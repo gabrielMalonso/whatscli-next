@@ -175,5 +175,4 @@ Two that go together do not change the same file of the runtime at length: the c
 
 ## Questions open
 
-- Whether OpenSSL 1.1.1w is acceptable in the native file for Linux, before pull request 3 uses it. That line of OpenSSL no longer gets public corrections, and it handles DTLS with the media servers. The file for macOS has 3.6.3.
 - Whether WhatsApp limits or blocks an account that calls from here. No report was found, which proves nothing. The first weeks are with the accounts of the owner, by hand.
