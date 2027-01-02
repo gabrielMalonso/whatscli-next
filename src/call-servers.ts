@@ -270,9 +270,10 @@ export type CallServers = {
 };
 
 /**
- * Connects to the servers of a call at once, and chooses one: the first in their order, unless another opened well before it. Nothing is sent to any of them. Each choice is told to
- * `onChoice`; there is another one if the server falls before the engine takes it. When the call
- * rang for longer than any can, all closes, and `onEnd` tells it.
+ * Connects to the servers of a call at once, and chooses one: the first in their order, unless
+ * another opened well before it. Nothing is sent to any of them. Each choice is told to `onChoice`;
+ * there is another one if the server falls before the engine takes it. When the call rang for
+ * longer than any can, all closes, and `onEnd` tells it.
  */
 export function openServers(
   relay: BinaryNode,

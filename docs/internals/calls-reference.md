@@ -127,9 +127,9 @@ So the runtime now sends both as it rings, and answers with the server open. If 
 | From the answer to firm sound, for who called, between two engines offline | Each call     |
 | -------------------------------------------------------------------------- | ------------- |
 | Before, with a server that takes 130 ms to open                            | 272 to 303 ms |
-| Now, with the same servers, after 1.2 s ringing                            | 132 to 186 ms |
+| Now, with the same servers, after 1.2 s ringing                            | 131 to 186 ms |
 
-The three connections that wait take about 5 MB, measured with the native file and servers that do not answer.
+The three connections that wait take about 5 MB, measured with the native file and servers that do not answer. The side that answers, alone in its process and over plain UDP, grew by 33 to 61 MB in a call of 15 s: 41 MB in the middle of 18 runs, and 50 MB in the middle of 15 runs before this change. With the three connections that is about 46 MB, where the limit is 50. One run in three would go over it, so the limit holds for a usual call and not for each one.
 
 ## Testing with no WhatsApp
 
