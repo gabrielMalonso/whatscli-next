@@ -146,6 +146,11 @@ test('each end of a call is told apart, and only what was seen is claimed', (t) 
     incoming(end('accepted_elsewhere'), call('terminate', {}, { after: 60 })),
     ended('answered-elsewhere'),
   );
+  // It lasted, so somebody answered.
+  assert.deepEqual(
+    incoming(call('terminate', { duration: '14' })),
+    ended('unknown'),
+  );
   // Without the offer, an end with no reason of its own is not a missed call.
   assert.deepEqual(told(t, call('terminate')), ended('unknown'));
   assert.deepEqual(told(t, end('timeout')), ended('unknown'));
@@ -179,8 +184,24 @@ test('a call of the account itself is outgoing, and says what the other side did
   assert.deepEqual(outgoing(['terminate']), ended('unknown'));
 
   const { store, see, list } = open(t);
-  see(call('offer', {}, { ...mine, from: lid }));
+  see(
+    call('offer', {}, { ...mine, from: myLid }),
+    call('accept', {}, { ...mine, after: 2 }),
+  );
   assert.equal(list()[0]!.jid, lid);
+  // Nobody else answers it, and no reason turns it into a received one.
+  see(
+    call('terminate', {}, { ...mine, from: bob, after: 3 }),
+    call(
+      'terminate',
+      { reason: 'accepted_elsewhere' },
+      { from: lid, creator: '' },
+    ),
+  );
+  assert.deepEqual(
+    [list()[0]!.direction, list()[0]!.outcome],
+    ['outgoing', 'unknown'],
+  );
   // With no LID of the account, that caller could be the account.
   store.calls.observe(call('offer', {}, { id: 'CALL2' }), { id: me.id }, now);
   const other = list().find(({ id }) => id === 'CALL2')!;
@@ -348,7 +369,7 @@ test('a call whose end never comes stops ringing as unknown, and a late end stil
   assert.ok(!timer);
 
   // After a restart, an answered call may be over. One that still rings goes on.
-  receive(call('offer', {}, { ...mine, id: 'OWN' }));
+  receive(call('offer', {}, { ...mine, id: 'OWN', from: myLid }));
   receive(call('accept', {}, { ...mine, id: 'OWN' }));
   receive(call('offer', {}, { id: 'RINGS' }));
   calls.stop();
@@ -495,4 +516,46 @@ test('the pinned SDK still hands over the stanza of a call, whose reason its eve
   } finally {
     await sdk.close();
   }
+});
+
+test('nobody passes for another caller, or changes how the call of another ended', (t) => {
+  const { see, list } = open(t);
+  const rowOf = (id: string) => list().find((row) => row.id === id)!;
+  const claims = (row: ReturnType<typeof rowOf>) => [
+    row.caller,
+    row.jid,
+    row.direction,
+  ];
+  // Bob says that the other person calls, and then that the account called him.
+  const forged = { from: bob, id: 'FORGED' };
+  see(
+    call('offer', { caller_pn: pn }, forged),
+    call('terminate', {}, { ...forged, after: 5 }),
+  );
+  assert.deepEqual(claims(rowOf('FORGED')), [null, null, null]);
+  assert.equal(rowOf('FORGED').callerPn, null);
+  const own = { ...mine, from: bob, id: 'OWN' };
+  see(...['offer', 'accept', 'terminate'].map((tag) => call(tag, {}, own)));
+  assert.deepEqual(claims(rowOf('OWN')), [null, null, null]);
+  assert.notEqual(rowOf('OWN').outcome, 'completed');
+
+  // He knows the ID of a real call of the other person.
+  see(call('offer'));
+  for (const reason of ['accepted_elsewhere', 'rejected_elsewhere'])
+    for (const creator of [lid, ''])
+      see(call('terminate', { reason }, { from: bob, creator }));
+  assert.equal(rowOf('CALL1').state, 'offered');
+  see(call('terminate', {}, { after: 9 }));
+  assert.equal(rowOf('CALL1').outcome, 'not-answered');
+
+  // In a group call, a member does not say what the devices of the account did.
+  const ring = { type: 'group', 'group-jid': group };
+  const elsewhere = { reason: 'accepted_elsewhere' };
+  see(
+    call('offer', ring, { id: 'GROUP' }),
+    call('terminate', elsewhere, { id: 'GROUP', from: bob }),
+  );
+  assert.equal(rowOf('GROUP').outcome, 'unknown');
+  see(call('terminate', elsewhere, { id: 'GROUP', from: group }));
+  assert.equal(rowOf('GROUP').outcome, 'answered-elsewhere');
 });

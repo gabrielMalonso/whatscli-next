@@ -41,7 +41,7 @@ type CallView = {
   video: boolean | null;
   /** Who started it. */
   caller: string | null;
-  /** The number that WhatsApp sent with the call: no proof of whose LID it is. */
+  /** The number that came with the call: no proof of whose it is. */
   callerPn: string | null;
   state: CallState;
   outcome: CallOutcome | null;
@@ -89,7 +89,11 @@ function directionOf(caller: string | null, me: Account): CallDirection | null {
 function endOf(
   reason: string | undefined,
   direction: CallDirection | null,
+  duration?: string,
 ): Seen {
+  // It was answered, and not here.
+  if (!reason && direction !== 'outgoing' && Number(duration) > 0)
+    return 'unclear';
   switch (reason) {
     case undefined:
     case '':
@@ -123,7 +127,7 @@ function seenIn(
       return ['offer', endOf(reason, direction)];
     }
     case 'terminate':
-      return [endOf(attrs.reason, direction)];
+      return [endOf(attrs.reason, direction, attrs.duration)];
     case 'accept':
     case 'reject': {
       const answer = tag === 'accept' ? 'answered' : 'declined';
@@ -217,16 +221,32 @@ export class Calls {
     const id = action?.attrs['call-id'];
     if (!action || !id) return false;
     const { attrs } = action;
-    const caller = person(attrs['call-creator'] ?? attrs.from);
-    const direction = directionOf(caller, me);
+    const before = this.read(id);
     const sender = person(node.attrs.from);
     const fromOwn = sender !== null && ownJids(me).includes(sender);
-    const seen = seenIn(action, direction, fromOwn);
-    if (!seen.length) return false;
-    const before = this.read(id);
-    // An ID is the caller's choice: nobody else's stanza changes the call.
-    if (before?.caller && caller && !this.same(before.caller, caller, me))
+    const creator = person(attrs['call-creator'] ?? attrs.from);
+    if (before?.caller && creator && !this.same(before.caller, creator, me))
       return false;
+    // WhatsApp says who sent a stanza, and the sender who started the call: no one speaks for another.
+    const isVouched =
+      sender === null ||
+      fromOwn ||
+      (creator !== null && this.same(sender, creator, me));
+    const caller = before?.caller ?? (isVouched ? creator : null);
+    const direction = before?.direction ?? directionOf(caller, me);
+    const isParty =
+      !before ||
+      isVouched ||
+      [before.caller, before.peer].some(
+        (one) => one !== null && this.same(sender, one, me),
+      ) ||
+      (direction === 'outgoing' && before.peer === null);
+    if (!isParty && !before.group) return false;
+    // Other members of a group call speak for themselves, and not for the account's devices.
+    const seen = seenIn(action, direction, fromOwn).map((one) =>
+      !isParty && one.endsWith('-elsewhere') ? 'unclear' : one,
+    );
+    if (!seen.length) return false;
 
     const offered = seen.includes('offer');
     const sentAt = Number(node.attrs.t) * 1000;
@@ -259,9 +279,9 @@ export class Calls {
       !(group && seen.includes('declined'));
     const call: CallRecord = {
       id,
-      direction: before?.direction ?? direction,
-      caller: before?.caller ?? caller,
-      callerPn: before?.callerPn ?? (pn && isPn(pn) ? pn : null),
+      direction,
+      caller,
+      callerPn: before?.callerPn ?? (isVouched && pn && isPn(pn) ? pn : null),
       group,
       video: either(before?.video ?? null, offered ? isVideo : null),
       groupJid:

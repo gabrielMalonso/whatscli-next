@@ -101,17 +101,17 @@ node dist/src/cli.js messages --jid '120363000000000001@g.us' --limit 1 --includ
 
 `calls [--jid JID] [--limit 20] [--offset 0]` lists the calls that WhatsApp told this device of, the last one first. `--jid` takes a person, under either JID of a proven one, or a group. The CLI only shows calls: it has no command to make, answer or decline one.
 
-| Field                  | Meaning                                                                                                                                                                    |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                   | The ID of the call                                                                                                                                                         |
-| `jid`                  | With whom: the other person, or the group when WhatsApp named it. `null` when that is not known, as in a call between several people with no group                         |
-| `caller`               | Who started the call, which in a group is not `jid`                                                                                                                        |
-| `callerPn`             | The number that WhatsApp sent with the call, or `null`. It is not proof of whose LID `caller` is: do not address by it. [`contact --jid`](identity.md) says what is proven |
-| `direction`            | `incoming`, `outgoing` or `null`                                                                                                                                           |
-| `group`, `video`       | Whether it is a call of a group, and whether it was offered as a video call. `null` when the offer was not seen                                                            |
-| `state`                | `offered` (it can be ringing), `answered` (the other side answered a call of the account), `ended` (for this device), or `unknown` (its end was not seen)                  |
-| `outcome`              | How it ended, `null` until then                                                                                                                                            |
-| `startedAt`, `endedAt` | In milliseconds, by WhatsApp's clock. `null` when not seen                                                                                                                 |
+| Field                  | Meaning                                                                                                                                                     |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                   | The ID of the call                                                                                                                                          |
+| `jid`                  | With whom: the other person, or the group when WhatsApp named it. `null` when that is not known, as in a call between several people with no group          |
+| `caller`               | Who started the call, which in a group is not `jid`. `null` when the stanza came from somebody else                                                         |
+| `callerPn`             | The number that came with the call, or `null`. It is not proof of who `caller` is: do not address by it. [`contact --jid`](identity.md) says what is proven |
+| `direction`            | `incoming`, `outgoing` or `null`                                                                                                                            |
+| `group`, `video`       | Whether it is a call of a group, and whether it was offered as a video call. `null` when the offer was not seen                                             |
+| `state`                | `offered` (it can be ringing), `answered` (the other side answered a call of the account), `ended` (for this device), or `unknown` (its end was not seen)   |
+| `outcome`              | How it ended, `null` until then                                                                                                                             |
+| `startedAt`, `endedAt` | In milliseconds, by WhatsApp's clock. `null` when not seen                                                                                                  |
 
 | `outcome`            | What was seen                                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------- |

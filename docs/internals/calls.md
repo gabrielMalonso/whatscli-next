@@ -34,21 +34,21 @@ The journal has one entry of kind `calls` for each change of a row, which `event
 
 ### What a stanza says
 
-| Stanza                                            | What is taken from it                                                                        |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `offer`, `offer_notice`                           | That the call began, when, and whether it is of a group or video. It can say that it is over |
-| `terminate` with `accepted_elsewhere`             | `answered-elsewhere`                                                                         |
-| `terminate` with `rejected_elsewhere`             | `declined-elsewhere`                                                                         |
-| `terminate` with `timeout`                        | `not-answered`, if the offer was seen                                                        |
-| `terminate` with no reason, or `group_call_ended` | The same for a received call; `completed` after an answer to an own one; else `unknown`      |
-| `terminate` with any other reason                 | `unknown`                                                                                    |
-| `accept`, `reject` of the other side              | `answered`, `declined`, for an own call. One member who declines does not end a group call   |
-| `accept`, `reject` of an own device               | As the two `_elsewhere`, for a received call                                                 |
-| Any other                                         | Nothing                                                                                      |
+| Stanza                                                                                   | What is taken from it                                                                        |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `offer`, `offer_notice`                                                                  | That the call began, when, and whether it is of a group or video. It can say that it is over |
+| `terminate` with `accepted_elsewhere`                                                    | `answered-elsewhere`                                                                         |
+| `terminate` with `rejected_elsewhere`                                                    | `declined-elsewhere`                                                                         |
+| `terminate` with `timeout`                                                               | `not-answered`, if the offer was seen                                                        |
+| `terminate` with no reason, or `group_call_ended`                                        | The same for a received call; `completed` after an answer to an own one; else `unknown`      |
+| `terminate` with any other reason, or of a received call with a `duration` and no reason | `unknown`                                                                                    |
+| `accept`, `reject` of the other side                                                     | `answered`, `declined`, for an own call. One member who declines does not end a group call   |
+| `accept`, `reject` of an own device                                                      | As the two `_elsewhere`, for a received call                                                 |
+| Any other                                                                                | Nothing                                                                                      |
 
 - **Neither order nor repetition matters.** What was seen is a set, and the outcome comes from the whole set. Each time is the earliest one seen.
 - **No end, no claim.** 120 s after the offer, which is more than WhatsApp lets a call ring, a call without an end becomes `unknown`. An own call that was answered becomes `unknown` when the runtime starts again. An end that comes later still counts.
-- **Who it is**: the caller is `call-creator`, without its device. `caller_pn` is kept as `callerPn` and is never an [identity mapping](../decisions.md#identity-and-lid). The direction is `null` when the account does not know its own JID of that kind. A stanza that names another caller for the same ID is ignored.
+- **Who it is**: the caller is `call-creator`, without its device, and only when the stanza came from that person, from a device of the account, or from no person at all. WhatsApp says who sent a stanza, and the sender writes the creator: when they are two people, or a number and a LID not proven to be one, `caller`, `jid` and `direction` are `null`. `caller_pn` is kept as `callerPn` and is never an [identity mapping](../decisions.md#identity-and-lid). The direction is `null` when the account does not know its own JID of that kind. A stanza for a known ID that names another caller, or comes from somebody outside the call, is ignored. In a group call any member can end the ringing, but what one says of the account's devices counts as `unknown`.
 - **Not kept**: keys, servers, tokens, media settings, or the stanza.
 
 ### Limits
@@ -56,6 +56,7 @@ The journal has one entry of kind `calls` for each change of a row, which `event
 - Not proven with a real call on the runtime. In WhatsApp Web, real calls showed an offer, its end with no reason, and a decline. [The reference](calls-reference.md) says what of the rest was only read in code.
 - Whether WhatsApp tells this device of calls made on another device of the account was not observed.
 - `call-log.sync`, with the calls that the phone keeps, needs Baileys 7.4.0. Without it, calls from when this device was not linked, and what WhatsApp does not deliver later, are not known.
+- The group that an offer names is what its sender said, as is the end of a group call.
 - A voice chat that a group opens without ringing may look like a group call.
 
 ## End state
