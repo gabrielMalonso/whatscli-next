@@ -101,7 +101,7 @@ Tried offline on 2027-01-02, version 0.1.4 with the pinned fork:
 
 - The engine loads in 14 ms. Its own 14 smoke tests and 21 host tests passed, and a 10 s tone crossed from one engine to another.
 - Both ends together added 46 MB of memory and used a tenth of a processor core.
-- **It is behind WhatsApp Web in two things.** Who answers connects only after the answer, and each side used one of the three servers offered.
+- **It is behind WhatsApp Web in two things**, which [the runtime makes up for](#the-servers-of-the-media). Who answers connects only after the answer, and each side used one of the three servers offered.
 - **Real calls with WhatsApp Web work**, in both directions: the [first gate](#gates) passed.
 
 It is a month old. So its version is exact, its update is never automatic, and only one module of the CLI imports it ([decision](../decisions.md#sdk-and-fork-maintenance)).
@@ -121,7 +121,7 @@ It is a month old. So its version is exact, its update is never automatic, and o
 
 **It refuses before a call begins.** The engine looks for its native file only as it dials, so this module loads that first. When it or the WebAssembly does not load, the error is `PRECONDITION_FAILED` with `details.reason: "calls-unavailable"`. The next call tries again.
 
-**A dial takes 5 s at most**, and not the 10 s of the engine. Nothing stops one that is under way, and it also keeps the process alive: a runtime that stops then answers and frees its directory at once, and its process can take those 5 s to end.
+**A dial takes 3 s at most**, and not the 10 s of the engine. Nothing stops one that is under way: a call that is given up does not wait for it, and if it opens later it is closed. It would also keep the process alive, so the process of a runtime that stopped well ends 0.5 s later, whatever is still open.
 
 **Where it goes**: in a clone, in the [bundle](../operations/release.md#the-engine-of-calls) and in [the app](../../apps/desktop/docs/disk-image.md#what-it-asks-of-macos), whose native file is signed with it.
 
@@ -204,6 +204,23 @@ Each connection has one handler, of the runtime, and one engine, which loads wit
 
 `mute-failed` means that the change was made here, and that the engine did not confirm it: muted, nobody hears this side, who may look as if it were not. Unmuted, it may still not be heard. Ask again.
 
+### The servers of the media
+
+WhatsApp gives up to three servers to each call, with its offer or with the confirmation of ours. [call-servers.ts](../../src/call-servers.ts) connects to all of them at once, and the engine then uses one that is already open.
+
+- **Only when it rings here.** So a client that takes calls is here, and the offer was written down. Without one nothing is dialed, and when the last one leaves, what is open for a call that rings closes. Only one call at a time has servers open: a second one that rings connects as it is answered.
+- **Connecting is not answering.** Until the answer, nothing of the engine goes through these connections: it is the handshake of ICE, DTLS and SCTP, and no place is asked for. The other devices go on ringing.
+- **The choice** is the first server in the order of the engine (port 3480 first), unless another opened 250 ms before it. One that falls, or does not open, is dialed again after 1 s, three times at most, and meanwhile another is chosen.
+- **The engine is told the choice, and not fooled.** Its first packet has the token and the address of the server that it chose, so a connection to another server would be refused. It therefore gets the stanza of WhatsApp with the chosen server alone: the confirmation of our offer waits for the choice, and a received offer is given to it again as it is answered, which it takes as WhatsApp repeating the offer.
+- **The answer waits for a server only if none is open yet**, and 3 s at most. Then the engine goes on as it would alone.
+- **A server that forgot us.** If nothing comes within 0.7 s of the first packet, or the connection falls before anything came, the same server is dialed once more, and the connection that speaks first stays.
+- **All closes** when the call is declined, given up, answered elsewhere or over, when the connection or the engine ends, and 2 minutes after it began to ring. With the answer, all but the one in use.
+- **An address is not trusted.** Only IPv4, over UDP, three servers at most, and never an address of a local, private or reserved network.
+
+**Who calls is told that it rings**: a `preaccept` leaves as the call rings here, in the form that the engine gives it, and the same one that the engine sends with the answer is left out. With the choice of a server goes its `relaylatency`, as WhatsApp Web does, so that the other side knows which server we can use.
+
+**A hang-up waits for no server.** Before the answer left, the other side gets a `reject`; after it, with the server still being dialed, a `terminate` at once.
+
 ### When something fails
 
 - **The connection closes**: the call ends as `connection-lost`. One that rang here becomes `unknown`, because it may still ring on the phone. The new socket has a new engine, which loads with its first call.
@@ -228,9 +245,9 @@ And those of any send, such as `connection-not-open` and `recipient-not-observed
 
 ### Limits of what is built
 
-- **Proven only offline**, with two engines and a small UDP server in place of WhatsApp. No real call was made through the runtime.
-- **While it rings here, who calls is not told.** The engine sends `preaccept` only as it answers, where WhatsApp Web sends it with the offer. With the phone off, who calls may not hear it ring. It belongs with [connecting while it rings](#work).
-- **An answer that is still connecting is not taken back at once.** The engine gives the call only after it dialed, in up to 5 s, and the other side hears a hang-up then. If the runtime stops before, the other side is not told, and notices by itself.
+- **Proven only offline**, with two engines and small UDP servers in place of WhatsApp. No real call was made through the runtime.
+- **What only a real call proves about the servers**: that an idle connection lasts while it rings, that two `preaccept` and `relaylatency` are taken as those of WhatsApp Web, that the other side is heard through a server that is not the first, and [how soon who calls hears](calls-reference.md#why-who-calls-heard-late).
+- **A server that opens and then refuses or ignores us ends the call**, after 10 s, if it also ignores the second connection. To go to another server by then, the engine would have to change.
 - **Giving up a call before it has an ID** closes the engine, and another that rings here at that moment becomes `unknown`.
 - **A call that began before the client came cannot be answered here**: its offer is not kept.
 - **The join of the pieces of the engine, of 20 ms, into blocks of 60 ms costs 40 ms** to what the client hears. Shorter blocks that way would save them, if the goal of 0.4 s is not met.
@@ -264,16 +281,16 @@ All [are built](#how-a-call-is-made-and-answered), and only the app uses them.
 
 ## Work
 
-| #   | Pull request                             | Needs | Done when                                                                                                                              |
-| --- | ---------------------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | CLI: see the calls                       | –     | Done: [how the calls are seen](#how-the-calls-are-seen)                                                                                |
-| 2   | Runtime: the engine, and its packages    | A     | Done: [how it is loaded](#how-it-is-loaded)                                                                                            |
-| 3   | Runtime: call, answer, decline, hang up  | 1, 2  | Done: [how a call is made and answered](#how-a-call-is-made-and-answered)                                                              |
-| 4   | Runtime: the sound over the socket, mute | 3     | Done: [the sound](#the-sound) and [muting](#muting)                                                                                    |
-| 5   | Connect while it rings, another server   | 3     | A test where the first server is silent still connects in 3 s; the answer waits for no connection, and who calls is told that it rings |
-| 6   | App: the calls in the conversation       | 1     | Done: [in the app](#in-the-app)                                                                                                        |
-| 7   | App: a call rings, answer, mute, hang up | 4     | The owner approves the look in a sample first. Echo is cancelled, and the microphone is open only in the call                          |
-| 8   | App: call from a conversation            | 7     | One click calls the person of the conversation, once                                                                                   |
+| #   | Pull request                             | Needs | Done when                                                                                                     |
+| --- | ---------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------- |
+| 1   | CLI: see the calls                       | –     | Done: [how the calls are seen](#how-the-calls-are-seen)                                                       |
+| 2   | Runtime: the engine, and its packages    | A     | Done: [how it is loaded](#how-it-is-loaded)                                                                   |
+| 3   | Runtime: call, answer, decline, hang up  | 1, 2  | Done: [how a call is made and answered](#how-a-call-is-made-and-answered)                                     |
+| 4   | Runtime: the sound over the socket, mute | 3     | Done: [the sound](#the-sound) and [muting](#muting)                                                           |
+| 5   | Connect while it rings, another server   | 3     | Done: [the servers of the media](#the-servers-of-the-media)                                                   |
+| 6   | App: the calls in the conversation       | 1     | Done: [in the app](#in-the-app)                                                                               |
+| 7   | App: a call rings, answer, mute, hang up | 4     | The owner approves the look in a sample first. Echo is cancelled, and the microphone is open only in the call |
+| 8   | App: call from a conversation            | 7     | One click calls the person of the conversation, once                                                          |
 
 What can go together (owner, 2027-01-02: in parallel where it can):
 
@@ -286,7 +303,7 @@ Two that go together do not change the same file of the runtime at length: the c
 
 ## Gates
 
-- **A. Passed on 2027-01-02: real calls with `baileys-voip`.** Five, between a Business account of the owner with the engine and the WhatsApp Web of another: three answered, with sound both ways, one declined by the engine and one not answered. The sound takes about 215 ms one way, and none was lost. One thing is [still to solve](calls-reference.md#real-calls-with-the-engine): who called hears late when the engine answers (pull request 5). The other, that the engine says late that the other side rings, is solved: the runtime hears it in the stanza.
+- **A. Passed on 2027-01-02: real calls with `baileys-voip`.** Five, between a Business account of the owner with the engine and the WhatsApp Web of another: three answered, with sound both ways, one declined by the engine and one not answered. The sound takes about 215 ms one way, and none was lost. One thing was [to solve](calls-reference.md#why-who-calls-heard-late): who called hears late when the engine answers. Pull request 5 removes its likely causes, and only gate B can prove it. The other, that the engine says late that the other side rings, is solved: the runtime hears it in the stanza.
 - **B. Real calls after 5 and after 7**, with a phone on a mobile network, against the table above.
 - **C. Before a version of the app with calls is given to others**: the authors of the engine say that MLow, the codec of WhatsApp, was written again without its code, and leave its use as a question of license and origin. The owner decides.
 

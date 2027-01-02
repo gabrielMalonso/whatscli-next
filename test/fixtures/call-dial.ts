@@ -1,7 +1,7 @@
 /**
  * Calls with the engine of the bundle in a directory, as in real use, until its native file asks
  * the media server for a connection. Only a server of WhatsApp can answer that. In a process of its
- * own, because the engine cannot give up a server before its 10 s are over.
+ * own, because the engine cannot give up a server before its time is over.
  */
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';

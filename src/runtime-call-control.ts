@@ -108,6 +108,10 @@ export function callControl({
     });
   }
 
+  /** The engine has nothing more to do for it. */
+  const forget = (on: Line, id: string) =>
+    void on.engine?.then((engine) => engine.forget(id), ignore);
+
   /** The first end of a call counts, and lets another begin. */
   function end(mine: Live, fact: Fact): void {
     if (mine.isOver) return;
@@ -116,6 +120,8 @@ export function callControl({
     if (live === mine) live = undefined;
     if (mine.id !== undefined) {
       sounds.close(mine.id);
+      // No server holds the goodbye.
+      forget(mine.on, mine.id);
       return note(mine.id, fact);
     }
     // The engine may still try to send its offer, which must not pass for that of the next call.
@@ -206,8 +212,11 @@ export function callControl({
       (engine) => {
         engine.manager.on('incoming', (call: IncomingCall) => {
           if (!isCurrent() || call.isGroup || call.isVideo) return;
+          // Its offer came again: it was answered already.
+          if (live?.id === call.id) return;
           on.ringing.set(call.id, call);
           note(call.id, 'ringing');
+          engine.ring(call, !live && isClientHere());
         });
         return engine;
       },
@@ -231,6 +240,7 @@ export function callControl({
         : clock.schedule(() => {
             cancelLease = undefined;
             if (live) void hangUp(live);
+            void line?.engine?.then(({ rest }) => rest(), ignore);
           }, CLIENT_GONE_MS);
   }
   /** One-to-one, by voice, live, and of somebody with whom the runtime may speak. */
@@ -268,7 +278,10 @@ export function callControl({
         release(on, 'failed');
       });
       // Written down as over, it must not go on, whatever the engine made of the stanza.
-      if (live?.id === id && viewOf(id).state === 'ended') void hangUp(live);
+      if (store.calls.view(id)?.state === 'ended') {
+        if (live?.id === id) void hangUp(live);
+        else forget(on, id);
+      }
       return decision ?? bySdk;
     } catch {
       return bySdk;
@@ -305,7 +318,9 @@ export function callControl({
     live = mine;
     line!.ringing.delete(callId);
     note(callId, 'answered-here');
-    mine.setup = incoming.accept().then((call) => attach(mine, call));
+    mine.setup = engineOf(mine.on)
+      .then((engine) => engine.answer(incoming))
+      .then((call) => attach(mine, call));
     try {
       await within(mine.setup, SETUP_MS);
     } catch {
@@ -318,6 +333,7 @@ export function callControl({
     connected();
     line!.ringing.delete(callId);
     note(callId, 'declined-here');
+    forget(line!, callId);
     await within(incoming.reject(), STANZA_MS).catch(() =>
       refuse(
         'call-failed',
