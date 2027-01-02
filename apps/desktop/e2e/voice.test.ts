@@ -4,7 +4,9 @@ import {
   findChat,
   chooseAccount,
   delivered,
+  goTo,
   openChat,
+  wordsOf,
 } from './support/conversation.ts';
 import { giveMicrophone } from './support/microphone.ts';
 import type { Page } from './support/page.ts';
@@ -163,6 +165,142 @@ scenario(
     assert.equal(sent().length, 1);
   },
   { actions: ['send-media'] },
+);
+
+scenario(
+  'Esc throws a voice message away as its bin does, after what is open over the chat',
+  async (world) => {
+    const page = await world.open();
+    const [account] = world.accounts;
+    await account.receive('Capitão', 'Que horas você chega?');
+    await giveMicrophone(page);
+    /** A voice message of the chat has the same name as the bar. */
+    const bar = () =>
+      page.run(() => document.querySelector('.recording') !== null);
+    /** The box is back, with the keyboard, and the microphone is free. */
+    const thrownAway = async () => {
+      await page.find('textbox', 'Mensagem');
+      await until('the choice', async () => !(await bar()));
+      assert.ok(
+        await page.run(() => document.activeElement!.matches('.box *')),
+      );
+      assert.ok(!(await microphones(page)).includes(true));
+    };
+    const stays = () => until('the recording', bar);
+    /** What a key that is not let go sends. */
+    const held = () =>
+      page.run(() => {
+        const options = { key: 'Escape', repeat: true, bubbles: true };
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent('keydown', options),
+        );
+      });
+    const record = async () => {
+      await page.click('button', 'Gravar áudio');
+      await reaches(page, 1);
+    };
+
+    // One that waits in another chat is not touched.
+    await openChat(page, 'Clube do Balão');
+    await record();
+    await openChat(page, 'Capitão Cenoura');
+    await page.press('Escape');
+
+    // While it records. The quote stays, as with the bin, also while the key is held.
+    await page.rightClick(await wordsOf(page, 'Que horas você chega?'));
+    await page.click('menuitem', 'Responder');
+    await record();
+    await page.press('Escape');
+    await thrownAway();
+    await held();
+    await page.find('button', 'Cancelar a resposta');
+    await page.type('Oi');
+    assert.equal(
+      await page.run(() => (document.activeElement as HTMLInputElement).value),
+      'Oi',
+    );
+    await page.press('Control', 'a');
+    await page.press('Delete');
+    await page.press('Escape');
+    await page.gone('button', 'Cancelar a resposta');
+
+    // While the microphone opens: it is closed as soon as it comes.
+    await page.run(() => {
+      const { getUserMedia } = MediaDevices.prototype;
+      MediaDevices.prototype.getUserMedia = async function (asked) {
+        await new Promise((give) => Object.assign(window, { give }));
+        MediaDevices.prototype.getUserMedia = getUserMedia;
+        return this.getUserMedia(asked);
+      };
+    });
+    const asked = (await microphones(page)).length;
+    await page.click('button', 'Gravar áudio');
+    await says(page, 'Abrindo o microfone');
+    await page.press('Escape');
+    await thrownAway();
+    await page.run(() => (window as unknown as { give: () => void }).give());
+    await until(
+      'the microphone that came late',
+      async () => (await microphones(page)).length > asked,
+    );
+    await until(
+      'it to be free',
+      async () => !(await microphones(page)).includes(true),
+    );
+
+    // What is open over the chat takes the key first, and a held one goes no further.
+    await record();
+    await page.rightClick(await wordsOf(page, 'Que horas você chega?'));
+    await page.find('menuitem', 'Responder');
+    await page.press('Escape');
+    await page.gone('menuitem', 'Responder');
+    await held();
+    await stays();
+    await page.press('Control', ',');
+    await page.find('dialog', 'Configurações');
+    await page.press('Escape');
+    await page.gone('dialog', 'Configurações');
+    await stays();
+    await page.click('button', 'Capitão Cenoura');
+    await page.find('region', 'Dados do contato');
+    await page.press('Escape');
+    await page.gone('region', 'Dados do contato');
+    await stays();
+    // Beside the chat too, with the keyboard in the bar.
+    await page.resize(1400, 900);
+    await page.click('button', 'Capitão Cenoura');
+    await page.find('region', 'Dados do contato');
+    await page.click('button', 'Continuar gravando');
+    await page.press('Escape');
+    await page.gone('region', 'Dados do contato');
+    await stays();
+    await page.rightClick(await wordsOf(page, 'Que horas você chega?'));
+    await page.click('menuitem', 'Selecionar');
+    await until('the choice', async () => !(await bar()));
+    await page.press('Escape');
+    await stays();
+
+    // Paused, and with the keyboard nowhere, after a click on the messages.
+    await page.clickOn(await wordsOf(page, 'Que horas você chega?'));
+    await page.press('Escape');
+    await thrownAway();
+
+    await openChat(page, 'Clube do Balão');
+    await stays();
+    assert.ok((await time(page)) >= 1);
+
+    // An open photo closes, and only the next Esc is for the recording.
+    const row = await goTo(page, 'Mostruário de Mensagens', 'Uma foto com');
+    await record();
+    await page.click('button', 'Abrir a foto', row);
+    await page.find('dialog', 'Foto');
+    await page.press('Escape');
+    await page.gone('dialog', 'Foto');
+    await stays();
+    await page.press('Escape');
+    await thrownAway();
+    assert.deepEqual(account.actions, []);
+  },
 );
 
 scenario(

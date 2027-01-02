@@ -92,6 +92,7 @@ The chats stand in blocks, each with a heading: Fixadas, De volta, Esperando voc
 | Shift+F10, menu key     | Menu of the chosen chat, in the list                  |
 | Enter, Shift+Enter      | In the text box: send, break the line                 |
 | Esc                     | In the text box: cancel the answer                    |
+| Esc                     | While a voice message is there: throw it away         |
 | `:` and two letters     | In the text box: [emoji](docs/conversation.md#emoji)  |
 
 The settings of the app list these keys too. With [an option](docs/settings.md#writing-and-sending), Enter breaks the line and Cmd+Enter sends, or Ctrl+Enter outside a Mac.
