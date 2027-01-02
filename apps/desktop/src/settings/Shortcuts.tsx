@@ -53,6 +53,7 @@ const shortcuts = (
       ['Nova linha', enterSends ? [shift, 'Enter'] : ['Enter']],
       ['Emoji', [':cora']],
       ['Cancelar a resposta', ['Esc']],
+      ['Descartar o áudio', ['Esc']],
     ],
   ],
   [

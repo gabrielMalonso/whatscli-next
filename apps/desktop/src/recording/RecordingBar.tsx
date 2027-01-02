@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode, RefObject } from 'react';
+import { composing } from '../conversation/typing.ts';
+import { covered } from '../keyboard.ts';
 import { IconButton } from '../list/IconButton.tsx';
 import type { IconName } from '../list/icons.tsx';
 import { duration } from '../media/look.ts';
@@ -119,6 +121,22 @@ export function RecordingBar({
 }) {
   const { state, seconds, levels, full } = view;
   const live = state === 'opening' || state === 'recording';
+  // Esc does what the bin does, wherever the keyboard is in the chat.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      // Held since it closed something, it is not for this.
+      if (event.repeat || composing(event)) return;
+      // What is open over the chat or beside it closes first, and nothing goes out of sight.
+      const element = bar.current!;
+      if (covered() || element.closest('.with-panel')) return;
+      if (getComputedStyle(element).visibility === 'hidden') return;
+      event.preventDefault();
+      recording.discard();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [recording, bar]);
   return (
     <div
       ref={bar}

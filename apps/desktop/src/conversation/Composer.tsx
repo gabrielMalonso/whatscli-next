@@ -126,7 +126,8 @@ export function Composer({
       return;
     }
     mentioning.grasp(event);
-    if (event.key === 'Escape' && quote) cancel();
+    // Held since it threw a voice message away, it leaves the quote.
+    if (event.key === 'Escape' && quote && !event.repeat) cancel();
     else if (!keys.takes(event)) return;
     event.preventDefault();
     event.stopPropagation();
